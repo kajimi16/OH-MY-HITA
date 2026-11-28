@@ -11,6 +11,7 @@ import com.stupidtree.hita.api.ServiceKey
 import com.stupidtree.hita.api.SyncCodec
 import com.google.gson.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -229,5 +230,94 @@ class PluginHostTest {
         assertEquals("b", dirB?.name)
         assertTrue(dirA!!.isDirectory)
         assertTrue(dirA != dirB)
+    }
+
+    @Test
+    fun uninstallHookAbstractMethodErrorDoesNotAbortCleanup() {
+        val logs = mutableListOf<String>()
+        val host = newHost(logs)
+        val ownKey = ServiceKey<String>("legacy.own")
+
+        host.install(
+            object : Plugin {
+                override val id = "legacy-dex"
+                override fun install(ctx: PluginContext) {
+                    ctx.provide(ownKey, "own")
+                }
+
+                override fun uninstall(ctx: PluginContext) {
+                    throw AbstractMethodError("no uninstall bridge")
+                }
+            },
+        )
+
+        host.uninstall("legacy-dex")
+
+        assertFalse(host.isInstalled("legacy-dex"))
+        assertNull(host.plugin("legacy-dex"))
+        assertNull(host.service(ownKey))
+        assertTrue(host.diagnostics().services.isEmpty())
+        assertTrue(host.diagnostics().failed.isEmpty())
+        assertTrue(
+            logs.contains("plugin legacy-dex has no uninstall bridge; default method skipped"),
+        )
+    }
+
+    @Test
+    fun uninstallHookNoSuchMethodErrorAlsoContinuesCleanup() {
+        val logs = mutableListOf<String>()
+        val host = newHost(logs)
+        val ownKey = ServiceKey<String>("legacy.nsm")
+
+        host.install(
+            object : Plugin {
+                override val id = "legacy-nsm"
+                override fun install(ctx: PluginContext) {
+                    ctx.provide(ownKey, "own")
+                }
+
+                override fun uninstall(ctx: PluginContext) {
+                    throw NoSuchMethodError("missing method")
+                }
+            },
+        )
+
+        host.uninstall("legacy-nsm")
+
+        assertFalse(host.isInstalled("legacy-nsm"))
+        assertNull(host.service(ownKey))
+        assertTrue(host.diagnostics().failed.isEmpty())
+        assertTrue(
+            logs.contains("plugin legacy-nsm has no uninstall bridge; default method skipped"),
+        )
+    }
+
+    @Test
+    fun purgeHookAbstractMethodErrorDoesNotAbortUninstall() {
+        val logs = mutableListOf<String>()
+        val host = newHost(logs)
+        val ownKey = ServiceKey<String>("legacy.purge")
+
+        host.install(
+            object : Plugin {
+                override val id = "legacy-purge"
+                override fun install(ctx: PluginContext) {
+                    ctx.provide(ownKey, "own")
+                }
+
+                override fun purgeData() {
+                    throw AbstractMethodError("no purge bridge")
+                }
+            },
+        )
+
+        host.uninstall("legacy-purge", purgeData = true)
+
+        assertFalse(host.isInstalled("legacy-purge"))
+        assertNull(host.service(ownKey))
+        assertTrue(host.diagnostics().failed.isEmpty())
+        assertTrue(
+            logs.contains("plugin legacy-purge has no uninstall bridge; default method skipped"),
+        )
     }
 }

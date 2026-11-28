@@ -252,11 +252,9 @@ class PluginHost(
         val plugin = installedPlugins[pluginId] ?: return
         val scope = scopes[pluginId] ?: return
         if (purgeData) {
-            runCatching { plugin.purgeData() }
-                .onFailure { logger("plugin purge failed: $pluginId", it) }
+            runPurgeHook(pluginId, plugin)
         }
-        runCatching { plugin.uninstall(scope) }
-            .onFailure { logger("plugin uninstall hook failed: $pluginId", it) }
+        runUninstallHook(pluginId, plugin, scope)
         scope.revokeAll()
         scopes.remove(pluginId)
         installedPlugins.remove(pluginId)
@@ -272,6 +270,42 @@ class PluginHost(
         failurePhases.remove(pluginId)
         rebuildAvailableServices()
         drainPending()
+    }
+
+    /**
+     * 调用旧插件的 `uninstall` 默认方法。
+     *
+     * 旧 dex 可能没有 D8 生成的 default-method bridge，调用会抛 [AbstractMethodError]
+     * 或 [NoSuchMethodError]。这不是插件逻辑失败：记录一条诊断后继续撤销 scope，
+     * 不能让异常穿出 install 事务的回滚路径。
+     */
+    private fun runUninstallHook(pluginId: String, plugin: Plugin, scope: PluginScope) {
+        try {
+            plugin.uninstall(scope)
+        } catch (e: AbstractMethodError) {
+            logMissingUninstallBridge(pluginId)
+        } catch (e: NoSuchMethodError) {
+            logMissingUninstallBridge(pluginId)
+        } catch (t: Throwable) {
+            logger("plugin uninstall hook failed: $pluginId", t)
+        }
+    }
+
+    /** 同 [runUninstallHook]：旧插件的 `purgeData` 默认方法也可能缺 bridge。 */
+    private fun runPurgeHook(pluginId: String, plugin: Plugin) {
+        try {
+            plugin.purgeData()
+        } catch (e: AbstractMethodError) {
+            logMissingUninstallBridge(pluginId)
+        } catch (e: NoSuchMethodError) {
+            logMissingUninstallBridge(pluginId)
+        } catch (t: Throwable) {
+            logger("plugin purge failed: $pluginId", t)
+        }
+    }
+
+    private fun logMissingUninstallBridge(pluginId: String) {
+        logger("plugin $pluginId has no uninstall bridge; default method skipped", null)
     }
 
     /** 服务可用集只由实际提供者重建，声明了 provides 但被冲突拒绝的插件不算可用。 */
