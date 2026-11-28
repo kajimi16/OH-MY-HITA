@@ -22,6 +22,8 @@ import com.stupidtree.hita.api.ViewSearchTab
 import com.stupidtree.hita.api.ServiceKey
 import com.stupidtree.hita.api.SyncCodec
 import com.stupidtree.hita.api.SyncRegistry
+import com.stupidtree.hita.resolver.CapabilityCatalog
+import com.stupidtree.hita.resolver.CapabilityId
 import java.io.File
 
 /**
@@ -468,32 +470,72 @@ class PluginHost(
 
     /**
      * `provides` 只是清单提示：实际提供者以 `serviceProviders` 为准。
-     * 这里只报告已安装插件的声明与实际不一致的条目，按插件 id、服务名稳定排序。
+     * v2 清单的 `provides` 是 capability，先由 [CapabilityCatalog] 展开为必需服务；
+     * 旧清单的 `provides` 是服务名，按 legacy 逻辑直接查表。
+     * 只报告已安装插件的声明与实际不一致的条目，按插件 id、声明项、服务名稳定排序。
      */
     private fun declaredProvideMismatches(): List<PluginDeclaredProvides> =
         installedPlugins.keys
             .sorted()
             .flatMap { id ->
-                descriptors[id]?.provides.orEmpty()
-                    .sorted()
-                    .mapNotNull { service ->
-                        val actual = serviceProviders[service]
-                        if (actual == id) null
-                        else PluginDeclaredProvides(id, service, actual)
-                    }
+                val descriptor = descriptors[id] ?: return@flatMap emptyList()
+                declaredProvideIssues(id, descriptor).map { issue ->
+                    PluginDeclaredProvides(id, issue.missingService, issue.actualProvider)
+                }
             }
 
     private fun logDeclaredProvideMismatches(pluginId: String, descriptor: PluginDescriptor) {
-        descriptor.provides.sorted().forEach { service ->
-            val actual = serviceProviders[service]
-            if (actual != pluginId) {
+        declaredProvideIssues(pluginId, descriptor).forEach { issue ->
+            val actual = issue.actualProvider ?: "<none>"
+            if (issue.declared == issue.missingService) {
+                // legacy：provides 本身是服务名。
+                logger("plugin $pluginId declares '${issue.declared}' but actual provider is $actual", null)
+            } else {
                 logger(
-                    "plugin $pluginId declares '$service' but actual provider is ${actual ?: "<none>"}",
+                    "plugin $pluginId declares capability '${issue.declared}' " +
+                        "but missing service '${issue.missingService}' (actual provider is $actual)",
                     null,
                 )
             }
         }
     }
+
+    private data class DeclaredProvideIssue(
+        /** 清单里的原始 provides 项：capability 或旧服务名。 */
+        val declared: String,
+        /** 实际缺失的运行时服务名。 */
+        val missingService: String,
+        /** 当前实际提供者；没有提供者时为 null。 */
+        val actualProvider: String?,
+    )
+
+    private fun declaredProvideIssues(
+        pluginId: String,
+        descriptor: PluginDescriptor,
+    ): List<DeclaredProvideIssue> = descriptor.provides.sorted().flatMap { declared ->
+        val catalog = CapabilityCatalog.DEFAULT
+        val capability = CapabilityId(declared)
+        val requiredServices = catalog.servicesOf(capability)
+        if (requiredServices.isEmpty() && catalog.isRouteCapability(capability)) {
+            // `hita.ui.*` 是路由 token，不映射服务，也不是旧服务名。
+            emptyList()
+        } else if (requiredServices.isEmpty()) {
+            // 旧清单：provides 是服务名，行为保持不变。
+            val actual = serviceProviders[declared]
+            if (actual == pluginId) {
+                emptyList()
+            } else {
+                listOf(DeclaredProvideIssue(declared, declared, actual))
+            }
+        } else {
+            // v2：capability 展开成必需服务，逐个核对实际提供者。
+            requiredServices.sorted().mapNotNull { service ->
+                val actual = serviceProviders[service]
+                if (actual == pluginId) null
+                else DeclaredProvideIssue(declared, service, actual)
+            }
+        }
+    }.distinctBy { Triple(it.declared, it.missingService, it.actualProvider) }
 
     /**
      * 单个插件的注册作用域。所有 undo 都是幂等的移除/恢复动作，

@@ -205,4 +205,106 @@ class PluginDiagnosticsTest {
             host.diagnostics().declaredProvides,
         )
     }
+
+    @Test
+    fun v2CapabilityThatRegistersItsRequiredServiceIsNotReported() {
+        val host = newHost()
+        val key = ServiceKey<String>("hita.timetable")
+
+        host.install(
+            TestPlugin("timetable-core") { ctx -> ctx.provide(key, "ok") },
+            PluginDescriptor("timetable-core", provides = setOf("hita.core.timetable")),
+        )
+
+        assertTrue(host.diagnostics().declaredProvides.isEmpty())
+    }
+
+    @Test
+    fun v2CapabilityWithMissingRequiredServiceIsReported() {
+        val host = newHost()
+
+        host.install(
+            TestPlugin("timetable-core"),
+            PluginDescriptor("timetable-core", provides = setOf("hita.core.timetable")),
+        )
+
+        assertEquals(
+            listOf(PluginDeclaredProvides("timetable-core", "hita.timetable", null)),
+            host.diagnostics().declaredProvides,
+        )
+    }
+
+    @Test
+    fun v2CapabilityReportsTheActualProviderOfTheRequiredService() {
+        val host = newHost()
+        val key = ServiceKey<String>("hita.timetable")
+
+        host.install(
+            TestPlugin("owner") { ctx -> ctx.provide(key, "timetable") },
+            PluginDescriptor("owner", provides = setOf("hita.timetable")),
+        )
+        host.install(
+            TestPlugin("claimant"),
+            PluginDescriptor("claimant", provides = setOf("hita.core.timetable")),
+        )
+
+        assertEquals(
+            listOf(PluginDeclaredProvides("claimant", "hita.timetable", "owner")),
+            host.diagnostics().declaredProvides,
+        )
+    }
+
+    @Test
+    fun v2CapabilityExpandsEveryRequiredService() {
+        val host = newHost()
+
+        host.install(
+            TestPlugin("eas-core"),
+            PluginDescriptor("eas-core", provides = setOf("hita.core.eas")),
+        )
+
+        assertEquals(
+            listOf(
+                "hita.eas.auth",
+                "hita.eas.classrooms",
+                "hita.eas.exams",
+                "hita.eas.scores",
+                "hita.eas.trainingPlan",
+            ),
+            host.diagnostics().declaredProvides
+                .filter { it.pluginId == "eas-core" }
+                .map { it.service },
+        )
+    }
+
+    @Test
+    fun uiRouteCapabilityIsNotReportedAsMissingService() {
+        val host = newHost()
+
+        host.install(
+            TestPlugin("ui-score"),
+            PluginDescriptor("ui-score", provides = setOf("hita.ui.score")),
+        )
+
+        assertTrue(host.diagnostics().declaredProvides.isEmpty())
+    }
+
+    @Test
+    fun capabilityProvideMismatchLogCarriesCapabilityServiceAndProvider() {
+        val logs = mutableListOf<String>()
+        val host = PluginHost(tmp.newFolder("plugins")) { message, _ -> logs += message }
+
+        host.install(
+            TestPlugin("timetable-core"),
+            PluginDescriptor("timetable-core", provides = setOf("hita.core.timetable")),
+        )
+
+        assertTrue(
+            logs.any {
+                it.contains("hita.core.timetable") &&
+                    it.contains("hita.timetable") &&
+                    it.contains("<none>")
+            },
+        )
+    }
 }

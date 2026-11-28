@@ -28,5 +28,7 @@ android {
 // 内核只依赖插件契约，不依赖宿主、不依赖业务。
 dependencies {
     api project(':api')
+    // capability → 运行时服务映射由纯 JVM 解析模块唯一拥有；kernel 只做诊断对齐。
+    implementation project(':plugin-resolver')
     testImplementation 'junit:junit:4.13.2'
 }

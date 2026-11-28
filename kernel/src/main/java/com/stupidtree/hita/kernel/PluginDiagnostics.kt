@@ -71,9 +71,13 @@ data class PluginHookFailure(
 )
 
 /**
- * 插件在 `PluginDescriptor.provides` 里声明了某个服务，但该服务当前不由它实际提供。
+ * 插件在 `PluginDescriptor.provides` 里声明的内容当前不由它实际提供。
  *
- * [actualProvider] 为当前的提供者（插件 id 或 [PluginHost.HOST_PROVIDER]）；
+ * [service] 的语义按清单版本区分：
+ * - v2：`provides` 是 capability，这里填该 capability 需要但缺失的运行时服务名；
+ * - 旧清单：`provides` 是服务名，这里填声明的服务名。
+ *
+ * [actualProvider] 为当前的实际提供者（插件 id 或 [PluginHost.HOST_PROVIDER]）；
  * 没有任何提供者时为 null。该信息只用于诊断：`provides` 只是清单提示，
  * 不参与激活、等待或冲突裁决。
  */
