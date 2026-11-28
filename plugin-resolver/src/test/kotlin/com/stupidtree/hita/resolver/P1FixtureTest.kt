@@ -58,7 +58,7 @@ class P1FixtureTest {
         assertEquals(coreId(), plan.providerOf[CapabilityId("hita.core.eas")])
 
         val installer = RecordingInstaller()
-        val outcome = DependencyInstallExecutor(installer).execute(plan)
+        val outcome = DependencyInstallExecutor(installer, CapabilityServiceVerifier { true }).execute(plan)
         assertTrue(outcome is InstallExecutionOutcome.Success)
         assertEquals(
             listOf("install:com.stupidtree.hitax.eas", "install:com.stupidtree.hita.ui.score"),
@@ -80,7 +80,7 @@ class P1FixtureTest {
     fun rootInstallFailureRollsBackInstalledDependency() {
         val plan = TestFixtures.success(resolveRoot(uiScore))
         val installer = RecordingInstaller(failOn = setOf(uiScore.value))
-        val outcome = DependencyInstallExecutor(installer).execute(plan)
+        val outcome = DependencyInstallExecutor(installer, CapabilityServiceVerifier { true }).execute(plan)
         assertTrue(outcome is InstallExecutionOutcome.Failure)
         assertEquals(
             listOf(

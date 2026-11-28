@@ -22,6 +22,37 @@ interface PluginArtifactInstaller {
     fun enable(id: PluginId) {}
 }
 
+/**
+ * 安装后校验：清单声明的 capability 是否真的注册了运行时服务。
+ *
+ * 只返回必需服务的缺失项；`hita.ui.*` 路由 token 不映射服务，不参与校验。
+ */
+fun interface RuntimeServiceVerifier {
+    fun missingServices(node: ResolvedNode): List<String>
+}
+
+/**
+ * 用 [CapabilityCatalog] 把 capability 展开成必需服务，再查宿主服务表。
+ *
+ * 契约：只为 `manifest.provides` 中非 `hita.ui.*` 的 capability 校验；
+ * 返回去重、排序后的缺失服务名，空集表示通过。纯函数，不读时间/环境。
+ */
+class CapabilityServiceVerifier(
+    private val catalog: CapabilityCatalog = CapabilityCatalog.DEFAULT,
+    private val hasService: (String) -> Boolean,
+) : RuntimeServiceVerifier {
+
+    override fun missingServices(node: ResolvedNode): List<String> =
+        node.manifest.provides
+            .asSequence()
+            .filterNot { it.value.startsWith("hita.ui.") }
+            .flatMap { catalog.servicesOf(it).asSequence() }
+            .distinct()
+            .filterNot { hasService(it) }
+            .sorted()
+            .toList()
+}
+
 sealed interface InstallExecutionOutcome {
     data class Success(val installed: List<PluginId>) : InstallExecutionOutcome
 
@@ -41,9 +72,15 @@ sealed interface InstallExecutionOutcome {
  * - 后置（失败）：本次由 [PluginArtifactInstaller.install] 返回 true 的节点已尝试卸载；
  *   不触碰安装前就存在的插件（P2 才做跨插件快照）。
  * - 不变式：不调用 purgeData；不删除内容缓存（P2）。
+ * - 每个节点安装后调用 [RuntimeServiceVerifier] 校验声明的 capability 是否真的有运行时服务；
+ *   PluginHost 的 declaredProvideMismatch 日志仍保留为诊断，这里的门禁是设备级事实检查，
+ *   不依赖清单自述。
  * - 违约：回滚失败逐项记录在 [InstallExecutionOutcome.Failure.rollbackFailures]，不掩盖原始错误。
  */
-class DependencyInstallExecutor(private val installer: PluginArtifactInstaller) {
+class DependencyInstallExecutor(
+    private val installer: PluginArtifactInstaller,
+    private val verifier: RuntimeServiceVerifier,
+) {
 
     fun execute(plan: ResolutionPlan): InstallExecutionOutcome {
         // 先启用已安装但停用的 required provider：失败时尚未改动任何文件。
@@ -75,6 +112,33 @@ class DependencyInstallExecutor(private val installer: PluginArtifactInstaller) 
                 )
             }
             if (changed) installed += node.manifest.id
+            val missing = try {
+                verifier.missingServices(node)
+            } catch (t: Throwable) {
+                return rollback(
+                    installed,
+                    ResolutionError(
+                        ResolutionErrorCode.INSTALL_FAILED,
+                        node.manifest.id,
+                        detail = "运行时服务校验失败：${t.message ?: t.javaClass.simpleName}",
+                    ),
+                )
+            }
+            if (missing.isNotEmpty()) {
+                return rollback(
+                    installed,
+                    ResolutionError(
+                        ResolutionErrorCode.INSTALL_FAILED,
+                        node.manifest.id,
+                        requirement = node.manifest.provides
+                            .filterNot { it.value.startsWith("hita.ui.") }
+                            .joinToString(",") { it.value },
+                        detail = "manifest 声明提供 capability，但宿主缺少运行时服务：" +
+                            missing.joinToString("、"),
+                        hint = "检查插件是否真正注册了对应 ServiceKey",
+                    ),
+                )
+            }
         }
         return InstallExecutionOutcome.Success(installed)
     }

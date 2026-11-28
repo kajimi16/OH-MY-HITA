@@ -1,7 +1,10 @@
 package com.stupidtree.hitax.market
 
 import android.content.Context
+import com.stupidtree.hita.kernel.PluginHost
 import com.stupidtree.hita.resolver.CandidateIndex
+import com.stupidtree.hita.resolver.CapabilityCatalog
+import com.stupidtree.hita.resolver.CapabilityServiceVerifier
 import com.stupidtree.hita.resolver.DependencyInstallExecutor
 import com.stupidtree.hita.resolver.DependencyResolver
 import com.stupidtree.hita.resolver.InstallExecutionOutcome
@@ -37,6 +40,7 @@ import java.io.File
 class PluginDependencyManager(
     private val context: Context,
     private val installer: PluginInstaller,
+    private val host: PluginHost,
     private val uiManager: UiPluginManager,
     private val trustStore: PluginTrustStore,
     private val catalog: PluginCatalogRepository = PluginCatalogRepository(),
@@ -151,7 +155,11 @@ class PluginDependencyManager(
             }
         }
 
-        return when (val result = DependencyInstallExecutor(adapter).execute(plan)) {
+        val verifier = CapabilityServiceVerifier(
+            catalog = CapabilityCatalog.DEFAULT,
+            hasService = host::hasService,
+        )
+        return when (val result = DependencyInstallExecutor(adapter, verifier).execute(plan)) {
             is InstallExecutionOutcome.Success -> Outcome.Success(plan, result.installed)
             is InstallExecutionOutcome.Failure -> Outcome.Failure(
                 errors = listOf(result.cause) + result.rollbackFailures,

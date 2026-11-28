@@ -110,6 +110,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         PluginDependencyManager(
             getApplication(),
             installer,
+            (getApplication() as HApplication).pluginHost,
             uiPluginManager,
             trustStore,
             dependencyCatalog,
