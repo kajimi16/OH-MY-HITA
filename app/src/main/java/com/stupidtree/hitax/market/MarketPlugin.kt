@@ -14,6 +14,25 @@ data class MarketVersion(
     val minSdk: Int? = null,
     val requires: Set<String>? = null,
     val provides: Set<String>? = null,
+    /** v2 清单字段；旧索引缺省为 null。 */
+    val schema: Int? = null,
+    val type: String? = null,
+    val requiresApi: Int? = null,
+    val permissions: List<String>? = null,
+    val dependencies: List<MarketDependency>? = null,
+    val conflicts: List<MarketDependency>? = null,
+    val replaces: List<String>? = null,
+    val yanked: Boolean? = null,
+    val composeVersion: String? = null,
+)
+
+/** 市场索引里的依赖/冲突声明，字段与清单 v2 同名。 */
+data class MarketDependency(
+    val id: String? = null,
+    val capability: String? = null,
+    val version: String? = null,
+    val optional: Boolean? = null,
+    val reason: String? = null,
 )
 
 /**
@@ -59,6 +78,14 @@ data class MarketPlugin(
     val family: String? = null,
     /** 可安装版本；缺省时只有顶层版本。 */
     val versions: List<MarketVersion>? = null,
+    /** registry v2 字段；旧索引缺省。 */
+    val schema: Int? = null,
+    val requiresApi: Int? = null,
+    val permissions: List<String>? = null,
+    val dependencies: List<MarketDependency>? = null,
+    val conflicts: List<MarketDependency>? = null,
+    val replaces: List<String>? = null,
+    val yanked: Boolean? = null,
 ) {
     fun versionOptions(): List<MarketVersion> =
         versions?.takeIf { it.isNotEmpty() }
@@ -77,6 +104,13 @@ data class MarketPlugin(
                     minSdk = minSdk,
                     requires = requires,
                     provides = provides,
+                    schema = schema,
+                    requiresApi = requiresApi,
+                    permissions = permissions,
+                    dependencies = dependencies,
+                    conflicts = conflicts,
+                    replaces = replaces,
+                    yanked = yanked,
                 ),
             )
 
@@ -94,6 +128,13 @@ data class MarketPlugin(
         minSdk = selected.minSdk ?: minSdk,
         requires = selected.requires ?: requires ?: emptySet(),
         provides = selected.provides ?: provides ?: emptySet(),
+        schema = selected.schema ?: schema,
+        requiresApi = selected.requiresApi ?: requiresApi,
+        permissions = selected.permissions ?: permissions,
+        dependencies = selected.dependencies ?: dependencies,
+        conflicts = selected.conflicts ?: conflicts,
+        replaces = selected.replaces ?: replaces,
+        yanked = selected.yanked ?: yanked,
     )
 }
 
@@ -118,6 +159,23 @@ data class UiMarketPlugin(
     val activeUsers: Long? = null,
     val family: String? = null,
     val versions: List<MarketVersion>? = null,
+    /** registry v2 字段；旧索引缺省。 */
+    val schema: Int? = null,
+    val type: String? = null,
+    val requiresApi: Int? = null,
+    val permissions: List<String>? = null,
+    val dependencies: List<MarketDependency>? = null,
+    val conflicts: List<MarketDependency>? = null,
+    val replaces: List<String>? = null,
+    val yanked: Boolean? = null,
+    val provides: List<String>? = null,
+    val maxHostApi: Int? = null,
+    val apiAbi: String? = null,
+    val minSdk: Int? = null,
+    /** UI 路由 token；旧索引用它表达 capability。 */
+    val capabilities: List<String>? = null,
+    val composeVersion: String? = null,
+    val requires: Set<String>? = null,
 ) {
     fun versionOptions(): List<MarketVersion> =
         versions?.takeIf { it.isNotEmpty() }
@@ -129,6 +187,19 @@ data class UiMarketPlugin(
                     size = size,
                     minHostApi = minHostApi,
                     changelog = changelog,
+                    maxHostApi = maxHostApi,
+                    apiAbi = apiAbi,
+                    minSdk = minSdk,
+                    provides = provides?.toSet(),
+                    schema = schema,
+                    requiresApi = requiresApi,
+                    permissions = permissions,
+                    dependencies = dependencies,
+                    conflicts = conflicts,
+                    replaces = replaces,
+                    yanked = yanked,
+                    composeVersion = composeVersion,
+                    requires = requires,
                 ),
             )
 
@@ -139,6 +210,19 @@ data class UiMarketPlugin(
         size = selected.size,
         minHostApi = selected.minHostApi,
         changelog = selected.changelog ?: changelog,
+        maxHostApi = selected.maxHostApi ?: maxHostApi,
+        apiAbi = selected.apiAbi ?: apiAbi,
+        minSdk = selected.minSdk ?: minSdk,
+        provides = selected.provides?.toList() ?: provides,
+        schema = selected.schema ?: schema,
+        requiresApi = selected.requiresApi ?: requiresApi,
+        permissions = selected.permissions ?: permissions,
+        dependencies = selected.dependencies ?: dependencies,
+        conflicts = selected.conflicts ?: conflicts,
+        replaces = selected.replaces ?: replaces,
+        yanked = selected.yanked ?: yanked,
+        composeVersion = selected.composeVersion ?: composeVersion,
+        requires = selected.requires ?: requires,
     )
 }
 

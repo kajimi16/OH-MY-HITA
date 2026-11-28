@@ -31,3 +31,5 @@ include ':plugin-campus-ui'
 
 
 include ':replica-cakeni'
+
+include ':plugin-resolver'

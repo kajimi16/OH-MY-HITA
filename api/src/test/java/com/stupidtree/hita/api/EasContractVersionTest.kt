@@ -15,6 +15,6 @@ class EasContractVersionTest {
 
     @Test
     fun apiVersionIncludesAdditiveEasContracts() {
-        assertEquals(14, HITA_API_VERSION)
+        assertEquals(15, HITA_API_VERSION)
     }
 }

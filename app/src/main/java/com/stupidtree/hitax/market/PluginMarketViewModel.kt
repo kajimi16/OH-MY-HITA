@@ -5,6 +5,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.MutableLiveData
 import com.google.gson.Gson
 import com.stupidtree.hita.api.HITA_API_VERSION
+import com.stupidtree.hita.resolver.InstallReason
+import com.stupidtree.hita.resolver.PluginType
+import com.stupidtree.hita.resolver.ResolutionError
+import com.stupidtree.hita.resolver.ResolutionErrorCode
 import com.stupidtree.hitax.BuildConfig
 import com.stupidtree.hitax.HApplication
 import com.stupidtree.hitax.plugin.BuiltinPluginManager
@@ -101,6 +105,38 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
     val pluginStats = MutableLiveData<Map<String, MarketStat>>(emptyMap())
     private val apkRepository = ApkPluginRepository(application)
     private val trustStore = PluginTrustStore(application)
+    private val dependencyCatalog = PluginCatalogRepository()
+    private val dependencyManager by lazy {
+        PluginDependencyManager(
+            getApplication(),
+            installer,
+            uiPluginManager,
+            trustStore,
+            dependencyCatalog,
+        )
+    }
+
+    /** 最近一次成功读取的索引；单插件安装的依赖解析必须基于同一份快照。 */
+    @Volatile
+    private var lastIndex: MarketIndex? = null
+
+    @Volatile
+    private var pendingDependencyInstall: PendingDependencyInstall? = null
+
+    data class DependencyConfirmation(
+        val pluginName: String,
+        val dependencies: List<String>,
+        val unverified: List<String>,
+    )
+
+    /** 未验证 required 依赖需要用户二次确认；Fragment 负责展示。 */
+    val dependencyConfirmation = MutableLiveData<DependencyConfirmation?>(null)
+
+    private data class PendingDependencyInstall(
+        val job: PluginDependencyManager.Job,
+        val name: String,
+        val unverified: List<String>,
+    )
 
     /** 当前索引位置（远端 URL 或本地目录），供相对地址解析。 */
     @Volatile
@@ -151,6 +187,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             runCatching { readIndex() }
                 .onSuccess { (index, base, offline) ->
                     lastIndexBase = base
+                    lastIndex = index
                     items.postValue(
                         index.plugins.map {
                             Item(
@@ -284,12 +321,34 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
     fun isVerified(id: String): Boolean = trustStore.isVerified(id)
 
     fun install(entry: MarketPlugin) {
-        executor.execute {
+        executor.execute { installDex(entry, setOf(entry.id)) }
+    }
+
+    /**
+     * 单插件 dex 安装：先解析 required 闭包，再按拓扑序安装；optional 不自动装。
+     *
+     * 根插件已在 Fragment 完成信任确认，因此默认把根 id 放进 `confirmed`；
+     * required 依赖里的未验证 dex 仍会触发 [dependencyConfirmation]。
+     */
+    private fun installDex(entry: MarketPlugin, confirmed: Set<String>) {
+        val index = lastIndex
+        if (index == null) {
+            // 索引尚未加载：退回旧路径，保持旧行为。
             val beforeNav = navIds()
             val error = runCatching { installDexBlocking(entry) }.exceptionOrNull()
             if (error == null && navIds() != beforeNav) reloadUi.postValue(true)
             post(error?.let { "安装失败：${it.message}" } ?: "已安装 ${entry.name}")
+            return
         }
+        val job = PluginDependencyManager.Job(
+            rootId = entry.id,
+            rootVersion = entry.version,
+            type = PluginType.DEX,
+            index = index,
+            indexBase = lastIndexBase,
+            sourceUrl = activeSource().url,
+        )
+        runInstallJob(job, entry.name, confirmed, isUiRoot = false)
     }
 
     private fun installDexBlocking(entry: MarketPlugin) {
@@ -385,16 +444,143 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
 
     /** 从市场索引安装/更新界面插件（相对 URL 按索引地址解析）。 */
     fun installUiPluginFromUrl(entry: UiMarketPlugin, indexBase: String?) {
-        executor.execute {
-            val app = getApplication<Application>()
+        executor.execute { installUi(entry, indexBase, emptySet()) }
+    }
+
+    private fun installUi(entry: UiMarketPlugin, indexBase: String?, confirmed: Set<String>) {
+        val app = getApplication<Application>()
+        val index = lastIndex
+        if (index == null) {
             val error = runCatching { installUiBlocking(entry, indexBase) }.exceptionOrNull()
             message.postValue(
                 error?.let { app.getString(com.stupidtree.hitax.R.string.plugin_ui_install_failed, it.message ?: "") }
-                    ?: app.getString(com.stupidtree.hitax.R.string.plugin_ui_installed, entry.name)
+                    ?: app.getString(com.stupidtree.hitax.R.string.plugin_ui_installed, entry.name),
             )
             uiPlugins.postValue(uiPluginManager.installed())
+            return
+        }
+        val job = PluginDependencyManager.Job(
+            rootId = entry.id,
+            rootVersion = entry.version,
+            type = PluginType.UI,
+            index = index,
+            indexBase = indexBase ?: lastIndexBase,
+            sourceUrl = activeSource().url,
+        )
+        runInstallJob(job, entry.name, confirmed, isUiRoot = true)
+    }
+
+    /** 执行一次依赖事务并统一把结果转成进度与消息。必须在单线程 executor 内调用。 */
+    private fun runInstallJob(
+        job: PluginDependencyManager.Job,
+        name: String,
+        confirmed: Set<String>,
+        isUiRoot: Boolean,
+    ) {
+        val app = getApplication<Application>()
+        applyProgress.postValue(SwitchProgress(30, "正在解析插件依赖…"))
+        val beforeNav = navIds()
+        val onProgress: (String) -> Unit = { text ->
+            applyProgress.postValue(SwitchProgress(55, text))
+        }
+        when (val outcome = dependencyManager.install(job, confirmed, onProgress)) {
+            is PluginDependencyManager.Outcome.Success -> {
+                applyProgress.postValue(null)
+                val dependencies = outcome.plan.nodes
+                    .filter { it.reason != InstallReason.ROOT }
+                    .joinToString("、") { "${it.manifest.name} ${it.manifest.version}" }
+                val afterUi = uiPluginManager.installed()
+                uiPlugins.postValue(afterUi)
+                val touchedUiIds = outcome.plan.nodes
+                    .filter { it.manifest.type == PluginType.UI }
+                    .map { it.manifest.id.value }
+                    .toSet()
+                val touchedMainTab = afterUi.any { it.id in touchedUiIds && hasMainTab(it) }
+                if (touchedMainTab || navIds() != beforeNav) reloadUi.postValue(true)
+                val base = if (isUiRoot) {
+                    app.getString(com.stupidtree.hitax.R.string.plugin_ui_installed, name)
+                } else {
+                    "已安装 $name"
+                }
+                post(if (dependencies.isEmpty()) base else "$base（自动安装依赖：$dependencies）")
+            }
+            is PluginDependencyManager.Outcome.ConfirmationRequired -> {
+                applyProgress.postValue(null)
+                pendingDependencyInstall = PendingDependencyInstall(
+                    job = job,
+                    name = name,
+                    unverified = outcome.unverified.map { it.value },
+                )
+                val required = outcome.plan.nodes
+                    .filter { it.reason != InstallReason.ROOT }
+                    .map { "${it.manifest.name} ${it.manifest.version}" }
+                dependencyConfirmation.postValue(
+                    DependencyConfirmation(
+                        pluginName = name,
+                        dependencies = required,
+                        unverified = outcome.unverified.map { it.value },
+                    ),
+                )
+                message.postValue(
+                    "安装 $name 需要确认未验证依赖：" +
+                        outcome.unverified.joinToString("、") { it.value },
+                )
+            }
+            is PluginDependencyManager.Outcome.Failure -> {
+                applyProgress.postValue(null)
+                uiPlugins.postValue(uiPluginManager.installed())
+                post("安装失败：" + dependencyErrorsText(outcome.errors))
+            }
         }
     }
+
+    /** 用户确认未验证依赖后继续安装。 */
+    fun confirmDependencyInstall() {
+        val pending = pendingDependencyInstall ?: return
+        pendingDependencyInstall = null
+        dependencyConfirmation.value = null
+        executor.execute {
+            runInstallJob(
+                pending.job,
+                pending.name,
+                (pending.unverified + pending.job.rootId).toSet(),
+                isUiRoot = pending.job.type == PluginType.UI,
+            )
+        }
+    }
+
+    fun cancelDependencyInstall() {
+        pendingDependencyInstall = null
+        dependencyConfirmation.value = null
+        applyProgress.value = null
+    }
+
+    private fun dependencyErrorsText(errors: List<ResolutionError>): String =
+        errors.joinToString("；") { error ->
+            val id = error.pluginId?.value
+            when (error.code) {
+                ResolutionErrorCode.INVALID_MANIFEST -> "${id ?: "插件"} 清单无效"
+                ResolutionErrorCode.UNKNOWN_PLUGIN -> "索引缺少 ${id ?: error.requirement}"
+                ResolutionErrorCode.NO_SATISFYING_VERSION ->
+                    "${id ?: error.requirement} 没有满足 ${error.requirement} 的版本"
+                ResolutionErrorCode.MISSING_CAPABILITY -> "没有插件提供 ${error.requirement}"
+                ResolutionErrorCode.CONFLICT -> "冲突：${error.detail ?: error.requirement}"
+                ResolutionErrorCode.CYCLE -> "循环依赖：${error.requirement.orEmpty()}"
+                ResolutionErrorCode.HOST_API_TOO_LOW -> "${id ?: "插件"} 需要更高宿主版本"
+                ResolutionErrorCode.HOST_API_TOO_HIGH -> "${id ?: "插件"} 不支持当前宿主版本"
+                ResolutionErrorCode.ABI_MISMATCH -> "${id ?: "插件"} 基于旧 ABI，需更新版本"
+                ResolutionErrorCode.SDK_TOO_LOW -> "${id ?: "插件"} 需要更高 Android 版本"
+                ResolutionErrorCode.COMPOSE_MISMATCH -> "${id ?: "插件"} 的 Compose 版本与宿主不一致"
+                ResolutionErrorCode.EXCLUDED_BY_SAFETY -> "${id ?: "插件"} 已被宿主安全开关停用"
+                ResolutionErrorCode.AMBIGUOUS_PROVIDER -> "依赖提供者冲突：${error.requirement}"
+                ResolutionErrorCode.AMBIGUOUS_ARTIFACT -> "${id ?: "插件"} 在不同源上校验值不一致"
+                ResolutionErrorCode.BUSY -> "另一个安装正在进行"
+                ResolutionErrorCode.ROLLED_BACK -> "安装失败，已回滚：${error.detail.orEmpty()}"
+                ResolutionErrorCode.INSTALL_FAILED -> "${id ?: "插件"} 安装失败：${error.detail.orEmpty()}"
+                ResolutionErrorCode.RECOVERY_REQUIRED -> "回滚未完成：${error.detail.orEmpty()}"
+                else -> error.message()
+            }
+        }
 
     /**
      * 准备阶段：下载界面插件 APK 到 staging 并校验 sha256；不触碰已安装版本。

@@ -191,6 +191,24 @@ class FragmentPluginMarket :
             Snackbar.make(bindingRef.root, text, Snackbar.LENGTH_SHORT).show()
             viewModel.consumeMessage()
         }
+        viewModel.dependencyConfirmation.observe(this) { confirmation ->
+            confirmation ?: return@observe
+            val lines = buildString {
+                append("安装 ").append(confirmation.pluginName).append(" 需要以下依赖：\n")
+                confirmation.dependencies.forEach { append("· ").append(it).append('\n') }
+                if (confirmation.unverified.isNotEmpty()) {
+                    append("\n以下依赖未验证，需要你确认：\n")
+                    confirmation.unverified.forEach { append("· ").append(it).append('\n') }
+                }
+            }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("确认依赖")
+                .setMessage(lines)
+                .setPositiveButton("安装") { _, _ -> viewModel.confirmDependencyInstall() }
+                .setNegativeButton(android.R.string.cancel) { _, _ -> viewModel.cancelDependencyInstall() }
+                .setOnCancelListener { viewModel.cancelDependencyInstall() }
+                .show()
+        }
     }
 
     private fun render() {
