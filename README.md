@@ -175,6 +175,14 @@ API 11 新增 `HostEnvironmentService`，运行时插件可在安装期获取 `a
 几何、颜色、图标、字号、行高、tag 尺寸均已对齐（误差 ≤2px），
 剩余差异集中在 Compose 与 `TextView` 的字体字形/抗锯齿，以及少量圆角边缘。
 
+### Provider dex 发布资产
+
+- `./gradlew :packageProviderDex` 产出 `build/provider-dex/plugin-{campus,todo}.dex` 与
+  `plugin-{campus,todo}.json`；两者共用 registry release，清单资产按插件名区分。
+- 5 个 core 仓库的 release 同时上传 `<name>.dex` 与 `plugin.json`（清单 schema v2）。
+- registry 的 dex 条目由 `scripts/verify_registry.py` 校验；`--online --refresh` 从 release
+  清单回写 v2 字段，不再手工维护。
+
 ## 插件化架构（万物皆插件）
 
 目标：把每位同学的改版从「fork 一个仓库」变成「选一组插件」。

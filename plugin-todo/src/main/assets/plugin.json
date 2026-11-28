@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.plugin.todo",
+  "type": "dex",
+  "name": "待办聚合",
+  "version": "0.1.1",
+  "apiVersion": 12,
+  "requiresApi": 12,
+  "entryClass": "com.stupidtree.hita.plugin.todo.TodoPlugin",
+  "provides": ["hita.core.todo"],
+  "description": "T1 待办聚合：Grader 作业与 GeniusTA 导入。"
+}

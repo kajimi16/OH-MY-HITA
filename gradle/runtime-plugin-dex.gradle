@@ -42,6 +42,11 @@ tasks.register('buildRuntimeDex') {
         def dex = new File(dexDir, 'classes.dex')
         if (!dex.exists()) throw new GradleException('plugin dex 未生成')
         new File(outDir, 'plugin.dex').bytes = dex.bytes
+        def manifest = file('src/main/assets/plugin.json')
+        if (manifest.exists()) {
+            new File(outDir, 'plugin.json').setText(manifest.getText('UTF-8'), 'UTF-8')
+            println "plugin manifest: ${new File(outDir, 'plugin.json').absolutePath}"
+        }
         println "plugin dex: ${new File(outDir, 'plugin.dex').absolutePath}"
     }
 }

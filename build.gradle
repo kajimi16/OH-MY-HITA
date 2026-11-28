@@ -51,6 +51,28 @@ tasks.register('verifyApiAbi') {
     dependsOn ':api:verifyApiAbi'
 }
 
+// 收集 campus/todo 的 runtime dex 与清单，产物供 registry release 上传。
+// 两者共用同一个 registry release，因此清单资产按插件名区分，避免同名覆盖。
+tasks.register('packageProviderDex') {
+    group = 'distribution'
+    description = 'Build campus/todo runtime dex with plugin.json assets'
+    dependsOn ':plugin-campus:buildRuntimeDex', ':plugin-todo:buildRuntimeDex'
+    doLast {
+        def outDir = layout.buildDirectory.dir('provider-dex').get().asFile
+        outDir.mkdirs()
+        [['plugin-campus', 'campus'], ['plugin-todo', 'todo']].each { module, name ->
+            def srcDir = file("$module/build/runtime-dex")
+            ['plugin.dex': "plugin-${name}.dex",
+             'plugin.json': "plugin-${name}.json"].each { from, to ->
+                def source = new File(srcDir, from)
+                if (!source.exists()) throw new GradleException("缺少 ${source}")
+                new File(outDir, to).bytes = source.bytes
+            }
+        }
+        println "provider dex assets: ${outDir.absolutePath}"
+    }
+}
+
 // Fix for KAPT with JDK 16+
 allprojects {
     tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {

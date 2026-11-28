@@ -1,0 +1,12 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.plugin.campus",
+  "type": "dex",
+  "name": "校园服务",
+  "version": "0.1.1",
+  "apiVersion": 12,
+  "requiresApi": 12,
+  "entryClass": "com.stupidtree.hita.plugin.campus.CampusPlugin",
+  "provides": ["hita.core.campus"],
+  "description": "T1 校园服务：校园卡、静音仓、图书馆智慧墙、实验中心。"
+}
