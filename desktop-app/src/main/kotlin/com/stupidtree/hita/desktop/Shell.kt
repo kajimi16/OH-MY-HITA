@@ -4,12 +4,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -31,19 +29,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
+import com.stupidtree.hita.desktop.data.TimetableBundle
+import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import com.stupidtree.hita.desktop.host.InstalledPluginInfo
-import com.stupidtree.hitax.data.model.timetable.TimeInDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Properties
 
 internal const val APP_NAME = "OH-MY-HITA Desktop"
@@ -61,17 +66,20 @@ internal object BuildInfo {
 internal fun Shell(
     host: DesktopPluginHost,
     pluginsDir: File,
+    timetable: TimetableBundle,
+    store: TimetableStore?,
     revision: Int,
     startupErrors: List<String>,
     snackbar: SnackbarHostState,
     initialTab: Int,
     onPluginsChanged: () -> Unit,
+    onTimetableChanged: (TimetableBundle) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var tab by remember { mutableStateOf(initialTab) }
     var installing by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     val installed = remember(revision) { host.installedInfo() }
-    val periods = remember { TimetableDefaults.periods() }
     val scope = rememberCoroutineScope()
 
     fun installFrom(file: File) {
@@ -90,35 +98,62 @@ internal fun Shell(
         }
     }
 
+    fun importIcs(file: File) {
+        if (store == null) return
+        importing = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { importIcsFile(store, file) }
+            }
+            importing = false
+            result.onSuccess { outcome ->
+                val refreshed = withContext(Dispatchers.IO) {
+                    runCatching { store.load() }.getOrDefault(outcome.bundle)
+                }
+                onTimetableChanged(refreshed)
+                snackbar.showSnackbar(
+                    "已导入 ${outcome.result.importedCount} 个事件（${outcome.result.timetableName}）",
+                )
+            }.onFailure {
+                snackbar.showSnackbar("导入失败：${it.message ?: it.javaClass.simpleName}")
+            }
+        }
+    }
+
     Column(
-        modifier = modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(APP_NAME, style = MaterialTheme.typography.h4, fontWeight = FontWeight.SemiBold)
         Text(
-            "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Phase 1.3 插件宿主",
+            "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Phase 1.5 课表",
             style = MaterialTheme.typography.body2,
             color = Color.Gray,
         )
-        Spacer(Modifier.height(4.dp))
-        InfoRow("JDK", "${System.getProperty("java.version")} (${System.getProperty("java.vendor")})")
-        InfoRow("运行环境", "${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
-        InfoRow("java.home", System.getProperty("java.home"))
-        Spacer(Modifier.height(4.dp))
+        if (tab == 1) {
+            InfoRow("JDK", "${System.getProperty("java.version")} (${System.getProperty("java.vendor")})")
+            InfoRow("运行环境", "${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
+            InfoRow("java.home", System.getProperty("java.home"))
+        }
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("课表") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("插件") })
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (tab) {
-                0 -> TimetablePage(periods)
+                0 -> TimetablePage(
+                    bundle = timetable,
+                    storeAvailable = store != null,
+                    importing = importing,
+                    onImportClick = { pickFile("选择 ICS 文件", ".ics")?.let { importIcs(it) } },
+                )
                 else -> PluginsPage(
                     installed = installed,
                     pluginsDir = pluginsDir,
                     startupErrors = startupErrors,
                     installing = installing,
                     onInstallClick = {
-                        pickJarFile()?.let { installFrom(it) }
+                        pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
                     },
                     onUninstall = { id ->
                         scope.launch {
@@ -135,7 +170,7 @@ internal fun Shell(
             }
         }
         Text(
-            "Phase 1.3 · 本地 JAR 插件宿主已接入；数据层尚未接入",
+            "Phase 1.5 · 课表数据与 ICS 导入已接入；插件为本地 JAR",
             style = MaterialTheme.typography.caption,
             color = Color.Gray,
         )
@@ -162,41 +197,127 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
-private fun TimetablePage(periods: List<TimePeriodDto>) {
-    Column(Modifier.fillMaxSize()) {
-        Text("课表", style = MaterialTheme.typography.h6)
-        Spacer(Modifier.height(8.dp))
-        TimetablePlaceholder(
-            periods = periods,
-            modifier = Modifier.fillMaxWidth().weight(1f),
-        )
+private fun TimetablePage(
+    bundle: TimetableBundle,
+    storeAvailable: Boolean,
+    importing: Boolean,
+    onImportClick: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("课表", style = MaterialTheme.typography.h6, modifier = Modifier.weight(1f))
+            OutlinedButton(onClick = onImportClick, enabled = storeAvailable && !importing) {
+                Text(if (importing) "导入中…" else "导入 ICS…")
+            }
+        }
+        val selected = bundle.snapshot.timetables.firstOrNull()
+        val periods = selected?.periods?.takeIf { it.isNotEmpty() } ?: TimetableDefaults.periods()
+        if (selected == null || bundle.events.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f)
+                    .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (!storeAvailable) "课表数据库不可用" else "尚未导入课表 · 点击“导入 ICS…”选择 .ics 文件",
+                    style = MaterialTheme.typography.body2,
+                    color = Color.Gray,
+                )
+            }
+        } else {
+            val week = remember(bundle.events.minOf { it.from }) {
+                weekWindowFor(bundle.events.minOf { it.from })
+            }
+            val cells = remember(bundle, periods, week) {
+                timetableCells(bundle.events, periods, week)
+            }
+            Text(
+                "${selected.name ?: "课表"} · ${bundle.events.size} 个事件 · ${weekLabel(week)}",
+                style = MaterialTheme.typography.caption,
+                color = Color.Gray,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TimetableGrid(periods, week, cells, Modifier.fillMaxWidth().weight(1f))
+        }
     }
 }
 
+private val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+private const val DAY_MILLIS = 24L * 60 * 60 * 1000
+
+private fun dateLabel(timestamp: Long): String =
+    Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("MM-dd"))
+
+private fun weekLabel(week: WeekWindow): String =
+    "${dateLabel(week.startMillis)} – ${dateLabel(week.endMillis - 1)}"
+
 @Composable
-private fun TimetablePlaceholder(periods: List<TimePeriodDto>, modifier: Modifier) {
-    val first = periods.firstOrNull()
-    val last = periods.lastOrNull()
-    Box(
-        modifier = modifier.border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("空课表", style = MaterialTheme.typography.h6)
-            Text(
-                "共 ${periods.size} 节课时 · 来自 core-api TimetableDefaults",
-                style = MaterialTheme.typography.body2,
-                color = Color.Gray,
-            )
-            if (first != null && last != null) {
-                Text(
-                    "作息 ${TimeInDay(first.fromHour, first.fromMinute)} - ${TimeInDay(last.toHour, last.toMinute)}",
-                    style = MaterialTheme.typography.caption,
-                    color = Color.Gray,
-                )
+private fun TimetableGrid(
+    periods: List<TimePeriodDto>,
+    week: WeekWindow,
+    cells: Map<Pair<Int, Int>, List<EventDto>>,
+    modifier: Modifier,
+) {
+    val line = MaterialTheme.colors.onSurface.copy(alpha = 0.15f)
+    Column(modifier.border(1.dp, line)) {
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            Box(Modifier.width(40.dp).fillMaxHeight().border(0.5.dp, line))
+            for (day in 0..6) {
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight().border(0.5.dp, line),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${DAY_NAMES[day]}\n${dateLabel(week.startMillis + day * DAY_MILLIS)}",
+                        fontSize = 7.sp,
+                        lineHeight = 8.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
+                }
+            }
+        }
+        periods.forEachIndexed { index, period ->
+            Row(Modifier.fillMaxWidth().weight(1f)) {
+                Box(
+                    modifier = Modifier.width(40.dp).fillMaxHeight().border(0.5.dp, line),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${index + 1}\n${"%02d:%02d".format(period.fromHour, period.fromMinute)}",
+                        fontSize = 7.sp,
+                        lineHeight = 8.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                    )
+                }
+                for (day in 0..6) {
+                    val events = cells[day to index].orEmpty()
+                    Box(
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                            .border(0.5.dp, line).padding(1.dp),
+                    ) {
+                        if (events.isNotEmpty()) {
+                            Text(
+                                events.joinToString("\n") { event ->
+                                    event.place?.takeIf { it.isNotBlank() }
+                                        ?.let { "${event.name}\n$it" }
+                                        ?: event.name
+                                },
+                                fontSize = 7.sp,
+                                lineHeight = 8.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -307,9 +428,9 @@ private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
     }
 }
 
-private fun pickJarFile(): File? {
-    val dialog = FileDialog(null as Frame?, "选择插件 JAR", FileDialog.LOAD)
-    dialog.setFilenameFilter { _, name -> name.endsWith(".jar", ignoreCase = true) }
+private fun pickFile(title: String, extension: String): File? {
+    val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+    dialog.setFilenameFilter { _, name -> name.endsWith(extension, ignoreCase = true) }
     dialog.isVisible = true
     val name = dialog.file ?: return null
     return File(dialog.directory ?: ".", name)

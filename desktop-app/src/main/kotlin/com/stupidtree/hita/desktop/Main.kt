@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import kotlinx.coroutines.delay
 import java.awt.Rectangle
@@ -26,6 +27,7 @@ fun main(args: Array<String>) {
     val screenshotPath = argValue(args, "--screenshot")
     val screenshotEmptyPath = argValue(args, "--screenshot-empty")
     val installJar = argValue(args, "--install-jar")?.let(::File)
+    val importIcs = argValue(args, "--import-ics")?.let(::File)
     val uninstallSmoke = "--uninstall-smoke" in args
     val initialTab = if (argValue(args, "--tab") == "plugins") 1 else 0
 
@@ -38,20 +40,56 @@ fun main(args: Array<String>) {
                 startupErrors += "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
             }
     }
+
+    val databaseFile = defaultDatabaseFile()
+    val store = runCatching { TimetableStore(databaseFile.toPath()) }
+        .onFailure { startupErrors += "课表数据库打开失败：${it.message ?: it.javaClass.simpleName}" }
+        .getOrNull()
+    var loadedBundle = emptyTimetableBundle()
+    if (store != null) {
+        runCatching { store.load() }
+            .onSuccess { loadedBundle = it }
+            .onFailure { startupErrors += "课表读取失败：${it.message ?: it.javaClass.simpleName}" }
+    }
+    if (importIcs != null) {
+        if (store == null) {
+            startupErrors += "无法导入 ${importIcs.name}：课表数据库未打开"
+        } else {
+            runCatching { importIcsFile(store, importIcs) }
+                .onSuccess { outcome ->
+                    loadedBundle = runCatching { store.load() }.getOrDefault(outcome.bundle)
+                    println(
+                        "SMOKE_IMPORT file=${importIcs.absolutePath} " +
+                            "timetable=${outcome.result.timetableId} events=${outcome.result.importedCount}",
+                    )
+                }
+                .onFailure {
+                    startupErrors += "导入 ${importIcs.name} 失败：${it.message ?: it.javaClass.simpleName}"
+                }
+        }
+    }
+
+    val timetableState = mutableStateOf(loadedBundle)
     val pluginRevision = mutableStateOf(0)
 
     println("PLUGIN_DIR ${pluginsDir.absolutePath}")
     println(
+        "DB_FILE ${databaseFile.absolutePath} exists=${databaseFile.isFile} " +
+            "events=${loadedBundle.events.size}",
+    )
+    println(
         "SMOKE_START app=$APP_NAME version=${BuildInfo.version} " +
             "jdk=${System.getProperty("java.version")} " +
             "headless=${java.awt.GraphicsEnvironment.isHeadless()} " +
-            "installed=${host.installedInfo().size}",
+            "installed=${host.installedInfo().size} events=${loadedBundle.events.size}",
     )
 
     application {
         Window(
             onCloseRequest = {
                 closeHostPreservingInstalled(host, pluginsDir)
+                runCatching { store?.close() }
+                    .onFailure { System.err.println("timetable store close failed: ${it.message}") }
                 exitApplication()
             },
             title = APP_NAME,
@@ -66,11 +104,14 @@ fun main(args: Array<String>) {
                     Shell(
                         host = host,
                         pluginsDir = pluginsDir,
+                        timetable = timetableState.value,
+                        store = store,
                         revision = pluginRevision.value,
                         startupErrors = startupErrors,
                         snackbar = snackbar,
                         initialTab = initialTab,
                         onPluginsChanged = { pluginRevision.value++ },
+                        onTimetableChanged = { timetableState.value = it },
                         modifier = Modifier.padding(innerPadding),
                     )
                 }
@@ -102,6 +143,35 @@ fun main(args: Array<String>) {
                 if (installJar != null && before.isEmpty()) {
                     println("SMOKE_FAIL expected installed plugin for ${installJar.name}")
                     failure = true
+                }
+
+                val timetable = timetableState.value
+                println(
+                    "SMOKE_TIMETABLE timetables=${timetable.snapshot.timetables.size} " +
+                        "events=${timetable.events.size} " +
+                        timetable.events.joinToString("; ") {
+                            "${it.name}@day=${eventDayIndex(it) + 1},period=${it.fromNumber} " +
+                                "place=${it.place.orEmpty()}"
+                        },
+                )
+                if (importIcs != null) {
+                    if (timetable.events.isEmpty()) {
+                        println("SMOKE_FAIL expected imported events from ${importIcs.name}")
+                        failure = true
+                    }
+                    val reopened = runCatching {
+                        TimetableStore(databaseFile.toPath()).use { it.load() }
+                    }
+                    val reopenedIds = reopened.getOrNull()?.events?.map { it.id }?.sorted().orEmpty()
+                    val currentIds = timetable.events.map { it.id }.sorted()
+                    println(
+                        "SMOKE_SQLITE_REOPEN ok=${reopened.isSuccess} events=${reopenedIds.size} " +
+                            "sameIds=${reopenedIds == currentIds} dbBytes=${databaseFile.length()}",
+                    )
+                    if (!reopened.isSuccess || reopenedIds != currentIds) {
+                        println("SMOKE_FAIL sqlite reopen mismatch")
+                        failure = true
+                    }
                 }
                 screenshotPath?.let { captureScreenshot(frame, it) }
 

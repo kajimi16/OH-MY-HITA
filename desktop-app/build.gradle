@@ -26,6 +26,7 @@ dependencies {
     implementation project(':core-api')
     implementation project(':desktop-api')
     implementation project(':desktop-host')
+    implementation project(':desktop-data')
 
     implementation compose.desktop.currentOs
     implementation 'org.jetbrains.compose.material:material:1.12.2'
@@ -123,5 +124,38 @@ tasks.register('smokePlugins', JavaExec) {
         '--screenshot-empty', 'desktop-app/build/smoke/plugins-uninstalled.png'
     doFirst {
         delete layout.buildDirectory.dir('smoke-xdg')
+    }
+}
+
+def fixtureIcs = rootProject.file('desktop-data/src/test/resources/fixtures/simple.ics.txt')
+def stagedIcs = layout.buildDirectory.file('sample-data/simple.ics')
+
+tasks.register('stageIcsFixture', Copy) {
+    group = 'verification'
+    description = 'Copies the desktop-data ICS fixture into build output as simple.ics.'
+    from fixtureIcs
+    into layout.buildDirectory.dir('sample-data')
+    rename { 'simple.ics' }
+}
+
+// 导入 smoke：真实写 SQLite，截图课表网格，并用新连接重开数据库校验持久化。
+tasks.register('smokeTimetable', JavaExec) {
+    group = 'verification'
+    description = 'Imports the ICS fixture, screenshots the timetable grid, and reopens SQLite to verify persistence.'
+    dependsOn tasks.named('classes'), tasks.named('stageIcsFixture')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.stupidtree.hita.desktop.MainKt'
+    workingDir = rootProject.projectDir
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+    jvmArgs '-Dskiko.renderApi=SOFTWARE', '-Duser.timezone=Asia/Shanghai'
+    environment 'XDG_DATA_HOME', layout.buildDirectory.dir('smoke-data-xdg').get().asFile.absolutePath
+    args '--smoke',
+        '--tab', 'timetable',
+        '--import-ics', stagedIcs.get().asFile.absolutePath,
+        '--screenshot', 'desktop-app/build/smoke/timetable.png'
+    doFirst {
+        delete layout.buildDirectory.dir('smoke-data-xdg')
     }
 }
