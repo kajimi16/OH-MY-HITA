@@ -164,9 +164,13 @@ fun main(args: Array<String>) {
                     }
                     val reopenedIds = reopened.getOrNull()?.events?.map { it.id }?.sorted().orEmpty()
                     val currentIds = timetable.events.map { it.id }.sorted()
+                    val reopenError = reopened.exceptionOrNull()?.let {
+                        "${it.javaClass.name}: ${it.message}"
+                    }
                     println(
                         "SMOKE_SQLITE_REOPEN ok=${reopened.isSuccess} events=${reopenedIds.size} " +
-                            "sameIds=${reopenedIds == currentIds} dbBytes=${databaseFile.length()}",
+                            "sameIds=${reopenedIds == currentIds} dbBytes=${databaseFile.length()} " +
+                            "error=$reopenError",
                     )
                     if (!reopened.isSuccess || reopenedIds != currentIds) {
                         println("SMOKE_FAIL sqlite reopen mismatch")

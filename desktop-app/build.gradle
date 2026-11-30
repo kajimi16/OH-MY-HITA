@@ -59,8 +59,8 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
-            // 领域层保留 TimeInDay(java.sql.Timestamp) 构造函数，最小 runtime 必须可链接 java.sql。
-            modules('java.sql')
+            // sqlite-jdbc 需要 java.sql；Gson 反序列化 Kotlin DTO 依赖 sun.misc.Unsafe。
+            modules('java.sql', 'jdk.unsupported')
             packageName = 'ohmyhita-desktop'
             packageVersion = '0.1.0'
             description = 'OH-MY-HITA Desktop'
