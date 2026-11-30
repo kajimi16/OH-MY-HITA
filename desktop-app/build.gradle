@@ -1,0 +1,87 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.compose'
+    id 'org.jetbrains.compose' version '1.12.2'
+}
+
+version = '0.1.0-phase1'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    kotlinOptions {
+        jvmTarget = '17'
+        freeCompilerArgs += ['-Xjvm-default=all']
+    }
+}
+
+dependencies {
+    implementation project(':core-domain')
+    implementation project(':core-api')
+
+    implementation compose.desktop.currentOs
+    implementation 'org.jetbrains.compose.material:material:1.12.2'
+}
+
+def buildInfoDir = layout.buildDirectory.dir('generated/desktop-build-info')
+def generateBuildInfo = tasks.register('generateBuildInfo') {
+    group = 'build'
+    description = 'Writes desktop-build.properties for the shell.'
+    def outputDir = buildInfoDir
+    def appVersion = project.version.toString()
+    def gradleVersion = gradle.gradleVersion
+    outputs.dir(outputDir)
+    doLast {
+        def target = outputDir.get().file('desktop-build.properties').asFile
+        target.parentFile.mkdirs()
+        target.text = "version=${appVersion}\ngradle=${gradleVersion}\n"
+    }
+}
+
+sourceSets.main.resources.srcDir(buildInfoDir)
+
+tasks.named('processResources') {
+    dependsOn generateBuildInfo
+}
+
+compose.desktop {
+    application {
+        mainClass = 'com.stupidtree.hita.desktop.MainKt'
+
+        nativeDistributions {
+            targetFormats(TargetFormat.Deb)
+            packageName = 'ohmyhita-desktop'
+            packageVersion = '0.1.0'
+            description = 'OH-MY-HITA Desktop'
+            vendor = 'OH-MY-HITA'
+            linux {
+                menuGroup = 'Development'
+                appCategory = 'Utility'
+            }
+        }
+    }
+}
+
+// Xvfb 下的可复现启动检查：window 创建后自检尺寸并截图，然后退出。
+tasks.register('smoke', JavaExec) {
+    group = 'verification'
+    description = 'Launches the 800x600 shell, checks the frame, screenshots it, and exits.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.stupidtree.hita.desktop.MainKt'
+    workingDir = rootProject.projectDir
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    args '--smoke'
+    if (project.hasProperty('desktopScreenshot')) {
+        args '--screenshot', project.property('desktopScreenshot')
+    }
+}

@@ -74,13 +74,16 @@ tasks.register('packageProviderDex') {
 }
 
 // Fix for KAPT with JDK 16+
-allprojects {
+allprojects { p ->
     tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-        kotlinOptions {
-            jvmTarget = "1.8"
-            freeCompilerArgs += [
-                "-Xjvm-default=all"
-            ]
+        // 桌面壳使用 JDK 17 toolchain，不继承 Android 模块的 1.8。
+        if (p.path != ':desktop-app') {
+            kotlinOptions {
+                jvmTarget = "1.8"
+                freeCompilerArgs += [
+                    "-Xjvm-default=all"
+                ]
+            }
         }
     }
     
