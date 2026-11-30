@@ -33,6 +33,7 @@ android {
 dependencies {
     testImplementation 'junit:junit:4.13.2'
     api "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+    api project(':core-api')
     api project(':model')
     api project(':core-domain')
     api project(':component')
@@ -46,8 +47,8 @@ dependencies {
 // 防止 DTO 包被 Room / LiveData / Android 平台类型污染。
 tasks.register('verifyDtoPurity') {
     group = 'verification'
-    description = 'Fail if api dto sources import Room, LiveData, Android or platform time/stream types.'
-    def dtoDir = file('src/main/java/com/stupidtree/hita/api/dto')
+    description = 'Fail if core-api dto sources import Room, LiveData, Android or platform time/stream types.'
+    def dtoDir = rootProject.file('core-api/src/main/kotlin/com/stupidtree/hita/api/dto')
     inputs.dir(dtoDir)
     doLast {
         if (!dtoDir.exists()) return
@@ -82,24 +83,32 @@ tasks.register('verifyDtoPurity') {
 
 tasks.matching { it.name == 'check' }.configureEach { dependsOn 'verifyDtoPurity' }
 
-// 生成 :api 的公开 ABI 指纹。插件发布时把该值写入索引的 apiAbi 字段，
+// 生成 :api 与 :core-api 的联合公开 ABI 指纹。插件发布时把该值写入索引的 apiAbi 字段，
 // 宿主启动时与 BuildConfig.API_ABI 比对，捕获“版本号没变但签名变了”的破坏性变更。
 tasks.register('generateApiAbi') {
     group = 'verification'
-    description = 'Generate api-abi.txt from the public :api contract.'
-    dependsOn 'bundleLibCompileToJarDebug'
+    description = 'Generate api-abi.txt from the public :api + :core-api contract.'
+    dependsOn 'bundleLibCompileToJarDebug', ':core-api:jar'
     doLast {
         // 只取 compileDebug 的产物；遍历 intermediates 会先命中过期的 release jar。
         def jar = file("$buildDir/intermediates/compile_library_classes_jar/debug/bundleLibCompileToJarDebug/classes.jar")
         if (!jar.isFile()) throw new GradleException('未找到 :api compileDebug classes.jar')
-        def classes = []
-        new java.util.zip.ZipFile(jar).withCloseable { zip ->
-            zip.entries().each { entry ->
-                if (entry.name.endsWith('.class') && !entry.name.contains('$')) {
-                    classes << entry.name.substring(0, entry.name.length() - 6).replace('/', '.')
+        def coreJar = rootProject.project(':core-api').layout.buildDirectory.file('libs/core-api.jar').get().asFile
+        if (!coreJar.isFile()) throw new GradleException('未找到 :core-api jar')
+        def classes = new LinkedHashSet<String>()
+        [jar, coreJar].each { probe ->
+            new java.util.zip.ZipFile(probe).withCloseable { zip ->
+                zip.entries().each { entry ->
+                    if (entry.name.endsWith('.class') && !entry.name.contains('$')) {
+                        def name = entry.name.substring(0, entry.name.length() - 6).replace('/', '.')
+                        if (!classes.add(name)) {
+                            throw new GradleException("ABI 类重复：${name}（${probe.name}）")
+                        }
+                    }
                 }
             }
         }
+        def javapClasspath = "${jar.absolutePath}${File.pathSeparator}${coreJar.absolutePath}"
         def javapCandidates = []
         javapCandidates << new File(System.getProperty('java.home'), 'bin/javap')
         def envJavaHome = System.getenv('JAVA_HOME')
@@ -115,7 +124,7 @@ tasks.register('generateApiAbi') {
         if (javap == null) throw new GradleException('找不到 javap；请安装完整 JDK 或设置 JAVA_HOME')
         def signatures = classes.sort().collect { name ->
             def process = new ProcessBuilder(
-                javap.absolutePath, '-classpath', jar.absolutePath, '-public', name,
+                javap.absolutePath, '-classpath', javapClasspath, '-public', name,
             ).redirectErrorStream(true).start()
             process.inputStream.text.trim()
         }.join('\n')

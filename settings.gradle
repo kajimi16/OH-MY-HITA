@@ -34,3 +34,4 @@ include ':replica-cakeni'
 
 include ':plugin-resolver'
 include ':core-domain'
+include ':core-api'
