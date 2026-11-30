@@ -5,7 +5,8 @@ package com.stupidtree.hita.resolver
  * 候选索引：把候选、已安装记录与宿主指纹整理成可确定性查询的结构。
  *
  * 契约：
- * - 构造时丢弃没有 sha256 的候选（不能作为新安装源）。
+ * - 构造时只保留 `supportedTypes` 中的类型，并继续排除 APK 与缺少 sha256 的候选。
+ *   默认 `setOf(DEX, UI)` 保持 Android 现有行为；桌面调用方显式传 `setOf(JAR)`。
  * - 同一 id 的候选按设计 3.2 排序：已安装且启用 > 已安装 > 版本高 > 非 yanked
  *   > sourcePriority 小 > id > sha256。所有查询不依赖输入列表顺序。
  * - [hostFailure] 只返回第一个不兼容原因；调用方仍能看到全部候选。
@@ -86,14 +87,19 @@ class CandidateIndex private constructor(
     }
 
     companion object {
+        val DEFAULT_SUPPORTED_TYPES: Set<PluginType> = setOf(PluginType.DEX, PluginType.UI)
+
         fun build(
             candidates: List<Candidate>,
             installed: List<InstalledRecord>,
             host: HostProfile,
             catalog: CapabilityCatalog = CapabilityCatalog.DEFAULT,
+            supportedTypes: Set<PluginType> = DEFAULT_SUPPORTED_TYPES,
         ): CandidateIndex {
             val usable = candidates.filter {
-                it.artifact.hasIntegrity && it.manifest.type != PluginType.APK
+                it.artifact.hasIntegrity &&
+                    it.manifest.type != PluginType.APK &&
+                    it.manifest.type in supportedTypes
             }
             val byId = usable.groupBy { it.manifest.id }
                 .mapValues { (id, list) -> list.sortedWith(candidateComparator(installed, id)) }

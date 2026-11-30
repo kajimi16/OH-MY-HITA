@@ -17,8 +17,9 @@ class DependencyResolverTest {
         roots: List<RootRequest> = listOf(RootRequest(uiId)),
         policy: ResolutionPolicy = ResolutionPolicy(),
         host: HostProfile = TestFixtures.host(),
+        supportedTypes: Set<PluginType> = CandidateIndex.DEFAULT_SUPPORTED_TYPES,
     ): ResolutionResult {
-        val index = CandidateIndex.build(candidates, installed, host)
+        val index = CandidateIndex.build(candidates, installed, host, supportedTypes = supportedTypes)
         return resolver.resolve(index, InstallRequest(roots, policy))
     }
 
@@ -91,6 +92,7 @@ class DependencyResolverTest {
             resolve(
                 listOf(TestFixtures.candidate(provider), TestFixtures.candidate(jarRoot)),
                 roots = listOf(RootRequest(jarRoot.id)),
+                supportedTypes = setOf(PluginType.DEX, PluginType.JAR),
             ),
         )
 

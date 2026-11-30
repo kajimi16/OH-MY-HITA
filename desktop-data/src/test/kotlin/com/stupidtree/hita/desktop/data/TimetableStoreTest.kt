@@ -7,6 +7,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Path
+import java.sql.DriverManager
 import java.sql.SQLException
 
 class TimetableStoreTest {
@@ -49,6 +50,24 @@ class TimetableStoreTest {
             assertEquals(bundle.events.size, loaded.events.size)
             assertEquals(bundle.subjects.size, loaded.subjects.size)
             assertTrue(loaded.events.none { it.id == "broken-event" })
+        }
+    }
+
+    @Test
+    fun corruptedPeriodsJsonFailsExplicitly() {
+        listOf("", "null", "[]", "{bad", "[{").forEachIndexed { index, bad ->
+            val db = temp.newFile("corrupt-$index.db").toPath()
+            TimetableStore(db).use { it.save(importFixture()) }
+            DriverManager.getConnection("jdbc:sqlite:${db.toAbsolutePath()}").use { connection ->
+                connection.prepareStatement("UPDATE timetables SET periods_json = ?").use { statement ->
+                    statement.setString(1, bad)
+                    statement.executeUpdate()
+                }
+            }
+            val error = assertThrows(TimetableStoreException::class.java) {
+                TimetableStore(db).use { it.load() }
+            }
+            assertTrue("case=$bad message=${error.message}", error.message!!.contains("tt-store"))
         }
     }
 

@@ -94,7 +94,7 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
                         startTime = rs.getLong("start_time"),
                         endTime = rs.getLong("end_time"),
                         createdAt = rs.getLong("created_at"),
-                        periods = decodePeriods(rs.getString("periods_json")),
+                        periods = decodePeriods(rs.getString("id"), rs.getString("periods_json")),
                         providerId = rs.getString("provider_id"),
                     )
                 }
@@ -367,9 +367,22 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
         }
     }
 
-    private fun decodePeriods(json: String?): List<TimePeriodDto> {
-        if (json.isNullOrBlank()) return emptyList()
-        return gson.fromJson(json, Array<TimePeriodDto>::class.java)?.toList() ?: emptyList()
+    private fun decodePeriods(timetableId: String, json: String?): List<TimePeriodDto> {
+        if (json.isNullOrBlank()) {
+            throw TimetableStoreException("课表 $timetableId 的 periods_json 为空")
+        }
+        val periods = try {
+            gson.fromJson(json, Array<TimePeriodDto>::class.java)
+        } catch (e: RuntimeException) {
+            throw TimetableStoreException(
+                "课表 $timetableId 的 periods_json 无法解析：${e.message}",
+                e,
+            )
+        }
+        if (periods == null || periods.isEmpty()) {
+            throw TimetableStoreException("课表 $timetableId 的 periods_json 不是非空数组")
+        }
+        return periods.toList()
     }
 
     companion object {
