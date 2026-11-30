@@ -86,13 +86,27 @@ fun main(args: Array<String>) {
             "installed=${host.installedInfo().size} events=${loadedBundle.events.size}",
     )
 
+    val shutdownGuard = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * 桌面关闭的唯一入口：先停插件宿主，再关课表数据库。
+     *
+     * 幂等；窗口关闭与 `--close-after` 测试钩子都走这里。
+     */
+    fun performShutdown() {
+        if (!shutdownGuard.compareAndSet(false, true)) return
+        println("SHUTDOWN_BEGIN")
+        runCatching { host.stop() }
+            .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
+        runCatching { store?.close() }
+            .onFailure { System.err.println("timetable store close failed: ${it.message}") }
+        println("SHUTDOWN_OK")
+    }
+
     application {
         Window(
             onCloseRequest = {
-                runCatching { host.stop() }
-                    .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
-                runCatching { store?.close() }
-                    .onFailure { System.err.println("timetable store close failed: ${it.message}") }
+                performShutdown()
                 exitApplication()
             },
             title = APP_NAME,
@@ -124,22 +138,16 @@ fun main(args: Array<String>) {
         if (closeAfterMillis != null) {
             LaunchedEffect(closeAfterMillis) {
                 delay(closeAfterMillis)
-                val frame = java.awt.Window.getWindows()
-                    .filterIsInstance<java.awt.Frame>()
-                    .firstOrNull()
-                if (frame == null) {
-                    println("CLOSE_FAIL no AWT frame")
-                    exitProcess(1)
-                }
-                println("CLOSE_EVENT title='${frame.title}'")
+                println("CLOSE_BEGIN")
+                // 关闭若在 3 秒内没有让进程退出，视为失败，不能用成功路径兜底。
                 Thread {
                     Thread.sleep(3000)
-                    println("CLOSE_FORCE_EXIT")
-                    exitProcess(0)
+                    println("SMOKE_FAIL close did not exit")
+                    System.out.flush()
+                    exitProcess(1)
                 }.apply { isDaemon = true }.start()
-                frame.dispatchEvent(
-                    java.awt.event.WindowEvent(frame, java.awt.event.WindowEvent.WINDOW_CLOSING),
-                )
+                performShutdown()
+                exitApplication()
             }
         }
 
