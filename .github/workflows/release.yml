@@ -104,6 +104,7 @@ jobs:
           :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi
           :api:testDebugUnitTest :kernel:testDebugUnitTest :app:testDebugUnitTest
           :plugin-hita:testDebugUnitTest :plugin-eas:testDebugUnitTest
+          :plugin-resolver:test
           :plugin-resource:testDebugUnitTest :theta:testDebugUnitTest
           :plugin-campus:testDebugUnitTest :plugin-todo:testDebugUnitTest
           :plugin-campus-ui:testDebugUnitTest :plugin-todo-ui:testDebugUnitTest

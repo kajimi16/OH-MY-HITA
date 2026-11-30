@@ -71,8 +71,8 @@ jobs:
       - name: Run unit tests
         run: >
           ./gradlew :api:testDebugUnitTest :app:testDebugUnitTest :kernel:testDebugUnitTest
-          :plugin-hita:testDebugUnitTest :component:testDebugUnitTest
-          :style:testDebugUnitTest
+          :plugin-hita:testDebugUnitTest :plugin-resolver:test
+          :component:testDebugUnitTest :style:testDebugUnitTest
 
       - name: Lint
         run: ./gradlew :app:lintDebug
