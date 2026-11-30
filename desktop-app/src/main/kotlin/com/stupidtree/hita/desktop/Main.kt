@@ -108,6 +108,7 @@ fun main(args: Array<String>) {
             onCloseRequest = {
                 performShutdown()
                 exitApplication()
+                exitProcess(0)
             },
             title = APP_NAME,
             state = rememberWindowState(width = 800.dp, height = 600.dp),
@@ -139,15 +140,25 @@ fun main(args: Array<String>) {
             LaunchedEffect(closeAfterMillis) {
                 delay(closeAfterMillis)
                 println("CLOSE_BEGIN")
-                // 关闭若在 3 秒内没有让进程退出，视为失败，不能用成功路径兜底。
+                // 关闭若在 3 秒内没有让进程退出，视为失败，不能掩盖。
+                // halt 绕过 shutdown hooks，避免 exitProcess 在 JVM 已进入 shutdown 时永久阻塞。
                 Thread {
-                    Thread.sleep(3000)
+                    val deadline = System.nanoTime() + 3_000_000_000L
+                    while (System.nanoTime() < deadline) {
+                        val remainingMs = (deadline - System.nanoTime()) / 1_000_000
+                        try {
+                            Thread.sleep(remainingMs.coerceAtLeast(1))
+                        } catch (_: InterruptedException) {
+                            // 关闭流程可能中断线程；继续等到 deadline 再判定失败。
+                        }
+                    }
                     println("SMOKE_FAIL close did not exit")
                     System.out.flush()
-                    exitProcess(1)
+                    Runtime.getRuntime().halt(1)
                 }.apply { isDaemon = true }.start()
                 performShutdown()
                 exitApplication()
+                exitProcess(0)
             }
         }
 
