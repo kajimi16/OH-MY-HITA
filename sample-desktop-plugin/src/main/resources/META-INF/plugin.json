@@ -1,0 +1,9 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.sample",
+  "type": "jar",
+  "name": "Sample Desktop Plugin",
+  "version": "1.0.0",
+  "requiresApi": 1,
+  "entryClass": "com.stupidtree.hita.desktop.sample.SampleDesktopPlugin"
+}

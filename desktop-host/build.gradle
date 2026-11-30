@@ -1,0 +1,32 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+// 桌面插件宿主：只负责 JAR 装载、服务注册与回滚；不依赖 Compose/Android。
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    api project(':desktop-api')
+    implementation project(':core-api')
+    implementation project(':plugin-resolver')
+    implementation 'com.google.code.gson:gson:2.8.9'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    kotlinOptions.jvmTarget = '17'
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn ':sample-desktop-plugin:jar'
+    systemProperty 'samplePluginJar',
+        rootProject.project(':sample-desktop-plugin')
+            .layout.buildDirectory.file('libs/sample-desktop-plugin.jar').get().asFile.absolutePath
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
