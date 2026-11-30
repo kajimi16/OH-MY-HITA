@@ -66,6 +66,43 @@ class DependencyResolverTest {
     }
 
     @Test
+    fun jarRootUsesSameDependencyAndVersionSemanticsAsDex() {
+        val provider = TestFixtures.manifest(
+            id = "com.example.core.theta",
+            version = "0.2.3",
+            provides = setOf("hita.core.theta"),
+        )
+        val deps = listOf(TestFixtures.dep(capability = "hita.core.theta", range = "^0.2.0"))
+        val dexRoot = TestFixtures.manifest(
+            id = "com.example.jar.root",
+            version = "1.0.0",
+            type = PluginType.DEX,
+            dependencies = deps,
+        )
+        val jarRoot = dexRoot.copy(type = PluginType.JAR)
+
+        val dexPlan = TestFixtures.success(
+            resolve(
+                listOf(TestFixtures.candidate(provider), TestFixtures.candidate(dexRoot)),
+                roots = listOf(RootRequest(dexRoot.id)),
+            ),
+        )
+        val jarPlan = TestFixtures.success(
+            resolve(
+                listOf(TestFixtures.candidate(provider), TestFixtures.candidate(jarRoot)),
+                roots = listOf(RootRequest(jarRoot.id)),
+            ),
+        )
+
+        assertEquals(dexPlan.deterministicKey(), jarPlan.deterministicKey())
+        assertEquals(PluginType.JAR, jarPlan.nodes.last().manifest.type)
+        assertEquals(
+            listOf(PluginId("com.example.core.theta"), jarRoot.id),
+            jarPlan.nodes.map { it.manifest.id },
+        )
+    }
+
+    @Test
     fun customCapabilityWithProviderResolves() {
         val customCore = TestFixtures.manifest(
             id = "com.example.custom.core",

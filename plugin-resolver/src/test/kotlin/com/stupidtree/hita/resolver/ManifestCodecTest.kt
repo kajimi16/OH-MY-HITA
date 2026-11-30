@@ -164,6 +164,104 @@ class ManifestCodecTest {
     }
 
     @Test
+    fun validJarManifestParses() {
+        val result = decode(
+            """
+            {
+              "schema": 2,
+              "id": "com.example.jar.tool",
+              "type": "jar",
+              "name": "JAR Tool",
+              "version": "1.2.3",
+              "requiresApi": 1,
+              "entryClass": "com.example.jar.ToolPlugin",
+              "provides": ["hita.core.theta"],
+              "dependencies": [
+                {"capability": "hita.core.theta", "version": "^0.2.0", "reason": "读取 theta"}
+              ],
+              "artifact": {"url": "tool.jar", "sha256": "${TestFixtures.sha("d")}", "size": 7}
+            }
+            """.trimIndent(),
+            ManifestCodec.Channel.JAR,
+        )
+        val decoded = (result as ManifestCodec.Result.Success).decoded
+        assertEquals(PluginType.JAR, decoded.manifest.type)
+        assertEquals("com.example.jar.ToolPlugin", decoded.manifest.entryClass)
+        assertEquals(2, decoded.manifest.schema)
+        assertEquals(1, decoded.manifest.dependencies.size)
+        assertTrue(decoded.manifest.dependencies[0].range.contains(SemVer(0, 2, 5)))
+        assertFalse(decoded.manifest.dependencies[0].range.contains(SemVer(0, 3, 0)))
+        assertEquals("tool.jar", decoded.artifact.url)
+    }
+
+    @Test
+    fun jarChannelDefaultsToJarType() {
+        val result = decode(
+            """
+            {"schema": 2, "id": "com.example.jar.channel", "version": "1.0.0",
+             "entryClass": "com.example.jar.ChannelPlugin"}
+            """.trimIndent(),
+            ManifestCodec.Channel.JAR,
+        )
+        val decoded = (result as ManifestCodec.Result.Success).decoded
+        assertEquals(PluginType.JAR, decoded.manifest.type)
+    }
+
+    @Test
+    fun jarWithoutEntryClassFails() {
+        val result = decode(
+            """
+            {"schema": 2, "id": "com.example.jar.broken", "type": "jar", "version": "1.0.0"}
+            """.trimIndent(),
+            ManifestCodec.Channel.JAR,
+        )
+        assertEquals(
+            ResolutionErrorCode.INVALID_MANIFEST,
+            (result as ManifestCodec.Result.Failure).errors.first().code,
+        )
+    }
+
+    @Test
+    fun jarRequiresSchemaTwo() {
+        val legacySchema = decode(
+            """
+            {"id": "com.example.jar.legacy", "type": "jar", "version": "1.0.0",
+             "entryClass": "com.example.jar.LegacyPlugin"}
+            """.trimIndent(),
+            ManifestCodec.Channel.JAR,
+        )
+        assertEquals(
+            ResolutionErrorCode.INVALID_MANIFEST,
+            (legacySchema as ManifestCodec.Result.Failure).errors.first().code,
+        )
+
+        val schemaOne = decode(
+            """
+            {"schema": 1, "id": "com.example.jar.one", "type": "jar", "version": "1.0.0",
+             "entryClass": "com.example.jar.OnePlugin"}
+            """.trimIndent(),
+            ManifestCodec.Channel.JAR,
+        )
+        assertEquals(
+            ResolutionErrorCode.INVALID_MANIFEST,
+            (schemaOne as ManifestCodec.Result.Failure).errors.first().code,
+        )
+    }
+
+    @Test
+    fun apkManifestWithoutEntryClassStillParses() {
+        val result = decode(
+            """
+            {"id": "com.example.apk", "version": "1.0.0", "name": "APK Plugin"}
+            """.trimIndent(),
+            ManifestCodec.Channel.APK,
+        )
+        val manifest = (result as ManifestCodec.Result.Success).decoded.manifest
+        assertEquals(PluginType.APK, manifest.type)
+        assertEquals(null, manifest.entryClass)
+    }
+
+    @Test
     fun dexWithoutEntryClassFails() {
         val result = decode(
             """

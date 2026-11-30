@@ -15,7 +15,7 @@ package com.stupidtree.hita.resolver
  */
 class ManifestCodec(private val catalog: CapabilityCatalog = CapabilityCatalog.DEFAULT) {
 
-    enum class Channel { DEX, UI, APK, BUILTIN }
+    enum class Channel { DEX, UI, APK, BUILTIN, JAR }
 
     data class Decoded(
         val manifest: PluginManifestV2,
@@ -74,6 +74,15 @@ class ManifestCodec(private val catalog: CapabilityCatalog = CapabilityCatalog.D
             Channel.UI -> PluginType.UI
             Channel.APK -> PluginType.APK
             Channel.BUILTIN -> PluginType.BUILTIN
+            Channel.JAR -> PluginType.JAR
+        }
+
+        if (type == PluginType.JAR && schema != 2) {
+            errors += ResolutionError(
+                ResolutionErrorCode.INVALID_MANIFEST,
+                PluginId(id),
+                detail = "jar 清单必须使用 schema 2",
+            )
         }
 
         val versionText = root.str("version")
@@ -100,11 +109,11 @@ class ManifestCodec(private val catalog: CapabilityCatalog = CapabilityCatalog.D
         val abis = platform?.stringList("abis")?.toSet().orEmpty()
 
         val entryClass = root.str("entryClass")?.takeIf { it.isNotBlank() }
-        if (type == PluginType.DEX && entryClass == null) {
+        if ((type == PluginType.DEX || type == PluginType.JAR) && entryClass == null) {
             errors += ResolutionError(
                 ResolutionErrorCode.INVALID_MANIFEST,
                 PluginId(id),
-                detail = "dex 清单缺少 entryClass",
+                detail = "${type.name.lowercase()} 清单缺少 entryClass",
             )
         }
 

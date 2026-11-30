@@ -11,7 +11,7 @@ data class CapabilityId(val value: String) {
 }
 
 enum class PluginType {
-    DEX, UI, APK, BUILTIN;
+    DEX, UI, APK, BUILTIN, JAR;
 
     companion object {
         fun fromWire(raw: String?): PluginType? = when (raw?.trim()?.lowercase()) {
@@ -20,6 +20,7 @@ enum class PluginType {
             "ui" -> UI
             "apk" -> APK
             "builtin" -> BUILTIN
+            "jar" -> JAR
             else -> null
         }
     }

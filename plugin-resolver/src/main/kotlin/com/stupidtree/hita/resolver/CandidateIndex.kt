@@ -79,6 +79,8 @@ class CandidateIndex private constructor(
                 ResolutionErrorCode.COMPOSE_MISMATCH
             manifest.type == PluginType.DEX && manifest.entryClass.isNullOrBlank() ->
                 ResolutionErrorCode.INVALID_MANIFEST
+            manifest.type == PluginType.JAR && manifest.entryClass.isNullOrBlank() ->
+                ResolutionErrorCode.INVALID_MANIFEST
             else -> null
         }
     }
