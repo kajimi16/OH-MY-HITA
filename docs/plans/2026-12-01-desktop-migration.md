@@ -619,6 +619,8 @@ ICS 文件
 - ICS 文本 ↔ DTO：只在 `DesktopIcsCodec` 中发生；不把 `java.sql.Timestamp`/Room 实体带进桌面契约。
 - 清单 JSON ↔ `PluginManifestV2`：只在 `ManifestCodec` 中发生；桌面不手写第二套 parser。
 
+`core-domain` 的 JDK 模块依赖（2026-11-30 实测）：`jdeps --multi-release 11 --list-deps core-domain/build/libs/core-domain.jar` 输出 `java.base`、`java.sql`；引用点是 `TimeInDay -> java.sql.Timestamp`。桌面运行时如果缺少 `java.sql`，加载 `TimeInDay` 会失败。处理结论见 8.3：桌面打包显式加入 `java.sql`，本轮不改 `TimeInDay` 签名。
+
 桌面首版由宿主全局提供的服务（`provideGlobal`，插件只读）：
 
 | 服务 | 实现 | 说明 |
@@ -801,6 +803,8 @@ CI 矩阵：Ubuntu 22.04 + JDK 17、Ubuntu 24.04 + JDK 21。纯 JVM job 不设�
 ### 8.3 打包
 
 - Compose Desktop `nativeDistributions`：`targetFormats(Deb, AppImage)`，`packageName = "oh-my-hita"`，`packageVersion = "0.12.0"`，`linux { debMaintainer; menuGroup; appCategory }`。
+- **JDK 模块**：`core-domain` 的 `TimeInDay` 引用 `java.sql.Timestamp`，`jdeps` 结果为 `java.base`、`java.sql`。桌面打包必须显式包含该模块：Compose Desktop 在 `nativeDistributions { modules("java.sql") }` 中加入，等价 jpackage 参数为 `--add-modules java.sql`。打包验收要检查生成的 runtime image：`java --list-modules | grep '^java.sql'` 必须命中；缺少时桌面启动/课表加载失败。
+- 本轮不改 `TimeInDay` 签名。若后续打包无法稳定加入 `java.sql`，最小回退是把 `Timestamp` 构造器移到 Android 适配层，`core-domain` 只保留 `TimeInDay(hour, minute)` 与 `Calendar` 构造器；这是 0.13 的可选清理，不是 0.12 的前置条件。
 - deb 校验：`dpkg-deb -I`、`dpkg-deb -c`；在干净 Ubuntu 容器安装、启动、卸载。
 - AppImage 校验：`--appimage-extract` 检查 `AppRun`、`.desktop`、图标；`xvfb-run` 启动。
 - 不做：Flatpak/Snap 首版（增加运行时与权限模型，和 deb/AppImage 重复）。
