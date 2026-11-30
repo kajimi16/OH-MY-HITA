@@ -24,6 +24,8 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
 dependencies {
     implementation project(':core-domain')
     implementation project(':core-api')
+    implementation project(':desktop-api')
+    implementation project(':desktop-host')
 
     implementation compose.desktop.currentOs
     implementation 'org.jetbrains.compose.material:material:1.12.2'
@@ -85,5 +87,41 @@ tasks.register('smoke', JavaExec) {
     args '--smoke'
     if (project.hasProperty('desktopScreenshot')) {
         args '--screenshot', project.property('desktopScreenshot')
+    }
+}
+
+def samplePluginJar = project(':sample-desktop-plugin')
+    .layout.buildDirectory.file('libs/sample-desktop-plugin.jar')
+def stagedSamplePlugin = layout.buildDirectory.file('sample-plugins/sample-desktop-plugin.jar')
+
+tasks.register('stageSamplePlugin', Copy) {
+    group = 'verification'
+    description = 'Stages sample-desktop-plugin.jar outside the app classpath for host installation.'
+    dependsOn ':sample-desktop-plugin:jar'
+    from samplePluginJar
+    into layout.buildDirectory.dir('sample-plugins')
+}
+
+// 安装/卸载 smoke：真实走 DesktopPluginHost + UI 状态，使用隔离的 XDG_DATA_HOME。
+tasks.register('smokePlugins', JavaExec) {
+    group = 'verification'
+    description = 'Installs sample-desktop-plugin.jar, screenshots the list, uninstalls it, screenshots again.'
+    dependsOn tasks.named('classes'), tasks.named('stageSamplePlugin')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.stupidtree.hita.desktop.MainKt'
+    workingDir = rootProject.projectDir
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    environment 'XDG_DATA_HOME', layout.buildDirectory.dir('smoke-xdg').get().asFile.absolutePath
+    args '--smoke',
+        '--tab', 'plugins',
+        '--install-jar', stagedSamplePlugin.get().asFile.absolutePath,
+        '--uninstall-smoke',
+        '--screenshot', 'desktop-app/build/smoke/plugins-installed.png',
+        '--screenshot-empty', 'desktop-app/build/smoke/plugins-uninstalled.png'
+    doFirst {
+        delete layout.buildDirectory.dir('smoke-xdg')
     }
 }
