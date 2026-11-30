@@ -34,6 +34,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     api "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
     api project(':model')
+    api project(':core-domain')
     api project(':component')
     api 'androidx.lifecycle:lifecycle-livedata-core:2.8.4'
     // SearchTab 的契约里出现 Fragment，插件侧需要同一份类型。

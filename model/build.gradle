@@ -30,6 +30,7 @@ android {
 dependencies {
     api "androidx.room:room-common:2.6.1"
     api 'com.google.code.gson:gson:2.8.9'
+    api project(':core-domain')
     implementation project(':component')
 
     testImplementation 'junit:junit:4.13.2'

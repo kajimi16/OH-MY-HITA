@@ -5,8 +5,3 @@ data class ScoreSummary(
     val rank: String = "",
     val total: String = ""
 )
-
-data class ScoreQueryResult(
-    val items: List<CourseScoreItem> = emptyList(),
-    val summary: ScoreSummary? = null
-)
