@@ -1,0 +1,29 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+// 桌面数据层：SQLite + ICS 导入，不依赖 Android/Room/UI。
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    implementation project(':core-api')
+    implementation project(':core-domain')
+    implementation 'org.xerial:sqlite-jdbc:3.41.2.2'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    kotlinOptions.jvmTarget = '17'
+}
+
+tasks.withType(Test).configureEach {
+    // 课时序号按本地墙钟计算；测试固定时区，避免 CI 机器时区影响。
+    systemProperty 'user.timezone', 'Asia/Shanghai'
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
