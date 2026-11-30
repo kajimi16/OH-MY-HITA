@@ -24,7 +24,8 @@ data class LoadedJarPlugin(
  *
  * 契约：
  * - JAR 清单必须是 schema 2、type=jar、带 entryClass；由 [ManifestCodec] 校验。
- * - 父加载器只暴露 desktop-api、core-api、Kotlin/Gson 等运行时；宿主内部类不可见。
+ * - 直接父加载器只解析 desktop-api、core-api、Kotlin/Gson 等运行时包；这是解析约束，
+ *   不是安全边界，插件仍可通过 JDK API 访问文件/网络/反射。
  * - 任一校验失败都关闭 classloader，不把半加载对象交给宿主。
  * - [expectedSha256] 非空时必须与文件实际 SHA-256 一致。
  */
@@ -112,7 +113,9 @@ class JarPluginLoader(
     }
 
     /**
-     * 只放行契约与运行时包。插件不能看到 `desktop-host`、`plugin-resolver` 或宿主内部类。
+     * 只约束直接父加载器的类解析：放行契约与运行时包，其它包从 JAR 子加载器解析。
+     *
+     * 这不是安全边界；插件仍可使用 `java.*`、反射或系统 classloader 访问更多资源。
      */
     private class ContractParentClassLoader(private val delegate: ClassLoader) : ClassLoader(null) {
         override fun loadClass(name: String, resolve: Boolean): Class<*> {

@@ -13,6 +13,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class DesktopPluginHostTest {
 
@@ -41,6 +45,21 @@ class DesktopPluginHostTest {
     }
 
     @Test
+    fun installedInfoReportsServiceAndNavCountsPerPlugin() {
+        val host = host()
+        host.install(ServicePlugin("com.example.a", key, "a"))
+
+        val info = host.installedInfo().single()
+        assertEquals("com.example.a", info.record.id)
+        assertEquals("com.example.a", info.displayName)
+        assertEquals(1, info.serviceCount)
+        assertEquals(1, info.navCount)
+
+        host.uninstall("com.example.a")
+        assertTrue(host.installedInfo().isEmpty())
+    }
+
+    @Test
     fun duplicateProviderDoesNotOverwriteExistingService() {
         val host = host()
         host.install(ServicePlugin("com.example.a", key, "first"))
@@ -59,18 +78,94 @@ class DesktopPluginHostTest {
     }
 
     @Test
-    fun failedInstallRollsBackRegistrationsAndLeavesNoRecord() {
+    fun failedInstallRollsBackRegistrationsAndCallsUninstallOnce() {
         val host = host()
+        val failing = FailingPlugin("com.example.failing", key)
         val error = assertThrows(DesktopPluginException::class.java) {
-            host.install(FailingPlugin("com.example.failing", key))
+            host.install(failing)
         }
         assertTrue(error.message!!.contains("插件安装失败"))
 
+        assertEquals(1, failing.uninstallCalls.get())
         assertNull(host.service(key))
         assertTrue(host.navEntries().isEmpty())
         assertFalse(host.isInstalled("com.example.failing"))
         assertTrue(host.records().isEmpty())
         assertTrue(host.failures().containsKey("com.example.failing"))
+    }
+
+    @Test
+    fun concurrentInstallOfSameIdOnlyOneSucceeds() {
+        val host = host()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val plugin = object : DesktopPlugin {
+            override val id: String = "com.example.concurrent"
+            override fun install(ctx: DesktopPluginContext) {
+                entered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                ctx.provide(key, "concurrent")
+            }
+        }
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val first = executor.submit<Boolean> { runCatching { host.install(plugin) }.isSuccess }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val second = executor.submit<Boolean> { runCatching { host.install(plugin) }.isSuccess }
+            release.countDown()
+            val results = listOf(first.get(5, TimeUnit.SECONDS), second.get(5, TimeUnit.SECONDS))
+            assertEquals(1, results.count { it })
+            assertEquals(1, host.records().size)
+            assertEquals("concurrent", host.service(key))
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun uninstallDuringInstallWaitsForCommitAndEndsConsistent() {
+        val host = host()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val plugin = object : DesktopPlugin {
+            override val id: String = "com.example.install"
+            override fun install(ctx: DesktopPluginContext) {
+                entered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                ctx.provide(key, "installed")
+            }
+        }
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val install = executor.submit<Boolean> { runCatching { host.install(plugin) }.isSuccess }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            val uninstall = executor.submit<Boolean> { host.uninstall("com.example.install") }
+            release.countDown()
+            assertTrue(install.get(5, TimeUnit.SECONDS))
+            assertTrue(uninstall.get(5, TimeUnit.SECONDS))
+            assertFalse(host.isInstalled("com.example.install"))
+            assertNull(host.service(key))
+            assertTrue(host.records().isEmpty())
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun navConflictDoesNotOverwriteExistingItem() {
+        val host = host()
+        host.install(NavPlugin("com.example.a", "shared.nav", "A"))
+        host.install(NavPlugin("com.example.b", "shared.nav", "B"))
+
+        assertEquals(listOf("A"), host.navEntries().map { it.title })
+        assertEquals(
+            listOf(NavConflict("shared.nav", "com.example.a", "com.example.b")),
+            host.navConflicts(),
+        )
+        host.uninstall("com.example.b")
+        assertEquals(listOf("A"), host.navEntries().map { it.title })
     }
 
     @Test
@@ -100,10 +195,26 @@ class DesktopPluginHostTest {
         override val id: String,
         private val key: ServiceKey<String>,
     ) : DesktopPlugin {
+        val uninstallCalls = AtomicInteger(0)
+
         override fun install(ctx: DesktopPluginContext) {
             ctx.provide(key, "temporary")
             ctx.nav.register(DesktopNavItem(id = id, title = id))
             error("intentional install failure")
+        }
+
+        override fun uninstall(ctx: DesktopPluginContext) {
+            uninstallCalls.incrementAndGet()
+        }
+    }
+
+    private class NavPlugin(
+        override val id: String,
+        private val navId: String,
+        private val title: String,
+    ) : DesktopPlugin {
+        override fun install(ctx: DesktopPluginContext) {
+            ctx.nav.register(DesktopNavItem(id = navId, title = title))
         }
     }
 
