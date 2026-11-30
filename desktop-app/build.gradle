@@ -7,6 +7,7 @@ plugins {
 }
 
 version = '0.1.0-phase1'
+def desktopPackageVersion = '0.1.0'
 
 java {
     toolchain {
@@ -62,7 +63,7 @@ compose.desktop {
             // sqlite-jdbc 需要 java.sql；Gson 反序列化 Kotlin DTO 依赖 sun.misc.Unsafe。
             modules('java.sql', 'jdk.unsupported')
             packageName = 'ohmyhita-desktop'
-            packageVersion = '0.1.0'
+            packageVersion = desktopPackageVersion
             description = 'OH-MY-HITA Desktop'
             vendor = 'OH-MY-HITA'
             linux {
@@ -158,4 +159,17 @@ tasks.register('smokeTimetable', JavaExec) {
     doFirst {
         delete layout.buildDirectory.dir('smoke-data-xdg')
     }
+}
+
+// AppImage：Compose createDistributable → AppDir → appimagetool（下载到 build/tools，不提交二进制）。
+tasks.register('packageAppImageBundle', Exec) {
+    group = 'distribution'
+    description = 'Builds AppDir from createDistributable and produces ohmyhita-desktop-<version>-x86_64.AppImage.'
+    dependsOn tasks.named('createDistributable')
+    workingDir = projectDir
+    environment 'APP_IMAGE_DIR',
+        layout.buildDirectory.dir('compose/binaries/main/app/ohmyhita-desktop').get().asFile.absolutePath
+    environment 'APPIMAGE_VERSION', desktopPackageVersion
+    environment 'APPIMAGE_ICON', rootProject.file('app/src/main/ic_launcher-playstore.png').absolutePath
+    commandLine 'bash', 'scripts/package-appimage.sh'
 }

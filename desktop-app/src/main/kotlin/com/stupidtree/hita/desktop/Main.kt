@@ -30,12 +30,14 @@ fun main(args: Array<String>) {
     val importIcs = argValue(args, "--import-ics")?.let(::File)
     val uninstallSmoke = "--uninstall-smoke" in args
     val initialTab = if (argValue(args, "--tab") == "plugins") 1 else 0
+    val closeAfterMillis = argValue(args, "--close-after")?.toLongOrNull()
 
     val pluginsDir = resolvePluginsDir()
     val host = DesktopPluginHost(pluginsDir)
     val startupErrors = restoreInstalled(host, pluginsDir).toMutableList()
     if (installJar != null) {
         runCatching { installLocalJar(host, pluginsDir, installJar) }
+            .onSuccess { println("SMOKE_INSTALL id=${it.id}") }
             .onFailure {
                 startupErrors += "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
             }
@@ -119,6 +121,28 @@ fun main(args: Array<String>) {
             }
         }
 
+        if (closeAfterMillis != null) {
+            LaunchedEffect(closeAfterMillis) {
+                delay(closeAfterMillis)
+                val frame = java.awt.Window.getWindows()
+                    .filterIsInstance<java.awt.Frame>()
+                    .firstOrNull()
+                if (frame == null) {
+                    println("CLOSE_FAIL no AWT frame")
+                    exitProcess(1)
+                }
+                println("CLOSE_EVENT title='${frame.title}'")
+                Thread {
+                    Thread.sleep(3000)
+                    println("CLOSE_FORCE_EXIT")
+                    exitProcess(0)
+                }.apply { isDaemon = true }.start()
+                frame.dispatchEvent(
+                    java.awt.event.WindowEvent(frame, java.awt.event.WindowEvent.WINDOW_CLOSING),
+                )
+            }
+        }
+
         if (smoke) {
             LaunchedEffect(Unit) {
                 delay(2500)
@@ -129,6 +153,8 @@ fun main(args: Array<String>) {
                 }
                 println(
                     "SMOKE_FRAME title='${frame.title}' size=${frame.width}x${frame.height} " +
+                        "bounds=${frame.bounds.x},${frame.bounds.y},${frame.bounds.width},${frame.bounds.height} " +
+                        "screen=${java.awt.Toolkit.getDefaultToolkit().screenSize} " +
                         "showing=${frame.isShowing} displayable=${frame.isDisplayable}",
                 )
 
