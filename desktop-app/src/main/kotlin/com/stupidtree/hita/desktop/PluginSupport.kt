@@ -48,17 +48,3 @@ fun restoreInstalled(host: DesktopPluginHost, pluginsDir: File): List<String> {
     }
     return errors
 }
-
-/**
- * 关闭宿主前保留安装记录。
- *
- * [DesktopPluginHost.close] 会逐个卸载并清空 installed.json；桌面端希望“已安装”跨重启保留，
- * 因此在 close 后把关闭前的记录写回，JAR 副本仍在插件目录中。
- */
-fun closeHostPreservingInstalled(host: DesktopPluginHost, pluginsDir: File) {
-    val records = host.records()
-    runCatching { host.close() }
-        .onFailure { System.err.println("plugin host close failed: ${it.message}") }
-    runCatching { InstalledPluginStore(File(pluginsDir, "installed.json")).write(records) }
-        .onFailure { System.err.println("installed.json restore failed: ${it.message}") }
-}

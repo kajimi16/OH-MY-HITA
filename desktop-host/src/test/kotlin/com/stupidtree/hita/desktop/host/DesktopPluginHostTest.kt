@@ -13,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.URLClassLoader
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -178,6 +180,95 @@ class DesktopPluginHostTest {
         assertEquals(1, host.conflicts().size)
         host.uninstall("com.example.a")
         assertEquals("host", host.service(key))
+    }
+
+    @Test
+    fun stopPreservesStoreAndSkipsUninstallHook() {
+        val dir = temp.newFolder("plugins-stop")
+        val host = DesktopPluginHost(dir, NoopLogger)
+        val plugin = RecordingPlugin("com.example.stop", key)
+        host.install(plugin)
+        assertEquals(1, InstalledPluginStore(File(dir, "installed.json")).read().size)
+
+        host.stop()
+
+        assertEquals(0, plugin.uninstallCalls.get())
+        assertFalse(host.isInstalled("com.example.stop"))
+        assertNull(host.service(key))
+        assertTrue(host.navEntries().isEmpty())
+        assertTrue(host.records().isEmpty())
+
+        val reopened = DesktopPluginHost(dir, NoopLogger)
+        assertFalse(reopened.isInstalled("com.example.stop"))
+        assertEquals(
+            listOf("com.example.stop"),
+            InstalledPluginStore(File(dir, "installed.json")).read().map { it.id },
+        )
+    }
+
+    @Test
+    fun closeUsesStopSemantics() {
+        val dir = temp.newFolder("plugins-close")
+        val host = DesktopPluginHost(dir, NoopLogger)
+        val plugin = RecordingPlugin("com.example.close", key)
+        host.install(plugin)
+
+        host.close()
+
+        assertEquals(0, plugin.uninstallCalls.get())
+        assertEquals(
+            listOf("com.example.close"),
+            InstalledPluginStore(File(dir, "installed.json")).read().map { it.id },
+        )
+    }
+
+    @Test
+    fun stopClosesJarClassLoader() {
+        val jarPath = requireNotNull(System.getProperty("samplePluginJar")) {
+            "samplePluginJar system property is not set"
+        }
+        val dir = temp.newFolder("plugins-jar-stop")
+        val host = DesktopPluginHost(dir, NoopLogger)
+        val plugin = host.installFromJar(File(jarPath))
+        val loader = plugin.javaClass.classLoader as URLClassLoader
+
+        host.stop()
+
+        // 关闭后的 URLClassLoader 不再能读取 JAR 资源；已加载的类仍由 JVM 持有，直到 loader 不可达。
+        assertNull(loader.getResource(JarPluginLoader.MANIFEST_PATH))
+        assertEquals(
+            listOf("com.stupidtree.hita.desktop.sample"),
+            InstalledPluginStore(File(dir, "installed.json")).read().map { it.id },
+        )
+    }
+
+    @Test
+    fun uninstallStillRunsHookAndRemovesRecord() {
+        val dir = temp.newFolder("plugins-uninstall")
+        val host = DesktopPluginHost(dir, NoopLogger)
+        val plugin = RecordingPlugin("com.example.uninstall", key)
+        host.install(plugin)
+
+        assertTrue(host.uninstall(plugin.id))
+
+        assertEquals(1, plugin.uninstallCalls.get())
+        assertTrue(InstalledPluginStore(File(dir, "installed.json")).read().isEmpty())
+    }
+
+    private class RecordingPlugin(
+        override val id: String,
+        private val key: ServiceKey<String>,
+    ) : DesktopPlugin {
+        val uninstallCalls = AtomicInteger(0)
+
+        override fun install(ctx: DesktopPluginContext) {
+            ctx.provide(key, "value")
+            ctx.nav.register(DesktopNavItem(id = "$id.nav", title = id))
+        }
+
+        override fun uninstall(ctx: DesktopPluginContext) {
+            uninstallCalls.incrementAndGet()
+        }
     }
 
     private class ServicePlugin(

@@ -87,7 +87,8 @@ fun main(args: Array<String>) {
     application {
         Window(
             onCloseRequest = {
-                closeHostPreservingInstalled(host, pluginsDir)
+                runCatching { host.stop() }
+                    .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
                 runCatching { store?.close() }
                     .onFailure { System.err.println("timetable store close failed: ${it.message}") }
                 exitApplication()

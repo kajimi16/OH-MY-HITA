@@ -49,7 +49,7 @@ data class InstalledPluginInfo(
 class DesktopPluginHost(
     private val pluginsDir: File,
     private val logger: DesktopLogger = ConsoleDesktopLogger,
-) {
+) : AutoCloseable {
 
     private data class LoadedPlugin(
         val plugin: DesktopPlugin,
@@ -225,11 +225,32 @@ class DesktopPluginHost(
 
     fun navEntries(): List<DesktopNavItem> = lock.withLock { navEntriesLocked() }
 
-    fun close() {
+    /**
+     * 停止宿主：撤销注册、关闭 classloader、清理内存状态。
+     *
+     * 契约：
+     * - 不调用插件的 `uninstall` 钩子（关闭不是用户卸载）。
+     * - 不改写 `installed.json`，下次启动仍可按记录恢复。
+     * - 幂等；之后可用同一个 pluginsDir 新建宿主并重新安装记录中的 JAR。
+     */
+    fun stop() {
         lock.withLock {
-            installed.keys.toList().asReversed().forEach { uninstall(it) }
+            installed.keys.toList().asReversed().forEach { id ->
+                val holder = installed[id] ?: return@forEach
+                scopes[id]?.revokeAll()
+                scopes.remove(id)
+                installed.remove(id)
+                runCatching { holder.loaded?.classLoader?.close() }
+                    .onFailure { safeWarn("desktop plugin classloader close failed: $id", it) }
+            }
+            // 诊断状态可能持有插件异常栈，停止后一并释放，避免 classloader 被引用。
+            failures.clear()
+            conflicts.clear()
+            navConflicts.clear()
         }
     }
+
+    override fun close() = stop()
 
     private fun recordsLocked(): List<InstalledPluginRecord> =
         installed.values.map { it.record }
