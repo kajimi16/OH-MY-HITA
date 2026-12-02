@@ -1,25 +1,35 @@
 package com.stupidtree.hita.desktop
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Scaffold
 import androidx.compose.material.SnackbarHost
 import androidx.compose.material.SnackbarHostState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.stupidtree.hita.desktop.data.DesktopConfig
+import com.stupidtree.hita.desktop.data.DesktopConfigStore
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import java.awt.Rectangle
 import java.awt.Robot
 import java.io.File
 import javax.imageio.ImageIO
+import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
@@ -29,7 +39,7 @@ fun main(args: Array<String>) {
     val installJar = argValue(args, "--install-jar")?.let(::File)
     val importIcs = argValue(args, "--import-ics")?.let(::File)
     val uninstallSmoke = "--uninstall-smoke" in args
-    val initialTab = if (argValue(args, "--tab") == "plugins") 1 else 0
+    val tabArg = argValue(args, "--tab")
     val closeAfterMillis = argValue(args, "--close-after")?.toLongOrNull()
 
     val pluginsDir = resolvePluginsDir()
@@ -42,6 +52,23 @@ fun main(args: Array<String>) {
                 startupErrors += "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
             }
     }
+
+    val configFile = defaultConfigFile()
+    val configStore = DesktopConfigStore(configFile.toPath())
+    val configLoad = runCatching { configStore.loadWithStatus() }
+        .onFailure { startupErrors += "配置读取失败：${it.message ?: it.javaClass.simpleName}" }
+        .getOrNull()
+    val loadedConfig = configLoad?.config ?: DesktopConfig()
+    configLoad?.recoveredFromError?.let { startupErrors += it }
+
+    val activeTab = resolveInitialTab(tabArg, loadedConfig.lastTab)
+    val activeTabState = mutableStateOf(activeTab)
+    val persistedTabState = mutableStateOf(loadedConfig.lastTab)
+    val themeModeState = mutableStateOf(loadedConfig.themeMode)
+    val windowWidthState = mutableStateOf(loadedConfig.windowWidthDp)
+    val windowHeightState = mutableStateOf(loadedConfig.windowHeightDp)
+    val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
+    var activeWindowState: WindowState? = null
 
     val databaseFile = defaultDatabaseFile()
     val store = runCatching { TimetableStore(databaseFile.toPath()) }
@@ -80,6 +107,12 @@ fun main(args: Array<String>) {
             "events=${loadedBundle.events.size}",
     )
     println(
+        "CONFIG_FILE ${configFile.absolutePath} exists=${configFile.isFile} " +
+            "theme=${loadedConfig.themeMode.wireName} " +
+            "size=${loadedConfig.windowWidthDp}x${loadedConfig.windowHeightDp} " +
+            "tab=$activeTab",
+    )
+    println(
         "SMOKE_START app=$APP_NAME version=${BuildInfo.version} " +
             "jdk=${System.getProperty("java.version")} " +
             "headless=${java.awt.GraphicsEnvironment.isHeadless()} " +
@@ -88,14 +121,52 @@ fun main(args: Array<String>) {
 
     val shutdownGuard = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    fun currentPersistableConfig(): DesktopConfig {
+        val ws = activeWindowState
+        val widthDp = if (
+            ws != null &&
+            ws.placement == WindowPlacement.Floating &&
+            !ws.isMinimized &&
+            ws.size.width.isSpecified
+        ) {
+            ws.size.width.value.roundToInt()
+        } else {
+            windowWidthState.value
+        }
+        val heightDp = if (
+            ws != null &&
+            ws.placement == WindowPlacement.Floating &&
+            !ws.isMinimized &&
+            ws.size.height.isSpecified
+        ) {
+            ws.size.height.value.roundToInt()
+        } else {
+            windowHeightState.value
+        }
+        return DesktopConfig(
+            themeMode = themeModeState.value,
+            windowWidthDp = widthDp,
+            windowHeightDp = heightDp,
+            lastTab = persistedTabState.value,
+        ).normalized()
+    }
+
     /**
-     * 桌面关闭的唯一入口：先停插件宿主，再关课表数据库。
+     * 桌面关闭的唯一入口：先持久化桌面状态，再停插件宿主与课表数据库。
      *
      * 幂等；窗口关闭与 `--close-after` 测试钩子都走这里。
      */
     fun performShutdown() {
         if (!shutdownGuard.compareAndSet(false, true)) return
         println("SHUTDOWN_BEGIN")
+        if (!smoke) {
+            val current = currentPersistableConfig()
+            if (current != lastSavedConfig.get()) {
+                runCatching { configStore.save(current) }
+                    .onSuccess { lastSavedConfig.set(current) }
+                    .onFailure { System.err.println("desktop config save failed: ${it.message}") }
+            }
+        }
         runCatching { host.stop() }
             .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
         runCatching { store?.close() }
@@ -104,6 +175,57 @@ fun main(args: Array<String>) {
     }
 
     application {
+        val windowState = rememberWindowState(
+            width = loadedConfig.windowWidthDp.dp,
+            height = loadedConfig.windowHeightDp.dp,
+        )
+        activeWindowState = windowState
+
+        if (!smoke) {
+            LaunchedEffect(windowState) {
+                snapshotFlow {
+                    if (
+                        windowState.placement == WindowPlacement.Floating &&
+                        !windowState.isMinimized &&
+                        windowState.size.width.isSpecified &&
+                        windowState.size.height.isSpecified
+                    ) {
+                        windowState.size.width.value.roundToInt() to windowState.size.height.value.roundToInt()
+                    } else {
+                        null
+                    }
+                }.collect { size ->
+                    if (size != null) {
+                        windowWidthState.value = size.first
+                        windowHeightState.value = size.second
+                    }
+                }
+            }
+
+            LaunchedEffect(Unit) {
+                snapshotFlow {
+                    DesktopConfig(
+                        themeMode = themeModeState.value,
+                        windowWidthDp = windowWidthState.value,
+                        windowHeightDp = windowHeightState.value,
+                        lastTab = persistedTabState.value,
+                    ).normalized()
+                }
+                    .distinctUntilChanged()
+                    .collectLatest { config ->
+                        if (config == lastSavedConfig.get()) return@collectLatest
+                        delay(300)
+                        if (config != lastSavedConfig.get()) {
+                            withContext(Dispatchers.IO) {
+                                runCatching { configStore.save(config) }
+                                    .onSuccess { lastSavedConfig.set(config) }
+                                    .onFailure { System.err.println("desktop config save failed: ${it.message}") }
+                            }
+                        }
+                    }
+            }
+        }
+
         Window(
             onCloseRequest = {
                 performShutdown()
@@ -111,9 +233,9 @@ fun main(args: Array<String>) {
                 exitProcess(0)
             },
             title = APP_NAME,
-            state = rememberWindowState(width = 800.dp, height = 600.dp),
+            state = windowState,
         ) {
-            MaterialTheme {
+            DesktopTheme(themeMode = themeModeState.value) {
                 val snackbar = remember { SnackbarHostState() }
                 LaunchedEffect(Unit) {
                     startupErrors.firstOrNull()?.let { snackbar.showSnackbar(it) }
@@ -127,7 +249,15 @@ fun main(args: Array<String>) {
                         revision = pluginRevision.value,
                         startupErrors = startupErrors,
                         snackbar = snackbar,
-                        initialTab = initialTab,
+                        selectedTab = activeTabState.value,
+                        themeMode = themeModeState.value,
+                        onTabSelected = { newTab ->
+                            activeTabState.value = newTab
+                            persistedTabState.value = newTab
+                        },
+                        onThemeModeChanged = { newMode ->
+                            themeModeState.value = newMode
+                        },
                         onPluginsChanged = { pluginRevision.value++ },
                         onTimetableChanged = { timetableState.value = it },
                         modifier = Modifier.padding(innerPadding),
@@ -262,6 +392,12 @@ fun main(args: Array<String>) {
 private fun argValue(args: Array<String>, name: String): String? {
     val index = args.indexOf(name)
     return if (index >= 0) args.getOrNull(index + 1) else null
+}
+
+internal fun resolveInitialTab(tabArg: String?, savedTab: Int): Int = when (tabArg?.trim()?.lowercase()) {
+    "plugins" -> DesktopConfig.TAB_PLUGINS
+    "timetable" -> DesktopConfig.TAB_TIMETABLE
+    else -> savedTab.takeIf { it in DesktopConfig.VALID_TAB_RANGE } ?: DesktopConfig.DEFAULT_TAB
 }
 
 private fun captureScreenshot(frame: java.awt.Frame, path: String) {

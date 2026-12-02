@@ -1,5 +1,6 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,8 @@ import androidx.compose.material.Divider
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.SnackbarHostState
+import androidx.compose.material.Switch
+import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Tab
 import androidx.compose.material.TabRow
 import androidx.compose.material.Text
@@ -36,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
+import com.stupidtree.hita.desktop.data.DesktopConfig
+import com.stupidtree.hita.desktop.data.DesktopThemeMode
 import com.stupidtree.hita.desktop.data.TimetableBundle
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
@@ -63,6 +68,9 @@ internal object BuildInfo {
 }
 
 @Composable
+private fun mutedTextColor(): Color = MaterialTheme.colors.onSurface.copy(alpha = 0.68f)
+
+@Composable
 internal fun Shell(
     host: DesktopPluginHost,
     pluginsDir: File,
@@ -71,16 +79,20 @@ internal fun Shell(
     revision: Int,
     startupErrors: List<String>,
     snackbar: SnackbarHostState,
-    initialTab: Int,
+    selectedTab: Int,
+    themeMode: DesktopThemeMode,
+    onTabSelected: (Int) -> Unit,
+    onThemeModeChanged: (DesktopThemeMode) -> Unit,
     onPluginsChanged: () -> Unit,
     onTimetableChanged: (TimetableBundle) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var tab by remember { mutableStateOf(initialTab) }
+    val tab = selectedTab.coerceIn(DesktopConfig.TAB_TIMETABLE, DesktopConfig.TAB_PLUGINS)
     var installing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     val installed = remember(revision) { host.installedInfo() }
     val scope = rememberCoroutineScope()
+    val mutedColor = mutedTextColor()
 
     fun installFrom(file: File) {
         installing = true
@@ -124,24 +136,62 @@ internal fun Shell(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(APP_NAME, style = MaterialTheme.typography.h4, fontWeight = FontWeight.SemiBold)
-        Text(
-            "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Phase 1.5 课表",
-            style = MaterialTheme.typography.body2,
-            color = Color.Gray,
-        )
-        if (tab == 1) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(APP_NAME, style = MaterialTheme.typography.h4, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Phase 1.5 课表",
+                    style = MaterialTheme.typography.body2,
+                    color = mutedColor,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    if (themeMode.isDark) "深色主题" else "浅色主题",
+                    style = MaterialTheme.typography.body2,
+                    color = mutedColor,
+                )
+                Switch(
+                    checked = themeMode.isDark,
+                    onCheckedChange = { isDark ->
+                        onThemeModeChanged(
+                            if (isDark) DesktopThemeMode.DARK else DesktopThemeMode.LIGHT,
+                        )
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colors.primary,
+                        checkedTrackColor = MaterialTheme.colors.primary.copy(alpha = 0.5f),
+                    ),
+                )
+            }
+        }
+        if (tab == DesktopConfig.TAB_PLUGINS) {
             InfoRow("JDK", "${System.getProperty("java.version")} (${System.getProperty("java.vendor")})")
             InfoRow("运行环境", "${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
             InfoRow("java.home", System.getProperty("java.home"))
         }
         TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("课表") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("插件") })
+            Tab(
+                selected = tab == DesktopConfig.TAB_TIMETABLE,
+                onClick = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
+                text = { Text("课表") },
+            )
+            Tab(
+                selected = tab == DesktopConfig.TAB_PLUGINS,
+                onClick = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
+                text = { Text("插件") },
+            )
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (tab) {
-                0 -> TimetablePage(
+                DesktopConfig.TAB_TIMETABLE -> TimetablePage(
                     bundle = timetable,
                     storeAvailable = store != null,
                     importing = importing,
@@ -172,7 +222,7 @@ internal fun Shell(
         Text(
             "Phase 1.5 · 课表数据与 ICS 导入已接入；插件为本地 JAR",
             style = MaterialTheme.typography.caption,
-            color = Color.Gray,
+            color = mutedColor,
         )
     }
 }
@@ -189,7 +239,7 @@ private fun InfoRow(label: String, value: String) {
             value,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.body2,
-            color = Color.Gray,
+            color = mutedTextColor(),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -203,6 +253,7 @@ private fun TimetablePage(
     importing: Boolean,
     onImportClick: () -> Unit,
 ) {
+    val mutedColor = mutedTextColor()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -225,7 +276,7 @@ private fun TimetablePage(
                 Text(
                     if (!storeAvailable) "课表数据库不可用" else "尚未导入课表 · 点击“导入 ICS…”选择 .ics 文件",
                     style = MaterialTheme.typography.body2,
-                    color = Color.Gray,
+                    color = mutedColor,
                 )
             }
         } else {
@@ -238,7 +289,7 @@ private fun TimetablePage(
             Text(
                 "${selected.name ?: "课表"} · ${bundle.events.size} 个事件 · ${weekLabel(week)}",
                 style = MaterialTheme.typography.caption,
-                color = Color.Gray,
+                color = mutedColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -264,13 +315,15 @@ private fun TimetableGrid(
     cells: Map<Pair<Int, Int>, List<EventDto>>,
     modifier: Modifier,
 ) {
-    val line = MaterialTheme.colors.onSurface.copy(alpha = 0.15f)
+    val line = MaterialTheme.colors.onSurface.copy(alpha = 0.16f)
+    val headerBg = MaterialTheme.colors.onSurface.copy(alpha = 0.04f)
+    val eventBg = MaterialTheme.colors.primary.copy(alpha = 0.12f)
     Column(modifier.border(1.dp, line)) {
         Row(Modifier.fillMaxWidth().weight(1f)) {
-            Box(Modifier.width(40.dp).fillMaxHeight().border(0.5.dp, line))
+            Box(Modifier.width(40.dp).fillMaxHeight().background(headerBg).border(0.5.dp, line))
             for (day in 0..6) {
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight().border(0.5.dp, line),
+                    modifier = Modifier.weight(1f).fillMaxHeight().background(headerBg).border(0.5.dp, line),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -286,7 +339,7 @@ private fun TimetableGrid(
         periods.forEachIndexed { index, period ->
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 Box(
-                    modifier = Modifier.width(40.dp).fillMaxHeight().border(0.5.dp, line),
+                    modifier = Modifier.width(40.dp).fillMaxHeight().background(headerBg).border(0.5.dp, line),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -299,9 +352,13 @@ private fun TimetableGrid(
                 }
                 for (day in 0..6) {
                     val events = cells[day to index].orEmpty()
+                    val cellModifier = if (events.isNotEmpty()) {
+                        Modifier.weight(1f).fillMaxHeight().background(eventBg)
+                    } else {
+                        Modifier.weight(1f).fillMaxHeight()
+                    }
                     Box(
-                        modifier = Modifier.weight(1f).fillMaxHeight()
-                            .border(0.5.dp, line).padding(1.dp),
+                        modifier = cellModifier.border(0.5.dp, line).padding(1.dp),
                     ) {
                         if (events.isNotEmpty()) {
                             Text(
@@ -332,6 +389,7 @@ private fun PluginsPage(
     onInstallClick: () -> Unit,
     onUninstall: (String) -> Unit,
 ) {
+    val mutedColor = mutedTextColor()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -361,7 +419,7 @@ private fun PluginsPage(
                 Text(
                     "尚未安装插件 · 点击“安装本地 JAR…”选择 .jar 文件",
                     style = MaterialTheme.typography.body2,
-                    color = Color.Gray,
+                    color = mutedColor,
                 )
             }
         } else {
@@ -377,7 +435,7 @@ private fun PluginsPage(
         Text(
             "插件目录：${pluginsDir.absolutePath}",
             style = MaterialTheme.typography.caption,
-            color = Color.Gray,
+            color = mutedColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -386,6 +444,7 @@ private fun PluginsPage(
 
 @Composable
 private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
+    val mutedColor = mutedTextColor()
     Column(
         modifier = Modifier.fillMaxWidth()
             .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f))
@@ -410,19 +469,19 @@ private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
         Text(
             "${info.displayName} · v${info.record.version}",
             style = MaterialTheme.typography.body2,
-            color = Color.Gray,
+            color = mutedColor,
         )
         Text(
             "入口 ${info.record.entryClass}",
             style = MaterialTheme.typography.caption,
-            color = Color.Gray,
+            color = mutedColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             "服务 ${info.serviceCount} · 导航 ${info.navCount}",
             style = MaterialTheme.typography.caption,
-            color = Color.Gray,
+            color = mutedColor,
         )
         Divider()
     }

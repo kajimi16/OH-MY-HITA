@@ -1,0 +1,186 @@
+package com.stupidtree.hita.desktop.data
+
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+/** 桌面端外观主题模式。 */
+enum class DesktopThemeMode(val wireName: String) {
+    LIGHT("light"),
+    DARK("dark"),
+    ;
+
+    val isDark: Boolean
+        get() = this == DARK
+
+    companion object {
+        fun fromWire(value: String?): DesktopThemeMode = when (value?.trim()?.lowercase()) {
+            "dark" -> DARK
+            "light" -> LIGHT
+            else -> LIGHT
+        }
+    }
+}
+
+/**
+ * 桌面端用户偏好与窗口恢复状态。
+ *
+ * 保存在本地应用数据目录下的 JSON 文件中，用于跨冷启动恢复主题、窗口尺寸与上次选中的 Tab。
+ */
+data class DesktopConfig(
+    val themeMode: DesktopThemeMode = DesktopThemeMode.LIGHT,
+    val windowWidthDp: Int = DEFAULT_WINDOW_WIDTH_DP,
+    val windowHeightDp: Int = DEFAULT_WINDOW_HEIGHT_DP,
+    val lastTab: Int = DEFAULT_TAB,
+) {
+    /** 将宽高与 Tab 约束到安全区间，防止异常/手改配置导致窗口不可见或 Tab 越界。 */
+    fun normalized(): DesktopConfig = copy(
+        windowWidthDp = normalizeDimension(
+            value = windowWidthDp,
+            defaultValue = DEFAULT_WINDOW_WIDTH_DP,
+            min = MIN_WINDOW_WIDTH_DP,
+            max = MAX_WINDOW_WIDTH_DP,
+        ),
+        windowHeightDp = normalizeDimension(
+            value = windowHeightDp,
+            defaultValue = DEFAULT_WINDOW_HEIGHT_DP,
+            min = MIN_WINDOW_HEIGHT_DP,
+            max = MAX_WINDOW_HEIGHT_DP,
+        ),
+        lastTab = if (lastTab in VALID_TAB_RANGE) lastTab else DEFAULT_TAB,
+    )
+
+    companion object {
+        const val DEFAULT_WINDOW_WIDTH_DP = 800
+        const val DEFAULT_WINDOW_HEIGHT_DP = 600
+        const val MIN_WINDOW_WIDTH_DP = 400
+        const val MIN_WINDOW_HEIGHT_DP = 320
+        const val MAX_WINDOW_WIDTH_DP = 7680
+        const val MAX_WINDOW_HEIGHT_DP = 4320
+
+        const val TAB_TIMETABLE = 0
+        const val TAB_PLUGINS = 1
+        const val DEFAULT_TAB = TAB_TIMETABLE
+        val VALID_TAB_RANGE = TAB_TIMETABLE..TAB_PLUGINS
+
+        private fun normalizeDimension(value: Int, defaultValue: Int, min: Int, max: Int): Int {
+            if (value <= 0) return defaultValue
+            return value.coerceIn(min, max)
+        }
+    }
+}
+
+/** [DesktopConfigStore.loadWithStatus] 的读取结果；[recoveredFromError] 非空表示已从异常文件回退默认配置。 */
+data class DesktopConfigLoadResult(
+    val config: DesktopConfig,
+    val recoveredFromError: String? = null,
+)
+
+/**
+ * 桌面配置 JSON 持久化。
+ *
+ * 契约：
+ * - 配置文件缺失或空白时返回默认 [DesktopConfig]。
+ * - JSON 损坏或不可读时备份为 `*.corrupt-*` 并回退默认配置，不阻塞桌面端冷启动。
+ * - 写入先经过同目录唯一临时文件再原子替换，避免进程异常中断留下半截 JSON。
+ */
+class DesktopConfigStore(private val configPath: Path) {
+
+    private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
+
+    @Synchronized
+    fun load(): DesktopConfig = loadWithStatus().config
+
+    @Synchronized
+    fun loadWithStatus(): DesktopConfigLoadResult {
+        if (!Files.isRegularFile(configPath)) {
+            return DesktopConfigLoadResult(DesktopConfig())
+        }
+        val text = try {
+            Files.readString(configPath, Charsets.UTF_8)
+        } catch (e: Exception) {
+            val backup = backupCorruptFile()
+            return DesktopConfigLoadResult(
+                config = DesktopConfig(),
+                recoveredFromError = "桌面配置读取失败，已恢复默认配置" +
+                    (backup?.let { "（原文件已备份至 $it）" } ?: ""),
+            )
+        }
+        if (text.isBlank()) {
+            return DesktopConfigLoadResult(DesktopConfig())
+        }
+
+        val parsed = runCatching {
+            gson.fromJson(text, RawDesktopConfig::class.java)
+        }.getOrNull()
+        if (parsed == null) {
+            val backup = backupCorruptFile()
+            return DesktopConfigLoadResult(
+                config = DesktopConfig(),
+                recoveredFromError = "桌面配置文件损坏，已恢复默认配置" +
+                    (backup?.let { "（原文件已备份至 $it）" } ?: ""),
+            )
+        }
+
+        val config = DesktopConfig(
+            themeMode = DesktopThemeMode.fromWire(parsed.themeMode),
+            windowWidthDp = parsed.windowWidthDp ?: DesktopConfig.DEFAULT_WINDOW_WIDTH_DP,
+            windowHeightDp = parsed.windowHeightDp ?: DesktopConfig.DEFAULT_WINDOW_HEIGHT_DP,
+            lastTab = parsed.lastTab ?: DesktopConfig.DEFAULT_TAB,
+        ).normalized()
+        return DesktopConfigLoadResult(config)
+    }
+
+    @Synchronized
+    fun save(config: DesktopConfig) {
+        val normalized = config.normalized()
+        val absolute = configPath.toAbsolutePath()
+        val parent = absolute.parent ?: Path.of(".").toAbsolutePath()
+        Files.createDirectories(parent)
+        val fileName = absolute.fileName?.toString() ?: "desktop-config.json"
+        val temp = Files.createTempFile(parent, "$fileName.", ".tmp")
+        try {
+            val wire = RawDesktopConfig(
+                themeMode = normalized.themeMode.wireName,
+                windowWidthDp = normalized.windowWidthDp,
+                windowHeightDp = normalized.windowHeightDp,
+                lastTab = normalized.lastTab,
+            )
+            Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
+            try {
+                Files.move(
+                    temp,
+                    absolute,
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (t: Throwable) {
+            runCatching { Files.deleteIfExists(temp) }
+            throw t
+        }
+    }
+
+    private fun backupCorruptFile(): Path? {
+        val absolute = configPath.toAbsolutePath()
+        val parent = absolute.parent ?: return null
+        val fileName = absolute.fileName?.toString() ?: "desktop-config.json"
+        val backup = parent.resolve("$fileName.corrupt-${System.currentTimeMillis()}-${System.nanoTime()}")
+        return runCatching {
+            Files.move(absolute, backup, StandardCopyOption.REPLACE_EXISTING)
+            backup
+        }.getOrNull()
+    }
+
+    private data class RawDesktopConfig(
+        val themeMode: String? = null,
+        val windowWidthDp: Int? = null,
+        val windowHeightDp: Int? = null,
+        val lastTab: Int? = null,
+    )
+}

@@ -24,6 +24,8 @@ fun resolveDataDir(): File {
 
 fun defaultDatabaseFile(): File = File(resolveDataDir(), "hita.db")
 
+fun defaultConfigFile(): File = File(resolveDataDir(), "desktop-config.json")
+
 fun emptyTimetableBundle(): TimetableBundle =
     TimetableBundle(snapshot = TimetableSnapshotDto(schemaVersion = 1, timetables = emptyList()))
 
