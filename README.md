@@ -296,9 +296,11 @@ Fork / 分支 ──PR / push──▶ Dev build & 隐私/架构门禁 ──▶
 
 欢迎通过 **Issue 认领 → Fork & PR** 参与 OH-MY-HITA 共建！无论手写代码、AI 辅助还是全 Vibe Coding，只要符合架构边界并通过测试验证均欢迎提交 PR：
 
+- 🌐 **社区任务大厅（路线图 & 一键认领）**：[https://kajimi16.github.io/OH-MY-HITA/](https://kajimi16.github.io/OH-MY-HITA/)
 - 📘 协作流程、本地调试与认领规则：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 🤖 AI 编程代理与架构红线指南：[AGENTS.md](AGENTS.md)
 - 📋 查看可认领任务：[状态: 可认领 Issues](https://github.com/kajimi16/OH-MY-HITA/issues?q=is%3Aissue+is%3Aopen+label%3A%22%E7%8A%B6%E6%80%81%3A+%E5%8F%AF%E8%AE%A4%E9%A2%86%22)
+- 🛠️ 终端认领助手：`python scripts/hita_tasks.py list`（支持 `show` / `prompt` / `claim`）
 - 🧩 开发/上架第三方独立插件：[`oh-my-hita/registry`](https://github.com/oh-my-hita/registry)
 - 💬 想法与问答讨论：[GitHub Discussions](https://github.com/kajimi16/OH-MY-HITA/discussions)
 

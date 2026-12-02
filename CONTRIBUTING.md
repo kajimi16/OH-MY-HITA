@@ -29,7 +29,7 @@
 
 维护者会在 GitHub Issues 中持续拆解并发布带验收标准的任务（默认带有 `状态: 可认领` 标签）。
 
-1. **挑选任务**：在 [可认领任务列表](https://github.com/kajimi16/OH-MY-HITA/issues?q=is%3Aissue+is%3Aopen+label%3A%22%E7%8A%B6%E6%80%81%3A+%E5%8F%AF%E8%AE%A4%E9%A2%86%22) 中选择感兴趣的 Issue（新手推荐优先看 `good first issue`）。
+1. **挑选任务**：前往 [社区任务大厅](https://kajimi16.github.io/OH-MY-HITA/) 或 [可认领任务列表](https://github.com/kajimi16/OH-MY-HITA/issues?q=is%3Aissue+is%3Aopen+label%3A%22%E7%8A%B6%E6%80%81%3A+%E5%8F%AF%E8%AE%A4%E9%A2%86%22) 挑选感兴趣的项目任务（新手推荐优先看 `good first issue`）；也可用终端助手 `python scripts/hita_tasks.py list` 查看。
 2. **评论认领**：在对应 Issue 下评论：
    ```text
    /认领

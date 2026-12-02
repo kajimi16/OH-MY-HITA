@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-sub: #f1f5f9;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --fg: #0f172a;
+  --fg-muted: #475569;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --teal: #0d9488;
+  --good-bg: #ecfdf5;
+  --good-fg: #047857;
+  --good-border: #a7f3d0;
+  --adv-bg: #fef2f2;
+  --adv-fg: #b91c1c;
+  --adv-border: #fecaca;
+  --warn-bg: #fffbeb;
+  --warn-fg: #b45309;
+  --warn-border: #fde68a;
+  --code-bg: #0f172a;
+  --code-fg: #e2e8f0;
+}
+
+html.dark {
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-sub: #0f172a;
+  --border: #1e293b;
+  --border-strong: #334155;
+  --fg: #f8fafc;
+  --fg-muted: #94a3b8;
+  --accent: #38bdf8;
+  --accent-hover: #0ea5e9;
+  --teal: #2dd4bf;
+  --good-bg: rgba(6, 78, 59, 0.45);
+  --good-fg: #6ee7b7;
+  --good-border: #065f46;
+  --adv-bg: rgba(127, 29, 29, 0.45);
+  --adv-fg: #fca5a5;
+  --adv-border: #991b1b;
+  --warn-bg: rgba(120, 53, 15, 0.4);
+  --warn-fg: #fcd34d;
+  --warn-border: #92400e;
+  --code-bg: #020617;
+  --code-fg: #e2e8f0;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  transition: background-color 180ms ease, color 180ms ease;
+}
