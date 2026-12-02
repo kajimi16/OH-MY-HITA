@@ -69,7 +69,7 @@ def extract_bullets(text: str) -> List[str]:
         line = raw.strip()
         m = re.match(r"^(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s*)?(.*)$", line)
         if m and m.group(1).strip():
-            items.append(m.group(1).strip().strip("`"))
+            items.append(re.sub(r"`([^`]+)`", r"\1", m.group(1).strip()))
     return items
 
 

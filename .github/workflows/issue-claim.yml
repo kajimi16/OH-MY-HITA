@@ -110,7 +110,7 @@ jobs:
                 body: [
                   `🎉 已将任务 #${issue.number} 分配给 @${sender}！`,
                   ``,
-                  `- 动手前请先看一眼 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)，了解模块边界与本地检验命令。`,
+                  `- 动手前请先看一眼 [CONTRIBUTING.md](https://github.com/kajimi16/OH-MY-HITA/blob/master/CONTRIBUTING.md) 与 [AGENTS.md](https://github.com/kajimi16/OH-MY-HITA/blob/master/AGENTS.md)，了解模块边界与本地检验命令。`,
                   `- 欢迎使用 AI 辅助或全 Vibe Coding，但提交 PR 前**请务必完成本地实测**，并在 PR 正文写上 \`Closes #${issue.number}\`。`,
                   `- 若临时没空继续，评论 \`/取消认领\`（或 \`/unclaim\`）即可释放；认领后 7 天无关联 PR 或进度回复会收到提醒，10 天后自动释放。`
                 ].join('\n')

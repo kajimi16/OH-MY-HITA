@@ -68,6 +68,8 @@
 python scripts/verify_no_pii.py --staged
 ```
 
+> 💡 **无 Android SDK 机器提示**：只跑纯 JVM 模块测试（如 `./gradlew :plugin-resolver:test`）时，首次执行需要约 1–2 分钟加载多模块 Gradle 配置，并可能打印 `prefer settings repositories` 警告；只要最终输出 `BUILD SUCCESSFUL` 即属正常，不影响纯 JVM 单测。
+
 ### 3. 离线联调与运行时插件调试
 没有校内网或真实教务数据也能开发调试：
 * 使用 `./scripts/dev.sh` 快速调试插件（`status|reset|open|install-ui|install-dex|uninstall-dex|enable-dex|logs`）。
