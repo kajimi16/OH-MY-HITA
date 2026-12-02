@@ -7,20 +7,22 @@
 
 | 文档 | 内容 |
 |---|---|
-| `../README.md` | 项目简介、下载、安装、当前版本与已知限制 |
+| `../README.md` | 项目简介、当前双端状态、整合包与社区入口 |
+| `../CONTRIBUTING.md` | 社区协作流程、`/认领` 规则、本地调试与 PR 规范 |
+| `../AGENTS.md` | 编程代理与贡献者架构红线、隐私红线与测试命令 |
+| `../portal/` | 社区任务大厅（[线上门户](https://kajimi16.github.io/OH-MY-HITA/)） |
+| `dev-debugging.md` | T1 插件装载流程、本地联调命令、`:packageProviderDex` 与内置边界 |
 | `../API清单.md` | 教务接口调研记录（部分为历史手工验证，不是稳定契约） |
-| `porting-status.md` | 当前移植状态与历史验收摘要 |
-| `api/plugin-api.md` | 插件 API 契约 |
+| `porting-status.md` | 当前仓库状态（顶部）与历史页面验收快照 |
+| `api/plugin-api.md` | 插件 API 契约（`HITA_API_VERSION = 15` / 桌面端 `DESKTOP_API_VERSION = 1`） |
 | `api/timetable-appearance.md` | 课表外观 API |
 | `api/usage.md` | 使用统计与市场人数接口 |
-| `preset-integration.md` | 已落地整合包的接入实践、状态机与踩坑清单 |
-| `plugin-roadmap.md` | 微内核/插件体系设计路线图（部分已完成） |
-| `plans/2026-11-20-0.8.0-motion-sound-dependencies.md` | 0.8.0 动效/音效/插件依赖调研 |
-| `plans/2026-11-20-customization-gaps.md` | 当前不可自定义能力与优先级 |
+| `preset-integration.md` | 整合包接入实践、状态机与踩坑清单 |
+| `plugin-roadmap.md` | 微内核/插件体系设计路线图（M0–M4 已完成） |
+| `plans/2026-11-28-plugin-dependency-manager.md` | 插件依赖管理器（清单 v2、Lockfile 与生态迁移设计） |
+| `plans/2026-12-01-desktop-migration.md` | Compose Desktop 桌面端与 JVM JAR 插件宿主架构设计 |
+| `plans/2026-11-20-customization-gaps.md` | 当前不可自定义能力盘点与优先级 |
 | `plans/2026-11-20-customization-api-expansion.md` | 自定义能力 API 扩展方案 |
-| `plans/2026-11-20-plugin-market-redesign.md` | 0.8.0 插件市场信息架构与 UI/UX 改版设计 |
-| `plans/2026-11-20-hita-cute-integration.md` | 0.9.0 HITA_CUTE 差异与集成映射 |
-| `plans/2026-11-20-strong-pluginization-migration.md` | 强插件化、官方插件仓库与官方整合包迁移设计 |
 
 ## 历史计划
 
@@ -35,6 +37,8 @@
 - `2026-11-19-new-page-ui-review.md`、`2026-11-19-pixel-audit.md`：UI/像素复审
 - `2026-11-19-plugin-chrome-analytics-catalog.md`：插件 Chrome、统计、课程池
 - `2026-11-19-timetable-more-parity-design.md`：时间表/更多页对齐
+- `2026-11-20-*`：0.8.0 动效/音效/依赖、市场改版、HITA_CUTE 接入、强插件化迁移
+- `2026-11-21-*`、`2026-11-22-*`、`2026-11-23-*`、`2026-11-24-*`：UI 源收敛、Shell 动效/样式复刻、HITA_Android 3.3.1 与晴课表复刻
 
 ## 历史证据
 
@@ -47,4 +51,4 @@
 1. 当前版本、下载链接以根 `README.md` 和 GitHub Releases 为准。
 2. 计划文档中的 commit、tag、分支名是历史记录，不保证仍可解析。
 3. 证据文档中的版本号、截图和差异比例是当时快照，除非复审记录明确更新。
-4. 新仓库迁移后的状态以 `porting-status.md` 顶部“当前仓库”段落为准。
+4. 当前独立仓库最新基线以 `porting-status.md` 顶部“当前仓库”段落为准。

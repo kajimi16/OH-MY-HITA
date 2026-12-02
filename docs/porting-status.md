@@ -6,10 +6,14 @@
 ## 当前仓库
 
 - 新独立仓库：`kajimi16/OH-MY-HITA`，默认分支 `master`
-- 当前发布：`0.7.3`，tag `v0.7.3`
+- 当前正式发布：`0.11.0`，tag `v0.11.0`（`HITA_API_VERSION = 15`，Android P1 依赖管理已落地；线上 `oh-my-hita/registry` 仍为 v1，依赖解析待 registry 升至 v2 后在线上激活）
+- 市场预设：6 套官方整合包（`hita-l-1.5.3`、`hita-cute-1.6.0`、`hita-android-3.1.2`、`hita-android-3.3.1`、`hita-lite-2.0`、`hita-replica-cakeni`）
+- 桌面端进度：Compose Desktop（`DESKTOP_API_VERSION = 1`）已跑通 Ubuntu `.deb`/`AppImage`、SQLite + ICS 导入、本地 JAR 插件宿主与 `smoke`/`smokePlugins`/`smokeTimetable` 验收
 - 旧仓库：`kajimi16/OH-MY-HITA-legacy`，已归档；保留 0.7.2 及更早 Release
-- 当前构建入口：README + `.github/workflows/release.yml`
+- 当前构建入口：`README.md` + `.github/workflows/release.yml` + `.github/workflows/dev-build.yml` + `.github/workflows/portal-deploy.yml`
 - 迁移后不再携带旧 fork 历史；历史计划/证据见 `docs/README.md`
+
+> 以下各节为 `0.7.x` 迁入独立仓时期的逐页对齐与像素审计快照，保留用于历史追溯。
 
 ## 历史分支基线
 
