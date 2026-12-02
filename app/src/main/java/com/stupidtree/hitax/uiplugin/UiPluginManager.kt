@@ -35,6 +35,88 @@ class UiPluginManager(private val context: Context) {
             .filter { isUsable(it) }
             .map { it.copy(enabled = !UiPluginStore.isDisabled(context, it.id)) }
 
+    fun rawRecords(): List<InstalledUiPlugin> =
+        UiPluginStore.list(context)
+            .map { it.copy(enabled = !UiPluginStore.isDisabled(context, it.id)) }
+
+    fun captureBefore(id: String, txnDir: File): com.stupidtree.hita.resolver.BeforePluginSnapshot {
+        val record = UiPluginStore.find(context, id)
+        val apk = runCatching { File(pluginDir(id), "plugin.apk") }.getOrNull()
+        val existed = record != null || (apk != null && apk.isFile)
+        val wasEnabled = existed && !UiPluginStore.isDisabled(context, id)
+        var subdir: String? = null
+        if (existed) {
+            val snapDir = File(txnDir, "ui-$id")
+            snapDir.mkdirs()
+            val srcApk = record?.apkPath?.let(::File)?.takeIf { it.isFile } ?: apk?.takeIf { it.isFile }
+            if (srcApk != null) {
+                srcApk.copyTo(File(snapDir, "plugin.apk"), overwrite = true)
+            }
+            if (record != null) {
+                com.stupidtree.hitax.market.LockfileStore.writeAtomicText(
+                    File(snapDir, "ui-record.json"),
+                    com.google.gson.Gson().toJson(record),
+                )
+            }
+            subdir = "ui-$id"
+        }
+        return com.stupidtree.hita.resolver.BeforePluginSnapshot(
+            id = com.stupidtree.hita.resolver.PluginId(id),
+            type = com.stupidtree.hita.resolver.PluginType.UI,
+            existed = existed,
+            wasEnabled = wasEnabled,
+            version = record?.version,
+            sha256 = record?.sha256,
+            snapshotSubdir = subdir,
+        )
+    }
+
+    fun restoreFromBefore(before: com.stupidtree.hita.resolver.BeforePluginSnapshot, txnDir: File) {
+        val id = before.id.value
+        val dir = runCatching { pluginDir(id) }.getOrNull()
+        if (!before.existed) {
+            dir?.deleteRecursively()
+            UiPluginStore.removeSync(context, id)
+            UiPluginStore.setEnabledSync(context, id, true)
+            return
+        }
+        val snapDir = File(txnDir, before.snapshotSubdir ?: "ui-$id")
+        val snapApk = File(snapDir, "plugin.apk")
+        val snapRecordFile = File(snapDir, "ui-record.json")
+        val oldRecord = if (snapRecordFile.isFile) {
+            runCatching {
+                com.google.gson.Gson().fromJson(snapRecordFile.readText(), InstalledUiPlugin::class.java)
+            }.getOrNull()
+        } else {
+            null
+        }
+        if (dir != null && snapApk.isFile) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            val targetApk = File(dir, "plugin.apk")
+            snapApk.copyTo(targetApk, overwrite = true)
+            targetApk.setReadOnly()
+        }
+        if (oldRecord != null) {
+            UiPluginStore.putSync(context, oldRecord)
+        }
+        UiPluginStore.setEnabledSync(context, id, before.wasEnabled)
+    }
+
+    fun quarantine(id: String, quarantineDir: File) {
+        val dir = runCatching { pluginDir(id) }.getOrNull()
+        if (dir != null && dir.exists()) {
+            quarantineDir.parentFile?.mkdirs()
+            if (!dir.renameTo(quarantineDir)) {
+                runCatching {
+                    dir.copyRecursively(quarantineDir, overwrite = true)
+                    dir.deleteRecursively()
+                }
+            }
+        }
+        UiPluginStore.removeSync(context, id)
+    }
+
     data class InstalledMainTab(
         val plugin: InstalledUiPlugin,
         val spec: com.stupidtree.hita.api.MainTabSpec,

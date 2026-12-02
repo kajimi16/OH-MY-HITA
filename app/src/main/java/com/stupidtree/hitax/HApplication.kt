@@ -292,6 +292,9 @@ class HApplication : Application() {
                 ) !in builtinSafety
             com.stupidtree.hitax.plugin.PluginComponents.setEnabled(this, entry.id, enabled)
         }
+        // P2：恢复未完成事务日志并把 lock.json 与磁盘实际状态收敛（不联网，不阻塞启动）。
+        runCatching { com.stupidtree.hitax.market.DependencyRecovery.recover(this, pluginHost) }
+            .onFailure { Log.e(TAG, "dependency recovery failed", it) }
         // 恢复上次安装的运行时插件（T1）；单个失败不影响其它插件。
         com.stupidtree.hitax.market.PluginInstaller(this, pluginHost).restore()
 
