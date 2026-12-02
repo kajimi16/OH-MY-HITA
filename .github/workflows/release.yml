@@ -110,6 +110,7 @@ jobs:
           :plugin-campus-ui:testDebugUnitTest :plugin-todo-ui:testDebugUnitTest
           :replica-cakeni:testDebugUnitTest
           :component:testDebugUnitTest :style:testDebugUnitTest :user:testDebugUnitTest
+          :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test
           :app:lintDebug
 
       - name: Build APK
@@ -126,24 +127,61 @@ jobs:
              "oh-my-hita-${{ steps.ver.outputs.version }}.apk"
 
       - name: Compose release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${{ steps.ver.outputs.version }}"
           PREV="${{ steps.ver.outputs.prev }}"
+          DRAFT_ID=""
+          DRAFT_BODY=""
+
+          DRAFT_JSON="$(gh api "repos/${{ github.repository }}/releases" --jq '[.[] | select(.draft == true)][0] // empty' || true)"
+          if [ -n "$DRAFT_JSON" ]; then
+            DRAFT_ID="$(printf '%s' "$DRAFT_JSON" | jq -r '.id // empty')"
+            DRAFT_BODY="$(printf '%s' "$DRAFT_JSON" | jq -r '.body // empty')"
+          fi
+          echo "draft_id=$DRAFT_ID" >> "$GITHUB_OUTPUT"
+
           {
             # 每个版本可维护一份固定说明（预览状态、安装须知等）
             if [ -f release-header.md ]; then
               cat release-header.md
               echo
             fi
-            echo "## 本版变更"
-            echo
-            if [ -n "$PREV" ]; then
-              git log "${PREV}..HEAD" --no-merges --pretty='- %s'
-              echo
-              echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${PREV}...${TAG}"
+
+            if [ -n "$DRAFT_BODY" ]; then
+              printf '%s\n' "$DRAFT_BODY"
+              if [ -n "$PREV" ]; then
+                echo
+                echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${PREV}...${TAG}"
+              fi
             else
-              git log -20 --no-merges --pretty='- %s'
+              GENERATED_BODY=""
+              if [ -n "$PREV" ]; then
+                GENERATED_BODY="$(gh api "repos/${{ github.repository }}/releases/generate-notes" \
+                  -f tag_name="$TAG" \
+                  -f target_commitish="${GITHUB_SHA}" \
+                  -f previous_tag_name="$PREV" \
+                  --jq '.body // empty' 2>/dev/null || true)"
+              fi
+              if [ -n "$GENERATED_BODY" ]; then
+                echo "## 本版变更"
+                echo
+                printf '%s\n' "$GENERATED_BODY"
+              else
+                echo "## 本版变更"
+                echo
+                if [ -n "$PREV" ]; then
+                  git log "${PREV}..HEAD" --no-merges --pretty='- %s'
+                  echo
+                  echo "**Full Changelog**: https://github.com/${{ github.repository }}/compare/${PREV}...${TAG}"
+                else
+                  git log -20 --no-merges --pretty='- %s'
+                fi
+              fi
             fi
+
             echo
             echo "## 安装说明"
             echo
@@ -159,6 +197,7 @@ jobs:
         run: |
           TAG="v${{ steps.ver.outputs.version }}"
           ASSET="oh-my-hita-${{ steps.ver.outputs.version }}.apk"
+          DRAFT_ID="${{ steps.notes.outputs.draft_id }}"
           # 已存在的 release 不覆盖：tag 触发与手工发布可能同时到达同一 tag，
           # 覆盖会把手动上传并验证过的资产换成 CI 包（versionCode 不同）。
           # 因此只补缺失的同名资产，不改正文。
@@ -172,4 +211,7 @@ jobs:
             gh release create "$TAG" "$ASSET" \
               --title "OH-MY-HITA ${{ steps.ver.outputs.version }}" \
               --notes-file release-notes.md
+            if [ -n "$DRAFT_ID" ]; then
+              gh api -X DELETE "repos/${{ github.repository }}/releases/${DRAFT_ID}" || true
+            fi
           fi

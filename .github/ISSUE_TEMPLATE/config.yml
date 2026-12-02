@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🧩 开发或上架第三方独立插件
+    url: https://github.com/oh-my-hita/registry
+    about: 运行时 dex / UI 插件请在独立仓库开发，并通过 oh-my-hita/registry 提交 PR 上架市场。
+  - name: 💬 想法讨论与使用答疑（GitHub Discussions）
+    url: https://github.com/kajimi16/OH-MY-HITA/discussions
+    about: 新功能建议、插件点子或日常使用疑问，请先到 Discussions 发起讨论。

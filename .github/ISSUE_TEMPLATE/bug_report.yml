@@ -1,0 +1,66 @@
+name: 🐛 Bug 反馈
+description: 反馈 OH-MY-HITA Android 端或桌面端遇到的问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > ⚠️ **隐私提醒**：上传日志或截图前，请务必**打码或删除学号、姓名、教务 Cookie、密码与个人课表隐私信息**！
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行平台
+      options:
+        - Android 端
+        - 桌面端（Linux / Windows / macOS）
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本与来源
+      description: 可在设置/关于页查看，或填写使用的 Dev/PR 测试包版本。
+      placeholder: 例如：0.11.0（正式版）或 dev-abc1234
+    validations:
+      required: true
+
+  - type: input
+    id: preset
+    attributes:
+      label: 当前整合包 / 插件组合
+      description: 例如 hita-android-3.3.1 / hita-cute-1.6.0 / hita-l-1.5.3 / 自定义插件。
+      placeholder: 例如：hita-android-3.3.1
+    validations:
+      required: false
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开...
+        2. 点击...
+        3. 观察到...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: 预期行为 vs 实际行为
+      placeholder: |
+        预期：...
+        实际：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs_or_screenshots
+    attributes:
+      label: 脱敏日志 / 截图 / 诊断信息（可选）
+      description: 可贴入脱敏后的 logcat、崩溃堆栈或诊断导出 JSON 片段。
+    validations:
+      required: false

@@ -1,0 +1,83 @@
+name-template: 'OH-MY-HITA $RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
+change-title-escapes: '\<*_&'
+no-changes-template: '- 本周期暂无 PR 变更记录'
+
+categories:
+  - title: '🚀 新功能'
+    labels:
+      - '类型: 新功能'
+      - 'enhancement'
+  - title: '🧩 插件与市场'
+    labels:
+      - '类型: 插件'
+      - '模块: 插件'
+  - title: '🖥️ 桌面端'
+    labels:
+      - '类型: 桌面端'
+      - '模块: 桌面端'
+  - title: '🐛 问题修复'
+    labels:
+      - '类型: 修复'
+      - 'bug'
+  - title: '🛠️ 重构与维护'
+    labels:
+      - '类型: 重构'
+      - '类型: 杂项'
+      - '模块: 工程CI'
+      - 'dependencies'
+  - title: '📝 文档'
+    labels:
+      - '类型: 文档'
+      - '模块: 文档'
+
+autolabeler:
+  - label: '类型: 新功能'
+    title:
+      - '/^(feat|feature)(\([^)]+\))?:/i'
+  - label: '类型: 修复'
+    title:
+      - '/^fix(\([^)]+\))?:/i'
+  - label: '类型: 插件'
+    title:
+      - '/^plugin(\([^)]+\))?:/i'
+  - label: '类型: 桌面端'
+    title:
+      - '/^desktop(\([^)]+\))?:/i'
+  - label: '类型: 文档'
+    title:
+      - '/^docs(\([^)]+\))?:/i'
+  - label: '类型: 重构'
+    title:
+      - '/^(refactor|perf)(\([^)]+\))?:/i'
+  - label: '类型: 杂项'
+    title:
+      - '/^(chore|ci|build|test)(\([^)]+\))?:/i'
+
+version-resolver:
+  major:
+    labels:
+      - '破坏性变更'
+  minor:
+    labels:
+      - '类型: 新功能'
+      - '类型: 插件'
+      - '类型: 桌面端'
+  patch:
+    labels:
+      - '类型: 修复'
+      - 'bug'
+      - '类型: 重构'
+      - '类型: 文档'
+      - '类型: 杂项'
+  default: patch
+
+template: |
+  ## 本版变更
+
+  $CHANGES
+
+  ## 感谢所有贡献者
+
+  $CONTRIBUTORS

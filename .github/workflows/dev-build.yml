@@ -1,19 +1,21 @@
 name: Dev build
 
-# 每次往分支推送（或开 PR）都产出一个可直接安装的 APK 包。
-# 下载：Actions → 对应 run → Artifacts，或 `gh run download <run-id> -n oh-my-hita-dev-<sha>`。
+# 每次往分支推送或开 PR 都跑通门禁，并产出一个可直接安装的 APK 包。
+# - 仓库内分支：读取签名 Secrets 产出签名 dev 包（oh-my-hita-dev-<sha>.apk）。
+# - 外部 Fork PR：无法读取 Secrets，自动改打免签名 debug 包（oh-my-hita-pr-debug-<sha>.apk）。
 
 on:
   push:
     branches-ignore: [ master ]
   pull_request:
+    branches: [ master ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: dev-${{ github.ref }}
+  group: dev-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -41,6 +43,25 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-runtime-${{ hashFiles('plugin-hita/build.gradle') }}
+          restore-keys: |
+            robolectric-runtime-
+
+      - name: Check signing secrets
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Resolve version
         id: ver
         run: |
@@ -52,43 +73,69 @@ jobs:
           echo "name=$MA.$MI.$((PA+1))-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "code=$(date +%s)" >> "$GITHUB_OUTPUT"
 
-      - name: Configure signing
+      - name: Configure SDK & optional signing
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           cat > local.properties <<EOF
           sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}
+          EOF
+          if [ "${{ steps.sign.outputs.has_signing }}" = "true" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            cat >> local.properties <<EOF
           RELEASE_KEYSTORE=$RUNNER_TEMP/release.jks
           RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD
           RELEASE_KEY_ALIAS=$KEY_ALIAS
           RELEASE_KEY_PASSWORD=$KEY_PASSWORD
           EOF
+          fi
 
-      - name: Run unit tests
+      - name: Run verification gates & unit tests
         run: >
-          ./gradlew :api:testDebugUnitTest :app:testDebugUnitTest :kernel:testDebugUnitTest
-          :plugin-hita:testDebugUnitTest :plugin-resolver:test
-          :component:testDebugUnitTest :style:testDebugUnitTest
+          ./gradlew --parallel --build-cache
+          :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi
+          :api:testDebugUnitTest :kernel:testDebugUnitTest :app:testDebugUnitTest
+          :plugin-hita:testDebugUnitTest :plugin-eas:testDebugUnitTest
+          :plugin-resolver:test
+          :plugin-resource:testDebugUnitTest :theta:testDebugUnitTest
+          :plugin-campus:testDebugUnitTest :plugin-todo:testDebugUnitTest
+          :plugin-campus-ui:testDebugUnitTest :plugin-todo-ui:testDebugUnitTest
+          :replica-cakeni:testDebugUnitTest
+          :component:testDebugUnitTest :style:testDebugUnitTest :user:testDebugUnitTest
+          :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test
+          :app:lintDebug
 
-      - name: Lint
-        run: ./gradlew :app:lintDebug
-
-      - name: Build APK
+      - name: Build signed dev APK (internal)
+        if: steps.sign.outputs.has_signing == 'true'
         run: |
-          ./gradlew :app:assembleRelease \
+          ./gradlew --parallel --build-cache :app:assembleRelease \
             -PappVersionName="${{ steps.ver.outputs.name }}" \
             -PappVersionCode=${{ steps.ver.outputs.code }} \
-            -PpluginIndexUrl="https://raw.githubusercontent.com/kajimi16/hita-community-plugins/master/registry/index.json"
+            -PpluginIndexUrl="https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json"
+          cp app/build/outputs/apk/release/app-release.apk "oh-my-hita-dev-${GITHUB_SHA::7}.apk"
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk "oh-my-hita-dev-${GITHUB_SHA::7}.apk"
+      - name: Build debug APK (Fork PR)
+        if: steps.sign.outputs.has_signing != 'true'
+        run: |
+          ./gradlew --parallel --build-cache :app:assembleDebug \
+            -PappVersionName="${{ steps.ver.outputs.name }}" \
+            -PappVersionCode=${{ steps.ver.outputs.code }} \
+            -PpluginIndexUrl="https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json"
+          cp app/build/outputs/apk/debug/app-debug.apk "oh-my-hita-pr-debug-${GITHUB_SHA::7}.apk"
 
       - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.has_signing == 'true'
         with:
           name: oh-my-hita-dev-${{ github.sha }}
           path: oh-my-hita-dev-*.apk
           retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.has_signing != 'true'
+        with:
+          name: oh-my-hita-pr-debug-${{ github.sha }}
+          path: oh-my-hita-pr-debug-*.apk
+          retention-days: 14
