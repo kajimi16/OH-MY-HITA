@@ -31,3 +31,7 @@ hita*.db
 hita*.db-wal
 hita*.db-shm
 hita*.db-journal
+
+# 社区任务大厅前端依赖与构建产物
+node_modules/
+portal/dist/
