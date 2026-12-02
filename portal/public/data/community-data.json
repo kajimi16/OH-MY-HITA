@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T05:13:58Z",
+  "generatedAt": "2026-12-02T07:54:58Z",
   "repo": "kajimi16/OH-MY-HITA",
   "repoUrl": "https://github.com/kajimi16/OH-MY-HITA",
   "discussionsUrl": "https://github.com/kajimi16/OH-MY-HITA/discussions",
@@ -20,9 +20,9 @@
   },
   "metrics": {
     "totalTasks": 16,
-    "available": 16,
+    "available": 15,
     "claimed": 0,
-    "done": 0,
+    "done": 1,
     "goodFirstAvailable": 5,
     "hostApiVersion": 15,
     "desktopApiVersion": 1
@@ -34,7 +34,7 @@
       "title": "社区协作点火",
       "status": "进行中",
       "description": "协作流水线、隐私门禁、任务大厅与首批 16 项分级任务上线",
-      "done": 1,
+      "done": 2,
       "total": 5
     },
     {
@@ -43,7 +43,7 @@
       "title": "0.12.0 生态闭环与跨端首秀",
       "status": "当前主线",
       "description": "registry v2 激活、official-plugins 收敛、Desktop 双端发布与课表互通",
-      "done": 0,
+      "done": 1,
       "total": 14
     },
     {
@@ -62,9 +62,9 @@
       "name": "赛道 A · Android 宿主与 AI",
       "description": "体验修复、诊断可视化、AI 工具与依赖事务",
       "total": 5,
-      "available": 5,
+      "available": 4,
       "claimed": 0,
-      "done": 0
+      "done": 1
     },
     {
       "key": "desktop",
@@ -112,16 +112,16 @@
       "summary": "目前在 `docs/plans/2026-11-20-customization-gaps.md` 第 7 节记录了一个真实体验不一致：更多页“上课提醒”开关文案写死为“上课前15分钟”，但 `CourseReminderStore.DEFAULT_MINUTES` 为 `10`，导致文案、默认值与实际调度可能不一致，且用户无法在更多页直接修改提前分钟数。 ...",
       "goal": "目前在 `docs/plans/2026-11-20-customization-gaps.md` 第 7 节记录了一个真实体验不一致：更多页“上课提醒”开关文案写死为“上课前15分钟”，但 `CourseReminderStore.DEFAULT_MINUTES` 为 `10`，导致文案、默认值与实际调度可能不一致，且用户无法在更多页直接修改提前分钟数。\n\n目标：统一默认值与文案展示，让更多页动态显示当前生效的提前分钟数，并允许用户在常用档位或输入框中直接调整（如 5/10/15/20/30 分钟）。",
       "entries": [
-        "docs/plans/2026-11-20-customization-gaps.md`（第 7 节问题记录）",
+        "docs/plans/2026-11-20-customization-gaps.md（第 7 节问题记录）",
         "app/src/main/java/com/stupidtree/hitax/data/source/preference/CourseReminderStore.kt",
         "app/src/main/java/com/stupidtree/hitax/data/work/CourseReminderWorker.kt",
-        "app/src/main/java/com/stupidtree/hitax/shell/more/` 或对应更多页 UI 实现"
+        "app/src/main/java/com/stupidtree/hitax/shell/more/ 或对应更多页 UI 实现"
       ],
       "checklist": [
-        "更多页显示当前实际生效的提前提醒分钟数，与 `CourseReminderStore` 保持单一事实来源",
+        "更多页显示当前实际生效的提前提醒分钟数，与 CourseReminderStore 保持单一事实来源",
         "用户可在设置/更多页直接调整提前分钟数，重启后持久化生效",
-        "同步更新 `CourseReminderStore` / `CourseReminderScheduler` 单元测试",
-        "未破坏 `:verifyPluginBoundary` / `:verifyApiAbi` / `:verifyMarketIndex"
+        "同步更新 CourseReminderStore / CourseReminderScheduler 单元测试",
+        "未破坏 :verifyPluginBoundary / :verifyApiAbi / :verifyMarketIndex"
       ],
       "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest :app:lintDebug\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -155,13 +155,13 @@
       "entries": [
         "api/src/main/java/com/stupidtree/hita/api/FeedbackService.kt",
         "app/src/main/java/com/stupidtree/hitax/feedback/FeedbackServiceImpl.kt",
-        "app/src/main/java/com/stupidtree/hitax/shell/`（设置/更多页）"
+        "app/src/main/java/com/stupidtree/hitax/shell/（设置/更多页）"
       ],
       "checklist": [
-        "在设置/更多页新增音效开关、触感开关与音量滑杆，读写 `FeedbackService` 持久化配置",
+        "在设置/更多页新增音效开关、触感开关与音量滑杆，读写 FeedbackService 持久化配置",
         "遵守系统无障碍/静音策略，开关调整后冷启动保持状态",
         "补充对应 ViewModel / Store 单元测试",
-        "通过全量门禁与 `:app:lintDebug"
+        "通过全量门禁与 :app:lintDebug"
       ],
       "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :api:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -193,13 +193,13 @@
       "summary": "目前内核 `PluginHost.diagnostics()` 已能输出 `installed`、`failed`、`waiting`、`providers`、`conflicts`、`degraded` 等完整诊断快照，UI 插件也有兼容性与未验证标记，但普通用户只能在 debug 广播或设置导出 JSON 中看到，缺少直观的图形界面。 目标：在插件市场/...",
       "goal": "目前内核 `PluginHost.diagnostics()` 已能输出 `installed`、`failed`、`waiting`、`providers`、`conflicts`、`degraded` 等完整诊断快照，UI 插件也有兼容性与未验证标记，但普通用户只能在 debug 广播或设置导出 JSON 中看到，缺少直观的图形界面。\n\n目标：在插件市场/功能中心内新增一个“插件运行诊断与依赖状态”可视化页面，清晰展示各插件状态、服务提供者冲突、缺失依赖原因及未验证插件风险提示，并支持一键复制诊断报告。",
       "entries": [
-        "kernel/src/main/java/com/stupidtree/hita/kernel/PluginHost.kt`（`diagnostics()`）",
+        "kernel/src/main/java/com/stupidtree/hita/kernel/PluginHost.kt（diagnostics()）",
         "app/src/main/java/com/stupidtree/hitax/market/",
         "app/src/main/java/com/stupidtree/hitax/uiplugin/UiPluginManager.kt",
-        "docs/plugin-roadmap.md`（F 诊断快照说明）"
+        "docs/plugin-roadmap.md（F 诊断快照说明）"
       ],
       "checklist": [
-        "页面能准确展示 builtin / dex / ui 三类插件的运行状态、服务提供关系及 `waiting` / `conflicts` / `degraded` 原因",
+        "页面能准确展示 builtin / dex / ui 三类插件的运行状态、服务提供关系及 waiting / conflicts / degraded 原因",
         "对未在可信白名单中的插件给出清晰的状态标识或风险提示",
         "支持一键复制或导出脱敏后的诊断摘要 JSON",
         "不修改内核公开兼容契约，通过全部单测与架构守卫"
@@ -234,14 +234,14 @@
       "summary": "根据 `docs/porting-status.md` 记录，当前内置 AI 助手的 `search_external_resource` 工具仅接入了 HOA（`ResourceDataService`），尚未覆盖 HITCS 等其他校内学生维护的公开课程/资料站。 目标：保持现有 `ToolRegistry` 类型化 Schema 契约不变，扩展外部资料...",
       "goal": "根据 `docs/porting-status.md` 记录，当前内置 AI 助手的 `search_external_resource` 工具仅接入了 HOA（`ResourceDataService`），尚未覆盖 HITCS 等其他校内学生维护的公开课程/资料站。\n\n目标：保持现有 `ToolRegistry` 类型化 Schema 契约不变，扩展外部资料检索能力以接入 HITCS（或更多可配置校内公开资料索引），支持按资料源标注结果卡片并返回统一格式。",
       "entries": [
-        "docs/porting-status.md`（Agent 未完成段落）",
-        "app/src/main/java/com/stupidtree/hitax/agent/tools/`（`ReActToolRegistry.kt` 及外部检索工具）",
+        "docs/porting-status.md（Agent 未完成段落）",
+        "app/src/main/java/com/stupidtree/hitax/agent/tools/（ReActToolRegistry.kt 及外部检索工具）",
         "app/src/main/java/com/stupidtree/hitax/agent/llm/ShellChatService.kt"
       ],
       "checklist": [
         "保留 HOA 检索兼容性的同时接入 HITCS 公开检索源，返回结果标明来源站点与跳转链接",
         "网络异常或超时时按现有安全策略优雅降级，不拖垮整个 ReAct 对话循环",
-        "遵守 `maxObservationChars` 与参数校验契约，补充 Mock HTTP 单元测试"
+        "遵守 maxObservationChars 与参数校验契约，补充 Mock HTTP 单元测试"
       ],
       "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest --tests \"*Tool*\" :app:lintDebug\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -261,9 +261,9 @@
       "rawTitle": "[任务]: 实现 P2 插件依赖事务持久化（LockfileStore + InstallTransaction 崩溃恢复与整合包批量事务）",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/6",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/6#new_comment_field",
-      "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "android",
       "trackLabel": "Android 宿主与 AI",
       "difficulty": "advanced",
@@ -272,29 +272,35 @@
       "summary": "`0.11.0` 已落地 P1 进程内单插件依赖解析与简单回滚（见 `release-header.md`），但尚未实现 P2/P3 的 `LockfileStore` 原子持久化、进程意外被杀后的崩溃恢复（`DependencyRecovery`）以及切换整合包时的批量原子事务。 目标：依据 `docs/plans/2026-11-28-plugin-de...",
       "goal": "`0.11.0` 已落地 P1 进程内单插件依赖解析与简单回滚（见 `release-header.md`），但尚未实现 P2/P3 的 `LockfileStore` 原子持久化、进程意外被杀后的崩溃恢复（`DependencyRecovery`）以及切换整合包时的批量原子事务。\n\n目标：依据 `docs/plans/2026-11-28-plugin-dependency-manager.md` 设计稿，落地 `LockfileStore`、`InstallTransaction` 与启动恢复路径，让多插件安装与整合包切换具备跨重启的可靠性。",
       "entries": [
-        "release-header.md`（0.11.0 P1 已知限制）",
-        "docs/plans/2026-11-28-plugin-dependency-manager.md`（第 10 节 P2/P3 与附录 A/B）",
-        "plugin-resolver/`（`Lockfile.kt` 等纯 JVM 模型）",
-        "app/src/main/java/com/stupidtree/hitax/market/`（`CompositionMaterializer` / `PluginInstaller`）"
+        "release-header.md（0.11.0 P1 已知限制）",
+        "docs/plans/2026-11-28-plugin-dependency-manager.md（第 10 节 P2/P3 与附录 A/B）",
+        "plugin-resolver/（Lockfile.kt 等纯 JVM 模型）",
+        "app/src/main/java/com/stupidtree/hitax/market/（CompositionMaterializer / PluginInstaller）"
       ],
       "checklist": [
-        "实现 `LockfileStore` 的原子写入与 `.bak` 兜底读取，补充 JVM 单元测试",
-        "实现多插件/整合包安装的 `InstallTransaction`（journal + 快照 + 逆序回滚）",
+        "实现 LockfileStore 的原子写入与 .bak 兜底读取，补充 JVM 单元测试",
+        "实现多插件/整合包安装的 InstallTransaction（journal + 快照 + 逆序回滚）",
         "模拟安装中途崩溃重启后，宿主启动恢复逻辑能回滚半成品或收敛到一致状态",
-        "保持旧版 v1 索引与已有 `installed.json` 的无缝兼容"
+        "保持旧版 v1 索引与已有 installed.json 的无缝兼容"
       ],
       "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :plugin-resolver:test :app:testDebugUnitTest :app:lintDebug\npython scripts/verify_no_pii.py --staged",
       "labels": [
         "help wanted",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 核心",
         "模块: 插件",
         "类型: 插件"
       ],
-      "assignees": [],
-      "comments": 0,
+      "assignees": [
+        {
+          "login": "kajimi16",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
+          "url": "https://github.com/kajimi16"
+        }
+      ],
+      "comments": 2,
       "createdAt": "2026-12-02T05:00:23Z",
-      "updatedAt": "2026-12-02T05:00:23Z"
+      "updatedAt": "2026-12-02T07:51:32Z"
     },
     {
       "number": 7,
@@ -314,13 +320,13 @@
       "goal": "桌面端已经支持加载纯 JVM JAR 插件，也有 `:sample-desktop-plugin` 模板，但缺少一份面向中文社区开发者（及 AI 编码代理）的从零到一插件开发教程。\n\n目标：在 `docs/` 下编写《10 分钟写出你的第一个桌面 JAR 插件》教程，覆盖目录结构、`desktop-api` 契约、`plugin.json` 清单格式、本地打包命令、如何装进桌面宿主调试，并为 `:sample-desktop-plugin` 补充清晰中文注释。",
       "entries": [
         "sample-desktop-plugin/",
-        "desktop-api/` 与 `desktop-host/",
-        "docs/README.md`（同步加入索引）"
+        "desktop-api/ 与 desktop-host/",
+        "docs/README.md（同步加入索引）"
       ],
       "checklist": [
-        "教程步骤可逐条照做跑通，能产出可安装的 `.jar` 并在桌面宿主成功加载/卸载",
-        "明确说明 `DESKTOP_API_VERSION` 规则与禁止引入 Android SDK 的边界",
-        ":sample-desktop-plugin` 注释清晰、`docs/README.md` 索引同步更新",
+        "教程步骤可逐条照做跑通，能产出可安装的 .jar 并在桌面宿主成功加载/卸载",
+        "明确说明 DESKTOP_API_VERSION 规则与禁止引入 Android SDK 的边界",
+        ":sample-desktop-plugin 注释清晰、docs/README.md 索引同步更新",
         "纯 JVM 测试全部通过"
       ],
       "verifyCmd": "./gradlew :sample-desktop-plugin:jar :desktop-host:test :desktop-app:smokePlugins\npython scripts/verify_no_pii.py --staged",
@@ -361,7 +367,7 @@
         "支持上/下一周切换、周次选择器及一键回到当前周",
         "当前日期列与当前节次具有清晰视觉高亮",
         "支持常用键盘快捷键并在界面或帮助提示中标明",
-        "现有桌面测试与 `smokeTimetable` 保持通过"
+        "现有桌面测试与 smokeTimetable 保持通过"
       ],
       "verifyCmd": "./gradlew :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test\n./gradlew :desktop-app:smoke :desktop-app:smokeTimetable\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -396,12 +402,12 @@
       "entries": [
         "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Main.kt",
         "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Shell.kt",
-        "desktop-data/`（配置持久化层）"
+        "desktop-data/（配置持久化层）"
       ],
       "checklist": [
         "界面提供浅色 / 深色主题即时切换，配色可读性良好",
         "窗口尺寸与上次打开的 Tab 在关闭重开后自动恢复",
-        "不影响 `--smoke`、`--smokePlugins`、`--smokeTimetable` 自动化验收模式",
+        "不影响 --smoke、--smokePlugins、--smokeTimetable 自动化验收模式",
         "补充纯 JVM 配置读写单元测试"
       ],
       "verifyCmd": "./gradlew :desktop-data:test :desktop-host:test :desktop-app:smoke\npython scripts/verify_no_pii.py --staged",
@@ -434,15 +440,15 @@
       "summary": "桌面端首版针对 Ubuntu 开发（数据目录使用 `XDG_DATA_HOME`，打包目前仅配置 `TargetFormat.Deb` 与 `packageAppImageBundle`），而校内大多数同学主力电脑是 Windows。 目标：抽象跨平台用户数据目录解析（Linux 走 `XDG_DATA_HOME`，Windows 走 `%APPDATA%`...",
       "goal": "桌面端首版针对 Ubuntu 开发（数据目录使用 `XDG_DATA_HOME`，打包目前仅配置 `TargetFormat.Deb` 与 `packageAppImageBundle`），而校内大多数同学主力电脑是 Windows。\n\n目标：抽象跨平台用户数据目录解析（Linux 走 `XDG_DATA_HOME`，Windows 走 `%APPDATA%`/`%LOCALAPPDATA%`），检查并修复 Windows 下的中文字体渲染回退、高分屏 DPI 缩放与窗口图标，并跑通 Windows 本地运行/打包。",
       "entries": [
-        "desktop-app/build.gradle`（`nativeDistributions` 配置）",
+        "desktop-app/build.gradle（nativeDistributions 配置）",
         "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/",
-        "desktop-host/` 与 `desktop-data/` 中涉及路径解析的代码"
+        "desktop-host/ 与 desktop-data/ 中涉及路径解析的代码"
       ],
       "checklist": [
-        "在 Windows 与 Linux 上均能正确定位可写的隔离应用数据目录（保留测试用 `XDG_DATA_HOME` 覆盖能力）",
+        "在 Windows 与 Linux 上均能正确定位可写的隔离应用数据目录（保留测试用 XDG_DATA_HOME 覆盖能力）",
         "Windows 下中文课表、插件列表文字显示清晰无方块乱码，高分屏排版不截断",
         "为跨平台路径解析补充单元测试",
-        "不破坏 Ubuntu 现有的 `deb` / `AppImage` 构建任务"
+        "不破坏 Ubuntu 现有的 deb / AppImage 构建任务"
       ],
       "verifyCmd": "./gradlew :desktop-host:test :desktop-data:test :desktop-app:run\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -479,7 +485,7 @@
       ],
       "checklist": [
         "PR 改动桌面或共享核心模块时自动触发，无需仓库 Secrets（外部 Fork PR 可正常跑绿）",
-        "Ubuntu Runner 上在 `xvfb-run` 下跑通 `:desktop-app:smoke`、`:desktop-app:smokePlugins`、`:desktop-app:smokeTimetable",
+        "Ubuntu Runner 上在 xvfb-run 下跑通 :desktop-app:smoke、:desktop-app:smokePlugins、:desktop-app:smokeTimetable",
         "成功上传 Linux 与 Windows 桌面端构建产物 Artifact",
         "所有现有工作流不受影响"
       ],
@@ -514,8 +520,8 @@
       "goal": "桌面端暂未接入教务 WebView 登录，用户最迫切的使用场景是：在手机 Android 端导入教务课表后，能够完整同步/迁移到桌面端查看（包括周次、单双周、时间段、地点、教师与自定义课程）。\n\n目标：打通 Android 端导出与 Desktop 端导入的完整闭环，对齐跨端共享的 `:core-domain` 数据模型，妥善处理重复导入、更新覆盖与非法/损坏文件报错。",
       "entries": [
         "core-domain/",
-        "desktop-data/`（ICS 解析与 SQLite 写入）",
-        "plugin-hita/`（Android 端课表 ICS 导出逻辑）",
+        "desktop-data/（ICS 解析与 SQLite 写入）",
+        "plugin-hita/（Android 端课表 ICS 导出逻辑）",
         "docs/plans/2026-03-13-ics-export-share-design.md"
       ],
       "checklist": [
@@ -553,15 +559,15 @@
       "summary": "在 `docs/plans/2026-11-28-plugin-dependency-manager.md` 附录 A 中已经规划了 `tools/plugin-manifest/` 工具集（`schema.json`、`validate.py`、`resolve.py`），用于在提交 `oh-my-hita/registry` PR 或发布插件前离线校验清...",
       "goal": "在 `docs/plans/2026-11-28-plugin-dependency-manager.md` 附录 A 中已经规划了 `tools/plugin-manifest/` 工具集（`schema.json`、`validate.py`、`resolve.py`），用于在提交 `oh-my-hita/registry` PR 或发布插件前离线校验清单 v2 格式并演练依赖解析。\n\n目标：用纯 Python 实现这套轻量化 CLI 工具，让完全不写 Android 代码的同学也能贡献实用工程工具。",
       "entries": [
-        "docs/plans/2026-11-28-plugin-dependency-manager.md`（清单 v2 规范与附录 A）",
-        "market/index.json`（参考索引样本）",
-        "tools/`（新建 `tools/plugin-manifest/`）"
+        "docs/plans/2026-11-28-plugin-dependency-manager.md（清单 v2 规范与附录 A）",
+        "market/index.json（参考索引样本）",
+        "tools/（新建 tools/plugin-manifest/）"
       ],
       "checklist": [
-        "提供 `schema.json`、`validate.py` 与 `resolve.py`，尽量少依赖或零第三方依赖即可运行",
-        "能校验 `id`、`version`、`minHostApi`/`maxHostApi`、`sha256`、`provides`、`dependencies` 版本范围与冲突",
-        "resolve.py` 支持给定目标插件与模拟宿主版本输出拓扑安装顺序与缺口诊断",
-        "补充 `unittest` / `pytest` 测试用例覆盖正常与报错分支"
+        "提供 schema.json、validate.py 与 resolve.py，尽量少依赖或零第三方依赖即可运行",
+        "能校验 id、version、minHostApi/maxHostApi、sha256、provides、dependencies 版本范围与冲突",
+        "resolve.py 支持给定目标插件与模拟宿主版本输出拓扑安装顺序与缺口诊断",
+        "补充 unittest / pytest 测试用例覆盖正常与报错分支"
       ],
       "verifyCmd": "python -m unittest discover -s tools/plugin-manifest/tests\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -594,15 +600,15 @@
       "summary": "我们已确定将 20+ 个官方 `ui-*` 与 `*-core` 插件收敛进一个 `oh-my-hita/official-plugins` Monorepo，并一次性升到清单 v2 + API 15，同时靠 GitHub Actions `paths` 过滤保持“改哪个插件发哪个”的独立发版能力。 目标：在主仓先沉淀出一套可落地的 Monorepo 迁移方...",
       "goal": "我们已确定将 20+ 个官方 `ui-*` 与 `*-core` 插件收敛进一个 `oh-my-hita/official-plugins` Monorepo，并一次性升到清单 v2 + API 15，同时靠 GitHub Actions `paths` 过滤保持“改哪个插件发哪个”的独立发版能力。\n\n目标：在主仓先沉淀出一套可落地的 Monorepo 迁移方案与可复用 GitHub Actions 发布模板（含自动打包、生成 v2 `plugin.json`、计算 `sha256` 与自动向 `oh-my-hita/registry` 提交更新 PR 的工作流原型）。",
       "entries": [
-        "docs/plans/2026-11-28-plugin-dependency-manager.md`（0.4 节与 P4 生态迁移）",
+        "docs/plans/2026-11-28-plugin-dependency-manager.md（0.4 节与 P4 生态迁移）",
         "docs/plans/2026-11-20-strong-pluginization-migration.md",
-        "build.gradle`（`:packageProviderDex`）",
+        "build.gradle（:packageProviderDex）",
         "gradle/runtime-plugin-dex.gradle"
       ],
       "checklist": [
         "输出清晰的官方插件 Monorepo 目录规范与迁移脚本/清单",
-        "提供按插件目录 `paths` 变更触发增量打包、校验 v2 清单并同步 `registry` 的 CI 工作流模板",
-        "覆盖 `ui-*` APK 插件与 `*-core` dex 插件两种产物格式"
+        "提供按插件目录 paths 变更触发增量打包、校验 v2 清单并同步 registry 的 CI 工作流模板",
+        "覆盖 ui-* APK 插件与 *-core dex 插件两种产物格式"
       ],
       "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -635,14 +641,14 @@
       "goal": "`app/src/main/assets/plugins.json` 当前已是空数组（所有功能能力均通过运行时市场安装），但根据 `docs/plans/2026-11-28-plugin-dependency-manager.md` 0.4 节审计，部分旧内置模块仍以 `runtimeOnly` 打进宿主 APK，不仅增加安装体积，也容易让人误以为宿主还在内置这些实现。\n\n目标：梳理 `app/build.gradle` 中哪些内置模块可安全转为可选或从宿主空壳打包中移除（同时确保单元测试、`:verifyPluginBoundary` 和桌面/宿主功能完整不受影响）。",
       "entries": [
         "app/src/main/assets/plugins.json",
-        "app/build.gradle`（`dependencies` 中的 `runtimeOnly` 与 `verifyPluginBoundary`）",
+        "app/build.gradle（dependencies 中的 runtimeOnly 与 verifyPluginBoundary）",
         "settings.gradle",
-        "README.md`（内置插件卸载说明需同步确认）"
+        "README.md（内置插件卸载说明需同步确认）"
       ],
       "checklist": [
-        "明确列出各 `plugin-*` / `theta` 模块在宿主中的真实引用与可剥离边界",
+        "明确列出各 plugin-* / theta 模块在宿主中的真实引用与可剥离边界",
         "移除确认冗余的打包依赖（或提供清晰的空壳构建开关），记录对比前后的 Debug/Release APK 体积变化",
-        "全量 `:verify*`、单元测试与 `:app:lintDebug` 全部通过，空壳首次启动与市场切换正常"
+        "全量 :verify*、单元测试与 :app:lintDebug 全部通过，空壳首次启动与市场切换正常"
       ],
       "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug\npython scripts/verify_no_pii.py --staged",
       "labels": [
@@ -674,15 +680,15 @@
       "summary": "OH-MY-HITA 目前已在深圳校区（HITSZ）完成真实验证。借助微内核的 `ServiceKey` 与清单 v2 体系，欢迎**哈工大本部**的同学认领此任务，在独立仓库中实现适配本部教务系统的运行时 Provider 插件（提供课表导入、成绩、考试、空教室等标准服务实现），并通过 PR 上架 `oh-my-hita/registry` 市场！",
       "goal": "OH-MY-HITA 目前已在深圳校区（HITSZ）完成真实验证。借助微内核的 `ServiceKey` 与清单 v2 体系，欢迎**哈工大本部**的同学认领此任务，在独立仓库中实现适配本部教务系统的运行时 Provider 插件（提供课表导入、成绩、考试、空教室等标准服务实现），并通过 PR 上架 `oh-my-hita/registry` 市场！\n\n> 注意：新插件代码**无需合并进主仓**，在独立仓库开发并上架 `oh-my-hita/registry` 后，回到本 Issue 提交你的仓库与上架 PR 链接即可。",
       "entries": [
-        "docs/api/plugin-api.md`（插件契约与 `ServiceKey` 说明）",
-        "sample-plugin/`（运行时 dex 插件模板）",
-        "plugin-eas/`（深圳教务插件实现参考，**严禁在公开仓库硬编码任何真实账号/Cookie**）",
+        "docs/api/plugin-api.md（插件契约与 ServiceKey 说明）",
+        "sample-plugin/（运行时 dex 插件模板）",
+        "plugin-eas/（深圳教务插件实现参考，**严禁在公开仓库硬编码任何真实账号/Cookie**）",
         "https://github.com/oh-my-hita/registry"
       ],
       "checklist": [
-        "在独立 GitHub 仓库实现至少“课表导入”或“成绩/空教室”核心 `ServiceKey` 能力，只依赖 `:api",
+        "在独立 GitHub 仓库实现至少“课表导入”或“成绩/空教室”核心 ServiceKey 能力，只依赖 :api",
         "提供脱敏单元测试或离线 Mock 数据，不含任何个人隐私/教务 Cookie",
-        "生成清单 v2 `plugin.json` 并向 `oh-my-hita/registry` 提交上架 PR",
+        "生成清单 v2 plugin.json 并向 oh-my-hita/registry 提交上架 PR",
         "在真实本部账号环境下实测通过（附打码截图）"
       ],
       "verifyCmd": "# 参考本地模板构建与调试命令\n./gradlew :sample-plugin:buildPluginDex\n./scripts/dev.sh install-dex <your-plugin.dex>\npython scripts/verify_no_pii.py --all",
@@ -714,15 +720,15 @@
       "summary": "OH-MY-HITA 目前已在深圳校区（HITSZ）完成真实验证。借助微内核的 `ServiceKey` 与清单 v2 体系，欢迎**哈工大（威海）**的同学认领此任务，在独立仓库中实现适配威海教务系统的运行时 Provider 插件（提供课表导入、成绩、考试、空教室等标准服务实现），并通过 PR 上架 `oh-my-hita/registry` 市场！",
       "goal": "OH-MY-HITA 目前已在深圳校区（HITSZ）完成真实验证。借助微内核的 `ServiceKey` 与清单 v2 体系，欢迎**哈工大（威海）**的同学认领此任务，在独立仓库中实现适配威海教务系统的运行时 Provider 插件（提供课表导入、成绩、考试、空教室等标准服务实现），并通过 PR 上架 `oh-my-hita/registry` 市场！\n\n> 注意：新插件代码**无需合并进主仓**，在独立仓库开发并上架 `oh-my-hita/registry` 后，回到本 Issue 提交你的仓库与上架 PR 链接即可。",
       "entries": [
-        "docs/api/plugin-api.md`（插件契约与 `ServiceKey` 说明）",
-        "sample-plugin/`（运行时 dex 插件模板）",
-        "plugin-eas/`（深圳教务插件实现参考，**严禁在公开仓库硬编码任何真实账号/Cookie**）",
+        "docs/api/plugin-api.md（插件契约与 ServiceKey 说明）",
+        "sample-plugin/（运行时 dex 插件模板）",
+        "plugin-eas/（深圳教务插件实现参考，**严禁在公开仓库硬编码任何真实账号/Cookie**）",
         "https://github.com/oh-my-hita/registry"
       ],
       "checklist": [
-        "在独立 GitHub 仓库实现至少“课表导入”或“成绩/空教室”核心 `ServiceKey` 能力，只依赖 `:api",
+        "在独立 GitHub 仓库实现至少“课表导入”或“成绩/空教室”核心 ServiceKey 能力，只依赖 :api",
         "提供脱敏单元测试或离线 Mock 数据，不含任何个人隐私/教务 Cookie",
-        "生成清单 v2 `plugin.json` 并向 `oh-my-hita/registry` 提交上架 PR",
+        "生成清单 v2 plugin.json 并向 oh-my-hita/registry 提交上架 PR",
         "在真实威海账号环境下实测通过（附打码截图）"
       ],
       "verifyCmd": "# 参考本地模板构建与调试命令\n./gradlew :sample-plugin:buildPluginDex\n./scripts/dev.sh install-dex <your-plugin.dex>\npython scripts/verify_no_pii.py --all",
@@ -743,8 +749,8 @@
       "login": "kajimi16",
       "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
       "url": "https://github.com/kajimi16",
-      "commits": 241,
-      "mergedPrs": 1
+      "commits": 244,
+      "mergedPrs": 4
     }
   ]
 }
