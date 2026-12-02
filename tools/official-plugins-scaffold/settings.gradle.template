@@ -1,0 +1,35 @@
+// oh-my-hita/official-plugins settings.gradle 模板
+// 自动发现 core/<slug>（*-core dex 插件）与 ui/<slug>（ui-* APK 插件）子模块。
+
+pluginManagement {
+    repositories {
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/central") }
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    repositories {
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/central") }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        maven { url = uri("https://jitpack.io") }
+    }
+}
+
+rootProject.name = "oh-my-hita-official-plugins"
+
+['core', 'ui'].each { groupDir ->
+    def base = file(groupDir)
+    if (!base.isDirectory()) return
+    base.listFiles()
+        ?.findAll { it.isDirectory() && new File(it, 'build.gradle').isFile() }
+        ?.sort { it.name }
+        ?.each { dir ->
+            def projectPath = ":${groupDir}-${dir.name}"
+            include projectPath
+            project(projectPath).projectDir = dir
+        }
+}

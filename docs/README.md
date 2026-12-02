@@ -11,6 +11,7 @@
 | `../CONTRIBUTING.md` | 社区协作流程、`/认领` 规则、本地调试与 PR 规范 |
 | `../AGENTS.md` | 编程代理与贡献者架构红线、隐私红线与测试命令 |
 | `../portal/` | 社区任务大厅（[线上门户](https://kajimi16.github.io/OH-MY-HITA/)） |
+| `official-plugins-monorepo.md` | 官方插件 Monorepo（`oh-my-hita/official-plugins`）迁移指南与增量发布 CI 规范 |
 | `dev-debugging.md` | T1 插件装载流程、本地联调命令、`:packageProviderDex` 与内置边界 |
 | `../API清单.md` | 教务接口调研记录（部分为历史手工验证，不是稳定契约） |
 | `porting-status.md` | 当前仓库状态（顶部）与历史页面验收快照 |

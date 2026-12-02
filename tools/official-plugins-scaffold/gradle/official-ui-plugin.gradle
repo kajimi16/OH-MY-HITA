@@ -1,0 +1,29 @@
+// 官方 ui-* Compose APK 插件共享构建约定（Monorepo gradle/official-ui-plugin.gradle）。
+// 在 ui/<slug>/build.gradle 末尾引入：
+//   apply from: rootProject.file('gradle/official-ui-plugin.gradle')
+// 产出：build/dist/<slug>.apk + build/dist/plugin.json
+
+tasks.register('packageUiDist') {
+    group = 'distribution'
+    description = 'Packages UI plugin APK and v2 plugin.json into build/dist/'
+    dependsOn 'assembleRelease'
+    doLast {
+        def distDir = layout.buildDirectory.dir('dist').get().asFile
+        distDir.mkdirs()
+        def apkDir = layout.buildDirectory.dir('outputs/apk/release').get().asFile
+        def apk = apkDir.listFiles()?.find { it.name.endsWith('.apk') }
+        if (apk == null || !apk.isFile()) {
+            throw new GradleException("未在 ${apkDir.absolutePath} 找到 Release APK 产物")
+        }
+        def slug = project.projectDir.name
+        def targetApk = new File(distDir, "${slug}.apk")
+        targetApk.bytes = apk.bytes
+
+        def manifest = file('src/main/assets/plugin.json')
+        if (!manifest.exists()) {
+            throw new GradleException("缺少插件清单：${manifest.absolutePath}")
+        }
+        new File(distDir, 'plugin.json').setText(manifest.getText('UTF-8'), 'UTF-8')
+        println "DIST_ARTIFACT ${targetApk.absolutePath}"
+    }
+}
