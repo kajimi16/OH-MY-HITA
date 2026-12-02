@@ -7,14 +7,20 @@ import com.stupidtree.hita.desktop.data.DesktopPaths
 import com.stupidtree.hita.desktop.data.IcsImportOutcome
 import com.stupidtree.hita.desktop.data.IcsImporter
 import com.stupidtree.hita.desktop.data.TimetableBundle
+import com.stupidtree.hita.desktop.data.TimetableMergeResult
+import com.stupidtree.hita.desktop.data.TimetableMergeStrategy
+import com.stupidtree.hita.desktop.data.TimetableMerger
 import com.stupidtree.hita.desktop.data.TimetableStore
+import com.stupidtree.hita.desktop.data.TimetableTransferCodec
 import com.stupidtree.hitax.data.model.timetable.TimeMath
 import com.stupidtree.hitax.data.model.timetable.WEEK_MILLS
 import java.io.File
+import java.nio.file.Files
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
+import java.util.UUID
 
 /** 应用数据目录：优先 `XDG_DATA_HOME`，否则按平台走 `%LOCALAPPDATA%` / `Application Support` / `~/.local/share`。 */
 fun resolveDataDir(): File = DesktopPaths.resolveDataDir().toFile().apply { mkdirs() }
@@ -27,11 +33,10 @@ fun emptyTimetableBundle(): TimetableBundle =
     TimetableBundle(snapshot = TimetableSnapshotDto(schemaVersion = 1, timetables = emptyList()))
 
 /**
- * 导入一个 ICS 文件并写入 SQLite。
+ * 导入一个 ICS 文件并通过去重合并写入 SQLite（保持与 `--import-ics` smoke 签名兼容）。
  *
- * timetableId 使用“文件名-时间戳”，避免重复导入同名文件时与旧记录冲突。
  * 前置条件：[source] 是存在的 `.ics` 文件。
- * 后置条件：成功后数据库整表替换为本次导入的课表；失败时不写入。
+ * 后置条件：相同课程自动去重跳过，变更字段原地更新，新事件写入 SQLite；失败时不写入。
  */
 fun importIcsFile(store: TimetableStore, source: File): IcsImportOutcome {
     require(source.isFile) { "文件不存在：${source.absolutePath}" }
@@ -39,14 +44,70 @@ fun importIcsFile(store: TimetableStore, source: File): IcsImportOutcome {
     val base = source.name.replace(Regex("\\.ics$", RegexOption.IGNORE_CASE), "")
         .trim()
         .ifBlank { "ics" }
-    val timetableId = "$base-${System.currentTimeMillis()}"
-    val outcome = IcsImporter().import(
+    val stableFallbackId = "ics-${UUID.nameUUIDFromBytes(base.toByteArray(Charsets.UTF_8))}"
+    val parsed = IcsImporter().importWithDetectedMeta(
         path = source.toPath(),
-        timetableId = timetableId,
-        timetableName = base,
+        fallbackTimetableId = stableFallbackId,
     )
-    store.save(outcome.bundle)
-    return outcome
+    val existing = runCatching { store.load() }.getOrDefault(emptyTimetableBundle())
+    val merged = TimetableMerger.merge(
+        existing = existing,
+        incoming = parsed.bundle,
+        strategy = TimetableMergeStrategy.UPSERT,
+    )
+    store.save(merged.bundle)
+    return IcsImportOutcome(
+        bundle = merged.bundle,
+        result = parsed.result.copy(
+            timetableId = merged.timetableId,
+            timetableName = merged.timetableName,
+            importedCount = merged.addedEvents + merged.updatedEvents + merged.skippedDuplicates,
+        ),
+    )
+}
+
+/**
+ * 导入 `.ics` 或 `.json` 跨端课表文件并与桌面现有课表执行增量去重合并。
+ */
+fun importTimetableFile(
+    store: TimetableStore,
+    source: File,
+    strategy: TimetableMergeStrategy = TimetableMergeStrategy.UPSERT,
+): TimetableMergeResult {
+    require(source.isFile) { "文件不存在：${source.absolutePath}" }
+    val lowerName = source.name.lowercase()
+    val incoming = when {
+        lowerName.endsWith(".ics") -> {
+            val base = source.name.replace(Regex("\\.ics$", RegexOption.IGNORE_CASE), "")
+                .trim()
+                .ifBlank { "ics" }
+            val fallbackId = "ics-${UUID.nameUUIDFromBytes(base.toByteArray(Charsets.UTF_8))}"
+            IcsImporter().importWithDetectedMeta(source.toPath(), fallbackId).bundle
+        }
+        lowerName.endsWith(".json") -> {
+            TimetableTransferCodec.importJson(Files.readString(source.toPath()))
+        }
+        else -> throw IllegalArgumentException("请选择 .ics 或 .json 课表文件：${source.name}")
+    }
+    val existing = runCatching { store.load() }.getOrDefault(emptyTimetableBundle())
+    val merged = TimetableMerger.merge(existing, incoming, strategy)
+    store.save(merged.bundle)
+    return merged
+}
+
+/** 导出当前桌面课表为标准 `.ics` 或无损 `.json` 快照。 */
+fun exportTimetableFile(
+    bundle: TimetableBundle,
+    target: File,
+    timetableId: String? = null,
+) {
+    val content = if (target.name.endsWith(".json", ignoreCase = true)) {
+        TimetableTransferCodec.exportJson(bundle)
+    } else {
+        TimetableTransferCodec.exportIcs(bundle, timetableId)
+    }
+    target.parentFile?.mkdirs()
+    Files.writeString(target.toPath(), content)
 }
 
 /** 一周窗口：周一 00:00 起 7 天（本地时区）。 */

@@ -19,9 +19,12 @@ import com.stupidtree.hita.api.dto.TimetableDto
 import com.stupidtree.hita.api.dto.TimetableSnapshotDto
 import com.stupidtree.hitax.data.AppDatabase
 import com.stupidtree.hitax.data.model.timetable.EventItem
+import com.stupidtree.hitax.data.model.timetable.IcsEventRecord
+import com.stupidtree.hitax.data.model.timetable.IcsTimetableMeta
 import com.stupidtree.hitax.data.model.timetable.TermSubject
 import com.stupidtree.hitax.data.model.timetable.TimeMath
 import com.stupidtree.hitax.data.model.timetable.Timetable
+import com.stupidtree.hitax.data.model.timetable.TimetableIcsCodec
 import com.stupidtree.hitax.data.model.timetable.TeacherInfo
 import com.stupidtree.hitax.data.model.timetable.WEEK_MILLS
 import com.stupidtree.hitax.data.repository.IcsImportBundleBuilder
@@ -32,23 +35,9 @@ import com.stupidtree.style.CutePaletteStore
 import com.stupidtree.sync.StupidSync
 import com.stupidtree.sync.data.model.History
 import net.fortuna.ical4j.data.CalendarBuilder
-import net.fortuna.ical4j.data.CalendarOutputter
-import net.fortuna.ical4j.model.DateTime
-import net.fortuna.ical4j.model.Dur
-import net.fortuna.ical4j.model.component.VAlarm
 import net.fortuna.ical4j.model.component.VEvent
-import net.fortuna.ical4j.model.property.Action
-import net.fortuna.ical4j.model.property.CalScale
-import net.fortuna.ical4j.model.property.Description
-import net.fortuna.ical4j.model.property.Location
-import net.fortuna.ical4j.model.property.ProdId
-import net.fortuna.ical4j.model.property.Summary
-import net.fortuna.ical4j.model.property.Uid
-import net.fortuna.ical4j.model.property.Version
-import net.fortuna.ical4j.util.UidGenerator
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileOutputStream
 import java.sql.Timestamp
 import java.util.Calendar
 import java.util.concurrent.atomic.AtomicBoolean
@@ -384,28 +373,28 @@ class TimetableDataServiceImpl(
         val filename = "HITSZ助手：$timetableName.ics"
         val dir = application.getExternalFilesDir("ics") ?: application.filesDir
         val file = File(dir, filename)
+        file.parentFile?.mkdirs()
         val events = eventDao.getEventsOfTimetableSync(timetableId)
-        val calendar = net.fortuna.ical4j.model.Calendar()
-        calendar.properties.add(ProdId("-//StupidTree//HITA//EN"))
-        calendar.properties.add(Version.VERSION_2_0)
-        calendar.properties.add(CalScale.GREGORIAN)
-        for (event in events) {
-            val start = DateTime(event.from).apply { isUtc = true }
-            val end = DateTime(event.to).apply { isUtc = true }
-            val vevent = VEvent(start, end, event.name)
-            vevent.properties.add(
-                Location(event.place + " " + if (event.teacher.isNullOrEmpty()) "" else event.teacher)
+        val subjectNames = subjectDao.getSubjectsSync(timetableId).associate { it.id to it.name }
+        val records = events.map { event ->
+            IcsEventRecord(
+                uid = "hita-event-${event.id}@ohmyhita",
+                name = event.name,
+                place = event.place,
+                teacher = event.teacher,
+                type = event.type.name,
+                fromMillis = event.from.time,
+                toMillis = event.to.time,
+                fromNumber = event.fromNumber,
+                lastNumber = event.lastNumber,
+                subjectName = subjectNames[event.subjectId],
             )
-            vevent.properties.add(Uid(UidGenerator("hita").generateUid().value))
-            val alarm = VAlarm(Dur(0, 0, -10, 0))
-            alarm.properties.add(Summary("课程提醒"))
-            alarm.properties.add(Action.DISPLAY)
-            alarm.properties.add(Description(event.name + "马上就要开始啦！"))
-            vevent.alarms.add(alarm)
-            calendar.components.add(vevent)
         }
-        calendar.validate()
-        FileOutputStream(file).use { CalendarOutputter().output(calendar, it) }
+        val icsText = TimetableIcsCodec.encode(
+            meta = IcsTimetableMeta(timetableId = timetableId, timetableName = timetableName),
+            events = records,
+        )
+        file.writeText(icsText, Charsets.UTF_8)
         return IcsExportResultDto(filePath = file.absolutePath, fileName = filename, eventCount = events.size)
     }
 
