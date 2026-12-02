@@ -10,9 +10,8 @@ version = '0.1.0-phase1'
 def desktopPackageVersion = '0.1.0'
 
 java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
-    }
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
 }
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
@@ -31,6 +30,7 @@ dependencies {
 
     implementation compose.desktop.currentOs
     implementation 'org.jetbrains.compose.material:material:1.12.2'
+    testImplementation 'junit:junit:4.13.2'
 }
 
 def buildInfoDir = layout.buildDirectory.dir('generated/desktop-build-info')
@@ -48,10 +48,20 @@ def generateBuildInfo = tasks.register('generateBuildInfo') {
     }
 }
 
+def desktopIconDir = layout.buildDirectory.dir('generated/desktop-icon')
+def stageDesktopIcon = tasks.register('stageDesktopIcon', Copy) {
+    group = 'build'
+    description = 'Stages the desktop window icon into classpath resources.'
+    from rootProject.file('app/src/main/ic_launcher-playstore.png')
+    into desktopIconDir
+    rename { 'desktop-icon.png' }
+}
+
 sourceSets.main.resources.srcDir(buildInfoDir)
+sourceSets.main.resources.srcDir(desktopIconDir)
 
 tasks.named('processResources') {
-    dependsOn generateBuildInfo
+    dependsOn generateBuildInfo, stageDesktopIcon
 }
 
 compose.desktop {
@@ -59,7 +69,7 @@ compose.desktop {
         mainClass = 'com.stupidtree.hita.desktop.MainKt'
 
         nativeDistributions {
-            targetFormats(TargetFormat.Deb)
+            targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe)
             // sqlite-jdbc 需要 java.sql；Gson 反序列化 Kotlin DTO 依赖 sun.misc.Unsafe。
             modules('java.sql', 'jdk.unsupported')
             packageName = 'ohmyhita-desktop'
@@ -70,11 +80,18 @@ compose.desktop {
                 menuGroup = 'Development'
                 appCategory = 'Utility'
             }
+            windows {
+                menuGroup = 'OH-MY-HITA'
+                perUserInstall = true
+                dirChooser = true
+                shortcut = true
+                upgradeUuid = '7c3a9d5e-4b62-4e1a-8f0c-2d9e1b3a6c4f'
+            }
         }
     }
 }
 
-// Xvfb 下的可复现启动检查：window 创建后自检尺寸并截图，然后退出。
+// Xvfb 下的可复现启动检查：window 创建后自检尺寸并截图，然后退出（隔离数据目录）。
 tasks.register('smoke', JavaExec) {
     group = 'verification'
     description = 'Launches the 800x600 shell, checks the frame, screenshots it, and exits.'
@@ -82,13 +99,14 @@ tasks.register('smoke', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.stupidtree.hita.desktop.MainKt'
     workingDir = rootProject.projectDir
-    javaLauncher = javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(17)
-    }
     jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    environment 'XDG_DATA_HOME', layout.buildDirectory.dir('smoke-default-xdg').get().asFile.absolutePath
     args '--smoke'
     if (project.hasProperty('desktopScreenshot')) {
         args '--screenshot', project.property('desktopScreenshot')
+    }
+    doFirst {
+        delete layout.buildDirectory.dir('smoke-default-xdg')
     }
 }
 
@@ -112,9 +130,6 @@ tasks.register('smokePlugins', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.stupidtree.hita.desktop.MainKt'
     workingDir = rootProject.projectDir
-    javaLauncher = javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(17)
-    }
     jvmArgs '-Dskiko.renderApi=SOFTWARE'
     environment 'XDG_DATA_HOME', layout.buildDirectory.dir('smoke-xdg').get().asFile.absolutePath
     args '--smoke',
@@ -147,9 +162,6 @@ tasks.register('smokeTimetable', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.stupidtree.hita.desktop.MainKt'
     workingDir = rootProject.projectDir
-    javaLauncher = javaToolchains.launcherFor {
-        languageVersion = JavaLanguageVersion.of(17)
-    }
     jvmArgs '-Dskiko.renderApi=SOFTWARE', '-Duser.timezone=Asia/Shanghai'
     environment 'XDG_DATA_HOME', layout.buildDirectory.dir('smoke-data-xdg').get().asFile.absolutePath
     args '--smoke',

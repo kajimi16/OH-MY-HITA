@@ -34,6 +34,7 @@ class InstalledPluginStore(private val file: File) {
 
     private val gson = Gson()
 
+    @Synchronized
     fun read(): List<InstalledPluginRecord> {
         if (!file.isFile) return emptyList()
         val text = try {
@@ -57,6 +58,7 @@ class InstalledPluginStore(private val file: File) {
         return parsed
     }
 
+    @Synchronized
     fun write(records: List<InstalledPluginRecord>) {
         val parent = (file.parentFile ?: File(".")).absoluteFile
         parent.mkdirs()

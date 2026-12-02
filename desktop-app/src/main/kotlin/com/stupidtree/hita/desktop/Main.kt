@@ -18,6 +18,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopConfigStore
+import com.stupidtree.hita.desktop.data.DesktopPaths
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
+    configurePlatformDisplayProperties()
     val smoke = "--smoke" in args
     val screenshotPath = argValue(args, "--screenshot")
     val screenshotEmptyPath = argValue(args, "--screenshot-empty")
@@ -113,7 +115,7 @@ fun main(args: Array<String>) {
             "tab=$activeTab",
     )
     println(
-        "SMOKE_START app=$APP_NAME version=${BuildInfo.version} " +
+        "SMOKE_START app=$APP_NAME version=${BuildInfo.version} os=${DesktopPaths.detectOs()} " +
             "jdk=${System.getProperty("java.version")} " +
             "headless=${java.awt.GraphicsEnvironment.isHeadless()} " +
             "installed=${host.installedInfo().size} events=${loadedBundle.events.size}",
@@ -226,6 +228,7 @@ fun main(args: Array<String>) {
             }
         }
 
+        val windowIcon = remember { loadDesktopWindowIcon() }
         Window(
             onCloseRequest = {
                 performShutdown()
@@ -233,8 +236,15 @@ fun main(args: Array<String>) {
                 exitProcess(0)
             },
             title = APP_NAME,
+            icon = windowIcon,
             state = windowState,
         ) {
+            LaunchedEffect(window) {
+                window.minimumSize = java.awt.Dimension(
+                    DesktopConfig.MIN_WINDOW_WIDTH_DP,
+                    DesktopConfig.MIN_WINDOW_HEIGHT_DP,
+                )
+            }
             DesktopTheme(themeMode = themeModeState.value) {
                 val snackbar = remember { SnackbarHostState() }
                 LaunchedEffect(Unit) {
