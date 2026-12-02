@@ -44,6 +44,82 @@ object Json {
         return value
     }
 
+    /**
+     * 确定性序列化：用于 lockfile 与 transaction journal 的持久化与字节级对比。
+     */
+    fun stringify(value: JsonValue, indent: Int = 2): String = buildString {
+        writeValue(value, depth = 0, indent = indent)
+    }
+
+    private fun StringBuilder.writeValue(value: JsonValue, depth: Int, indent: Int) {
+        when (value) {
+            is JsonValue.Null -> append("null")
+            is JsonValue.Bool -> append(if (value.value) "true" else "false")
+            is JsonValue.Num -> append(value.raw)
+            is JsonValue.Str -> writeEscapedString(value.value)
+            is JsonValue.Obj -> {
+                if (value.fields.isEmpty()) {
+                    append("{}")
+                    return
+                }
+                append("{\n")
+                val entries = value.fields.entries.toList()
+                entries.forEachIndexed { idx, (k, v) ->
+                    appendIndent(depth + 1, indent)
+                    writeEscapedString(k)
+                    append(": ")
+                    writeValue(v, depth + 1, indent)
+                    if (idx < entries.lastIndex) append(',')
+                    append('\n')
+                }
+                appendIndent(depth, indent)
+                append('}')
+            }
+            is JsonValue.Arr -> {
+                if (value.items.isEmpty()) {
+                    append("[]")
+                    return
+                }
+                append("[\n")
+                value.items.forEachIndexed { idx, item ->
+                    appendIndent(depth + 1, indent)
+                    writeValue(item, depth + 1, indent)
+                    if (idx < value.items.lastIndex) append(',')
+                    append('\n')
+                }
+                appendIndent(depth, indent)
+                append(']')
+            }
+        }
+    }
+
+    private fun StringBuilder.appendIndent(depth: Int, indent: Int) {
+        repeat(depth * indent) { append(' ') }
+    }
+
+    private fun StringBuilder.writeEscapedString(raw: String) {
+        append('"')
+        for (ch in raw) {
+            when (ch) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> {
+                    if (ch.code < 0x20) {
+                        append("\\u").append(ch.code.toString(16).padStart(4, '0'))
+                    } else {
+                        append(ch)
+                    }
+                }
+            }
+        }
+        append('"')
+    }
+
     private class Parser(private val text: String) {
         var index: Int = 0
             private set

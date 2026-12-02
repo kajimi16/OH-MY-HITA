@@ -32,8 +32,7 @@ class PluginInstaller(
         parseDisabled(if (disabledFile.isFile) disabledFile.readText() else null)
 
     private fun saveDisabled(ids: Set<String>) {
-        root.mkdirs()
-        disabledFile.writeText(gson.toJson(ids.toList()))
+        LockfileStore.writeAtomicText(disabledFile, gson.toJson(ids.toList()))
     }
 
     fun isEnabled(id: String): Boolean = id !in disabledIds()
@@ -266,9 +265,114 @@ class PluginInstaller(
         PluginFetch.download(entry.url, indexBase, target)
     }
 
+    fun rawInstalledRecords(): List<MarketPlugin> = runCatching {
+        if (!installedFile.isFile) return emptyList()
+        gson.fromJson(installedFile.readText(), Array<MarketPlugin>::class.java).toList()
+    }.getOrDefault(emptyList())
+
+    fun isArtifactValid(record: MarketPlugin): Boolean {
+        val dex = File(File(root, record.id), "plugin.dex")
+        return dex.isFile && runCatching {
+            PluginLoader.sha256(dex).equals(record.sha256, ignoreCase = true)
+        }.getOrDefault(false)
+    }
+
+    /**
+     * 为事务保存安装前快照（旧文件拷贝 + installed/disabled 元数据）。
+     */
+    fun captureBefore(id: String, txnDir: File): com.stupidtree.hita.resolver.BeforePluginSnapshot {
+        val entry = rawInstalledRecords().firstOrNull { it.id == id }
+        val dex = File(File(root, id), "plugin.dex")
+        val existed = entry != null || dex.isFile
+        val wasEnabled = existed && isEnabled(id)
+        var subdir: String? = null
+        if (existed) {
+            val snapDir = File(txnDir, id)
+            snapDir.mkdirs()
+            if (dex.isFile) {
+                dex.copyTo(File(snapDir, "plugin.dex"), overwrite = true)
+            }
+            if (entry != null) {
+                LockfileStore.writeAtomicText(File(snapDir, "entry.json"), gson.toJson(entry))
+            }
+            subdir = id
+        }
+        return com.stupidtree.hita.resolver.BeforePluginSnapshot(
+            id = com.stupidtree.hita.resolver.PluginId(id),
+            type = com.stupidtree.hita.resolver.PluginType.DEX,
+            existed = existed,
+            wasEnabled = wasEnabled,
+            version = entry?.version,
+            sha256 = entry?.sha256,
+            snapshotSubdir = subdir,
+        )
+    }
+
+    /**
+     * 按事务前快照恢复磁盘文件、记录与宿主装载状态；不删除缓存，不调用 purgeData。
+     */
+    fun restoreFromBefore(before: com.stupidtree.hita.resolver.BeforePluginSnapshot, txnDir: File) {
+        val id = before.id.value
+        runCatching { host.uninstall(id) }
+        val dir = File(root, id)
+        if (!before.existed) {
+            dir.deleteRecursively()
+            saveInstalled(rawInstalledRecords().filterNot { it.id == id })
+            saveDisabled(disabledIds() - id)
+            return
+        }
+
+        val snapDir = File(txnDir, before.snapshotSubdir ?: id)
+        val snapDex = File(snapDir, "plugin.dex")
+        val snapEntryFile = File(snapDir, "entry.json")
+        val restoredEntry = if (snapEntryFile.isFile) {
+            runCatching { gson.fromJson(snapEntryFile.readText(), MarketPlugin::class.java) }.getOrNull()
+        } else {
+            null
+        }
+        if (snapDex.isFile) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            snapDex.copyTo(File(dir, "plugin.dex"), overwrite = true)
+        }
+        if (restoredEntry != null) {
+            saveInstalled(rawInstalledRecords().filterNot { it.id == id } + restoredEntry)
+        }
+        saveDisabled(if (before.wasEnabled) disabledIds() - id else disabledIds() + id)
+        if (before.wasEnabled && restoredEntry != null && File(dir, "plugin.dex").isFile) {
+            runCatching {
+                PluginLoader(host, logger = { m, e -> log(m, e) }).loadAndInstall(
+                    File(dir, "plugin.dex"),
+                    restoredEntry.entryClass,
+                    File(dir, "opt"),
+                    restoredEntry.artifactMeta(),
+                    restoredEntry.descriptor(),
+                    BuildConfig.API_ABI.takeIf { it.isNotBlank() },
+                    restoredEntry.isExempt(),
+                    android.os.Build.VERSION.SDK_INT,
+                )
+            }.onFailure { log("restoreFromBefore reload failed: $id", it) }
+        }
+    }
+
+    /** 将损坏或缺失校验失败的条目移入隔离目录，并从 installed.json 移除。 */
+    fun quarantine(id: String, quarantineDir: File) {
+        val dir = File(root, id)
+        if (dir.exists()) {
+            quarantineDir.parentFile?.mkdirs()
+            if (!dir.renameTo(quarantineDir)) {
+                runCatching {
+                    dir.copyRecursively(quarantineDir, overwrite = true)
+                    dir.deleteRecursively()
+                }
+            }
+        }
+        saveInstalled(rawInstalledRecords().filterNot { it.id == id })
+        saveDisabled(disabledIds() - id)
+    }
+
     private fun saveInstalled(list: List<MarketPlugin>) {
-        root.mkdirs()
-        installedFile.writeText(gson.toJson(list))
+        LockfileStore.writeAtomicText(installedFile, gson.toJson(list))
     }
 
     private fun log(message: String, error: Throwable?) {

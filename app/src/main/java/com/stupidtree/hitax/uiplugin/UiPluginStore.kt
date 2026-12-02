@@ -35,17 +35,39 @@ object UiPluginStore {
         prefs.edit().putStringSet("disabled_ids", next).apply()
     }
 
+    /** 事务与恢复路径同步落盘版本，确保在继续下一步前已完成磁盘提交。 */
+    fun setEnabledSync(context: Context, id: String, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(SP, Context.MODE_PRIVATE)
+        val next = disabledIds(context).toMutableSet()
+        if (enabled) next.remove(id) else next.add(id)
+        prefs.edit().putStringSet("disabled_ids", next).commit()
+    }
+
     fun put(context: Context, plugin: InstalledUiPlugin) {
         val next = list(context).filterNot { it.id == plugin.id } + plugin
         save(context, next)
+    }
+
+    fun putSync(context: Context, plugin: InstalledUiPlugin) {
+        val next = list(context).filterNot { it.id == plugin.id } + plugin
+        saveSync(context, next)
     }
 
     fun remove(context: Context, id: String) {
         save(context, list(context).filterNot { it.id == id })
     }
 
+    fun removeSync(context: Context, id: String) {
+        saveSync(context, list(context).filterNot { it.id == id })
+    }
+
     private fun save(context: Context, plugins: List<InstalledUiPlugin>) {
         context.getSharedPreferences(SP, Context.MODE_PRIVATE)
             .edit().putString(KEY, gson.toJson(plugins, type)).apply()
+    }
+
+    private fun saveSync(context: Context, plugins: List<InstalledUiPlugin>) {
+        context.getSharedPreferences(SP, Context.MODE_PRIVATE)
+            .edit().putString(KEY, gson.toJson(plugins, type)).commit()
     }
 }
