@@ -1,0 +1,84 @@
+name: 📋 社区开发任务（可认领）
+description: 发布或认领一个结构化开发任务（对人类开发者与 AI 编码代理双友好）
+title: "[Task]: "
+labels: ["status: available", "help wanted"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > 💡 **认领规则**：在任务下方评论 `/claim` 即可自动认领（`/unclaim` 取消）。认领后 7 天无关联 PR 或进度将收到提醒，10 天无进展会自动释放。
+        > 🤖 **AI / 全 Vibe 欢迎**：你可以使用任何 AI 编码代理完成本任务，开发前请先阅读仓库根目录的 [`AGENTS.md`](../AGENTS.md) 与 [`CONTRIBUTING.md`](../CONTRIBUTING.md)，提交 PR 前**必须完成本地实测**。
+
+  - type: dropdown
+    id: target_module
+    attributes:
+      label: 目标模块
+      description: 本任务所属的代码边界（若属于全新第三方插件，请转至 oh-my-hita/registry）
+      options:
+        - 宿主 / 内核 / API（:app, :kernel, :api）
+        - 内置插件（:plugin-*, :theta）
+        - 桌面端与共享核心（:core-domain, :core-api, :desktop-*）
+        - CI / 脚本 / 文档
+    validations:
+      required: true
+
+  - type: dropdown
+    id: difficulty
+    attributes:
+      label: 推荐难度
+      options:
+        - good first issue（新人友好，改动 1–3 个文件）
+        - standard（熟悉模块结构与单测）
+        - advanced（跨模块或涉及内核/契约）
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: 任务背景与目标
+      description: 清晰描述需要实现什么效果、解决什么问题，以及非目标边界（不要改什么）。
+      placeholder: |
+        背景：...
+        目标：...
+        非目标（不要修改的部分）：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: entry_points
+    attributes:
+      label: 涉及范围与入口文件（可选）
+      description: 提示相关模块、类、接口或参考实现（如 :sample-plugin、docs/api/plugin-api.md）。
+      placeholder: |
+        - 相关模块：
+        - 入口文件/类：
+        - 参考实现：
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: 验收标准（Definition of Done）
+      description: 列出可逐条核验的完成条件（最好可直接勾选验证）。
+      value: |
+        - [ ] 完成目标功能/修复，且未突破插件依赖边界（`:verifyPluginBoundary`）
+        - [ ] 未破坏 `:api` ABI（`:verifyApiAbi`）与市场索引校验（`:verifyMarketIndex`）
+        - [ ] 补充或更新对应的单元测试
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: 本地验证方式与预期结果
+      description: 贡献者（或 AI Agent）在提交 PR 前应跑通的命令、手动测法及预期结果。
+      value: |
+        ```bash
+        ./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi
+        python scripts/verify_no_pii.py --staged
+        ```
+        - 需要附加的模块测试 / 真机或桌面端验证步骤：
+    validations:
+      required: true

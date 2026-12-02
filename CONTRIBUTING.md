@@ -1,0 +1,125 @@
+# 参与 OH-MY-HITA 贡献指南
+
+感谢你关注 **OH-MY-HITA**！本项目采用 **Issue 驱动 + Fork & PR + 累积发版（Release）** 的社区协作模式。无论你是习惯手写代码、用 AI 辅助，还是**全 Vibe Coding**，只要代码聚焦需求、通过自动门禁并经过真实测试验证，都欢迎提交 Pull Request！
+
+---
+
+## 一、双轨贡献分流：我该往哪里提代码？
+
+在动手前，请先确认你的需求属于哪条轨道：
+
+| 贡献类型 | 目标仓库 | 说明与参考入口 |
+| :--- | :--- | :--- |
+| **宿主 / 内核 / 插件契约 / 桌面端 / 内置插件 / 文档 / Bug 修复** | **本仓库 (`kajimi16/OH-MY-HITA`)** | 认领主仓开放任务 Issue，通过 Fork → PR 合入 `master` |
+| **全新第三方运行时插件（dex / UI APK）与整合包上架** | **外部插件仓库 + [`oh-my-hita/registry`](https://github.com/oh-my-hita/registry)** | 开发独立插件（参考 `:sample-plugin`、`:plugin-ui-sample`、`:sample-desktop-plugin` 与 [插件 API 文档](docs/api/plugin-api.md)），打包后向 `oh-my-hita/registry` 提 PR 上架 |
+
+---
+
+## 二、欢迎 AI 辅助与全 Vibe Coding（但必须实测）
+
+`OH-MY-HITA` 本身就是一个由人类把关架构与验收、AI 编码代理参与大量实现的项目。我们明确欢迎你使用 Claude Code、Codex、Cursor、Antigravity 等工具完成任务，但必须守住三条底线：
+
+1. **必须真测过**：在 PR 模板中写明你跑了哪些单测/构建命令，或附上真机/模拟器/桌面端的实测截图或日志；**不要提交连自己都没跑过、未确认效果的“甩手 PR”**。
+2. **必须过门禁**：通过全部自动化守卫（`verifyMarketIndex`、`verifyPluginBoundary`、`verifyApiAbi`、单元测试、`lintDebug`、PR 标题校验与隐私/密钥扫描）。
+3. **如实声明**：在 PR 模板中勾选本次是否使用 AI 辅助或全 Vibe Coding，并对照 [AGENTS.md](AGENTS.md) 确认没有破坏模块边界。
+
+---
+
+## 三、任务流转与认领规则（防撞车 & 防占坑）
+
+维护者会在 GitHub Issues 中持续拆解并发布带验收标准的任务（默认带有 `status: available` 标签）。
+
+1. **挑选任务**：在 [开放任务列表](https://github.com/kajimi16/OH-MY-HITA/issues?q=is%3Aissue+is%3Aopen+label%3A%22status%3A+available%22) 中选择感兴趣的 Issue（新手推荐优先看 `good first issue`）。
+2. **评论认领**：在对应 Issue 下评论：
+   ```text
+   /claim
+   ```
+   GitHub Actions 机器人会自动将你设为 Assignee，并将标签切换为 `status: claimed`，避免他人重复开发。
+3. **主动释放**：如果中途没时间继续，请评论 `/unclaim`，方便其他同学接手。
+4. **超时自动释放**：
+   * 认领后 **7 天** 未关联 Open PR 且无进度更新，机器人会发一条提醒评论；
+   * 认领后 **10 天** 仍无 PR 或进展，机器人会自动取消 Assign 并把标签恢复为 `status: available`。
+
+> 如果你想直接解决一个尚未建 Issue 的明确 Bug，也可以先开 Bug 反馈或在评论区确认后再提 PR。
+
+---
+
+## 四、本地开发环境与离线/Mock 调试
+
+### 1. 基础环境
+* **JDK 17**（Android 与桌面模块共用）
+* **Android 模块**：Android SDK（`compileSdk 36` / `targetSdk 33` / `minSdk 23`，CI 默认安装 `platforms;android-35` 与 `build-tools;35.0.0`）
+* **纯 JVM 模块**（无需 Android SDK 即可直接跑测试）：`:plugin-resolver`、`:core-domain`、`:core-api`、`:desktop-api`、`:desktop-host`、`:desktop-data`
+* **隐私扫描脚本**：Python 3.8+
+
+### 2. 常用本地校验命令
+
+```bash
+# 1. 架构边界、市场索引与 API ABI 守卫（必跑）
+./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi
+
+# 2. 核心与桌面纯 JVM 单元测试（最快）
+./gradlew :plugin-resolver:test :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test
+
+# 3. Android 单元测试与 Lint
+./gradlew :api:testDebugUnitTest :kernel:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug
+
+# 4. 隐私与敏感文件防泄露检查（提交前建议运行）
+python scripts/verify_no_pii.py --staged
+```
+
+### 3. 离线联调与运行时插件调试
+没有校内网或真实教务数据也能开发调试：
+* 使用 `./scripts/dev.sh` 快速调试插件（`status|reset|open|install-ui|install-dex|uninstall-dex|enable-dex|logs`）。
+* 需要本地联调市场或资源服务时，通过 Gradle 参数临时覆盖，**严禁将本机调试地址写入源码或提交入库**：
+  ```bash
+  ./gradlew :app:assembleDebug -PhoaBaseUrl=http://10.0.2.2:18001 -PpluginIndexUrl=http://10.0.2.2:8000/index.json
+  ```
+
+---
+
+## 五、Fork & Pull Request 规范
+
+1. **Fork 并同步主仓**：
+   ```bash
+   git clone https://github.com/<你的用户名>/OH-MY-HITA.git
+   cd OH-MY-HITA
+   git remote add upstream https://github.com/kajimi16/OH-MY-HITA.git
+   git fetch upstream
+   git checkout -b fix/issue-123-short-desc upstream/master
+   ```
+2. **小步改动，保持聚焦**：一个 PR 只解决一个 Issue 或一个明确问题；不改无关代码和历史证据目录（`docs/evidence/`）。
+3. **关联 Issue**：在 PR 正文写上 `Closes #<Issue编号>`，合入后会自动关闭对应任务。
+4. **PR 标题格式（Conventional Commits）**：
+   CI 会校验 PR 标题，需符合 `<type>(<optional-scope>): <简洁中文或英文描述>`，允许的 `type` 包括：
+   * `feat`：新功能
+   * `fix`：Bug 修复
+   * `plugin`：内置插件或插件机制改动
+   * `desktop`：桌面端（`desktop-*` / `core-*`）改动
+   * `docs`：文档更新
+   * `refactor`：重构
+   * `test`：测试补充
+   * `ci` / `build` / `chore` / `perf` / `revert`
+   > 仓库采用 **Squash and Merge** 合入 `master`，因此你本地开发过程中的临时 commit 不用强求完美，确保 **PR 标题** 规范即可。
+5. **严禁隐私与密钥泄露（红线）**：
+   * 禁止提交：`local.properties`、`*.jks`/`*.keystore`、`.env`、`.har` 抓包文件、`.ics` 真实课表、`hita*.db` 数据库文件。
+   * 禁止出现：真实学号、姓名、手机号、身份证号、教务 Cookie（`JSESSIONID`/`CASTGC` 等）、API Token、硬编码的 `10.0.2.2` / `192.168.x.x` 地址。
+   * 上传 UI 截图前，请务必对个人信息（学号、姓名、头像、真实课表日程等）打码，或使用合成测试数据截图。
+
+---
+
+## 六、发版（Release）机制
+
+* 所有 PR 通过审核并合并进 `master` 后，`.github/workflows/release-drafter.yml` 会自动将更新内容分类并 `@贡献者` 累加到 GitHub Releases 的 **Draft Release 草稿板**。
+* 当积累足够多的更新与修复后，维护者会手动触发 [release.yml](.github/workflows/release.yml)（或推送 `v*` Tag），跑通全量门禁、结合 `release-header.md` 与草稿板更新日志生成签名 Release APK，并自动同步到下载镜像。
+
+---
+
+## 七、社区沟通与进阶激励
+
+* **GitHub Discussions**：有新插件点子、架构讨论或使用疑问，欢迎前往 [Discussions](https://github.com/kajimi16/OH-MY-HITA/discussions)。
+* **实时交流群（预留位）**：用户与贡献者交流群入口待补充（后续将在本处及 README 同步公布）。
+* **荣誉与成长路径**：
+  * **Contributor**：只要有 PR 合入 `master`，你的头像会自动出现在 [README.md](README.md) 贡献者墙，并在对应版本的 Release Notes 中被 `@` 致谢。
+  * **Triager**：持续参与 Issue 复现、帮新人答疑和打标签的活跃同学，可获邀成为 Triager。
+  * **Maintainer**：在某模块（如桌面端、内核、特定内置插件）长期稳定产出高质量 PR 的核心贡献者，可获邀加入 Maintainer 团队共同维护项目。

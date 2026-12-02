@@ -1,0 +1,170 @@
+name: Issue Claim Bot
+
+on:
+  issue_comment:
+    types: [ created ]
+
+permissions:
+  issues: write
+
+jobs:
+  handle-claim:
+    if: ${{ !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/claim') || startsWith(github.event.comment.body, '/unclaim')) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+            const sender = context.payload.comment.user.login;
+            const firstToken = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
+
+            if (issue.state !== 'open') {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: `@${sender} 该 Issue 已关闭，无法操作认领状态。`
+              });
+              return;
+            }
+
+            const labels = (issue.labels || []).map(l => l.name);
+            const assignees = (issue.assignees || []).map(a => a.login);
+
+            if (firstToken === '/claim') {
+              if (labels.includes('status: blocked') || labels.includes('status: needs-discussion')) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `@${sender} 当前任务处于阻塞或待讨论状态（\`status: blocked\` / \`status: needs-discussion\`），暂未开放认领。`
+                });
+                return;
+              }
+
+              const eligible = labels.some(l => ['status: available', 'help wanted', 'good first issue'].includes(l));
+              if (!eligible) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `@${sender} 该 Issue 暂未标记为可认领任务（需要 \`status: available\`、\`help wanted\` 或 \`good first issue\`）。`
+                });
+                return;
+              }
+
+              if (assignees.includes(sender)) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `@${sender} 你已经认领过这个任务啦，完成后提交 PR 并写上 \`Closes #${issue.number}\` 即可。`
+                });
+                return;
+              }
+
+              if (assignees.length > 0 || labels.includes('status: claimed')) {
+                const holder = assignees.length > 0 ? assignees.map(a => `@${a}`).join(', ') : '其他贡献者';
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `@${sender} 该任务当前已被 ${holder} 认领。若超过 10 天无进展机器人会自动释放，你也可以先去看看其他 \`status: available\` 任务。`
+                });
+                return;
+              }
+
+              await github.rest.issues.addAssignees({
+                owner,
+                repo,
+                issue_number: issue.number,
+                assignees: [sender]
+              });
+              try {
+                await github.rest.issues.removeLabel({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  name: 'status: available'
+                });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issue.number,
+                labels: ['status: claimed']
+              });
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: [
+                  `🎉 已将任务 #${issue.number} 分配给 @${sender}！`,
+                  ``,
+                  `- 请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md) 了解模块边界与测试命令。`,
+                  `- 欢迎使用 AI 辅助或全 Vibe Coding，但提交 PR 前**请务必完成本地实测**并在正文写上 \`Closes #${issue.number}\`。`,
+                  `- 若中途无暇继续请评论 \`/unclaim\` 释放；若 7 天无关联 PR 或进度将收到提醒，10 天后自动释放。`
+                ].join('\n')
+              });
+            } else if (firstToken === '/unclaim') {
+              let canUnclaim = assignees.includes(sender);
+              if (!canUnclaim) {
+                try {
+                  const perm = await github.rest.repos.getCollaboratorPermissionLevel({
+                    owner,
+                    repo,
+                    username: sender
+                  });
+                  canUnclaim = ['admin', 'maintain', 'write'].includes(perm.data.permission);
+                } catch (_) {
+                  canUnclaim = false;
+                }
+              }
+
+              if (!canUnclaim) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `@${sender} 只有当前认领人或仓库维护者可以执行 \`/unclaim\`。`
+                });
+                return;
+              }
+
+              if (assignees.length > 0) {
+                await github.rest.issues.removeAssignees({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  assignees
+                });
+              }
+              try {
+                await github.rest.issues.removeLabel({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  name: 'status: claimed'
+                });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issue.number,
+                labels: ['status: available']
+              });
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: `🔄 任务 #${issue.number} 已释放，重新标记为 \`status: available\`，欢迎其他开发者评论 \`/claim\` 接手。`
+              });
+            }

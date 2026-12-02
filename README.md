@@ -120,18 +120,19 @@ API 11 新增 `HostEnvironmentService`，运行时插件可在安装期获取 `a
 
 ## 开发与发布流程
 
-```
-分支 / PR ──push──▶ Dev build ──▶ Actions Artifacts（可直接安装的 APK）
+```text
+Fork / 分支 ──PR / push──▶ Dev build & 隐私/架构门禁 ──▶ 可安装的 Debug / Dev APK
    │
-   └──合并到 master──▶ Release ──▶ 自动 patch+1、打 tag、发布 Release
+   └──合并到 master──▶ release-drafter 累加更新草稿 ──▶ 攒够后手动触发 Release ──▶ 签名 APK + Tag
 ```
 
-- **分支开发**：每次 push 触发 `dev-build.yml`，产出 `oh-my-hita-dev-<sha>.apk`（artifact，保留 30 天）。
-  下载：Actions 页面，或 `gh run download <run-id> -n oh-my-hita-dev-<sha>`。
-- **发版**：合并进 `master` 即触发 `release.yml`：读取最近的 `v*` tag，patch +1，构建签名包并创建 Release；
-  也可手动推 `v1.2.3` tag 指定版本。只改文档 / CI 配置的合并不会发版。
+- **PR 与分支校验**：每次提交 PR 或推送非 `master` 分支触发 `dev-build.yml` 与 `pr-hygiene.yml`：
+  - 运行 `:verifyMarketIndex`、`:verifyPluginBoundary`、`:verifyApiAbi`、全模块单元测试与 `:app:lintDebug`。
+  - 自动执行 PR 标题规范检查（Conventional Commits）、`gitleaks` 密钥扫描与 `scripts/verify_no_pii.py` 校园隐私防泄露检查。
+  - 外部 Fork PR 无需签名密钥即可产出可安装的 `oh-my-hita-pr-debug-<sha>.apk`（Artifact）；仓库内分支保留产出签名 `oh-my-hita-dev-<sha>.apk`。
+- **累积更新与手动发版**：PR 按 Squash Merge 合入 `master` 后，`release-drafter` 会自动把变更归类并 `@贡献者` 累加进 Draft Release 草稿板；攒够更新后由维护者手动触发 [`release.yml`](.github/workflows/release.yml)（或推送 `v*` tag）正式发布。只改文档 / CI 配置不会触发发版。
 - **版本号**：`versionName` 来自 tag；`versionCode` 取构建时间戳（秒），dev 包与 release 包共用同一条单调序列，
-  可互相覆盖安装。需要 minor/major 版本时，在本次发布中修改 `release-version.txt`（例如 `0.7.0`）；
+  可互相覆盖安装。需要 minor/major 版本时，在本次发布中修改 `release-version.txt`（例如 `0.11.0`）；
   文件相对上一个 tag 没有变化时仍走 patch +1。
 - **签名**：CI 从仓库 Secrets 读取（`RELEASE_KEYSTORE_BASE64` / `RELEASE_KEYSTORE_PASSWORD` /
   `RELEASE_KEY_ALIAS` / `RELEASE_KEY_PASSWORD`），仓库内不含任何密钥。
@@ -290,6 +291,22 @@ API 11 新增 `HostEnvironmentService`，运行时插件可在安装期获取 `a
 - 显示多行的 CollapsingToolbarLayout：[multiline-collapsingtoolbar](https://github.com/opacapp/multiline-collapsingtoolbar)
 - θ 社区上传图片压缩：[Luban](https://github.com/Curzibn/Luban)
 - 今日页下拉交互：[PullLoadXiaochengxu](https://github.com/LucianZhang/PullLoadXiaochengxu)
+
+## 参与贡献
+
+欢迎通过 **Issue 认领 → Fork & PR** 参与 OH-MY-HITA 共建！无论手写代码、AI 辅助还是全 Vibe Coding，只要符合架构边界并通过测试验证均欢迎提交 PR：
+
+- 📘 协作流程、本地调试与认领规则：[CONTRIBUTING.md](CONTRIBUTING.md)
+- 🤖 AI 编程代理与架构红线指南：[AGENTS.md](AGENTS.md)
+- 📋 查看可认领任务：[status: available Issues](https://github.com/kajimi16/OH-MY-HITA/issues?q=is%3Aissue+is%3Aopen+label%3A%22status%3A+available%22)
+- 🧩 开发/上架第三方独立插件：[`oh-my-hita/registry`](https://github.com/oh-my-hita/registry)
+- 💬 想法与问答讨论：[GitHub Discussions](https://github.com/kajimi16/OH-MY-HITA/discussions)
+
+### Contributors
+
+<a href="https://github.com/kajimi16/OH-MY-HITA/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=kajimi16/OH-MY-HITA" alt="Contributors" />
+</a>
 
 ## License
 

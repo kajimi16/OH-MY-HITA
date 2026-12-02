@@ -1,0 +1,83 @@
+name-template: 'OH-MY-HITA $RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+change-template: '- $TITLE (#$NUMBER) @$AUTHOR'
+change-title-escapes: '\<*_&'
+no-changes-template: '- 本周期暂无 PR 变更记录'
+
+categories:
+  - title: '🚀 新功能'
+    labels:
+      - 'type: feature'
+      - 'enhancement'
+  - title: '🧩 插件与市场'
+    labels:
+      - 'type: plugin'
+      - 'area: plugin'
+  - title: '🖥️ 桌面端'
+    labels:
+      - 'type: desktop'
+      - 'area: desktop'
+  - title: '🐛 问题修复'
+    labels:
+      - 'type: fix'
+      - 'bug'
+  - title: '🛠️ 重构与维护'
+    labels:
+      - 'type: refactor'
+      - 'type: chore'
+      - 'area: ci'
+      - 'dependencies'
+  - title: '📝 文档'
+    labels:
+      - 'type: docs'
+      - 'area: docs'
+
+autolabeler:
+  - label: 'type: feature'
+    title:
+      - '/^(feat|feature)(\([^)]+\))?:/i'
+  - label: 'type: fix'
+    title:
+      - '/^fix(\([^)]+\))?:/i'
+  - label: 'type: plugin'
+    title:
+      - '/^plugin(\([^)]+\))?:/i'
+  - label: 'type: desktop'
+    title:
+      - '/^desktop(\([^)]+\))?:/i'
+  - label: 'type: docs'
+    title:
+      - '/^docs(\([^)]+\))?:/i'
+  - label: 'type: refactor'
+    title:
+      - '/^(refactor|perf)(\([^)]+\))?:/i'
+  - label: 'type: chore'
+    title:
+      - '/^(chore|ci|build|test)(\([^)]+\))?:/i'
+
+version-resolver:
+  major:
+    labels:
+      - 'breaking-change'
+  minor:
+    labels:
+      - 'type: feature'
+      - 'type: plugin'
+      - 'type: desktop'
+  patch:
+    labels:
+      - 'type: fix'
+      - 'bug'
+      - 'type: refactor'
+      - 'type: docs'
+      - 'type: chore'
+  default: patch
+
+template: |
+  ## 本版变更
+
+  $CHANGES
+
+  ## 感谢所有贡献者
+
+  $CONTRIBUTORS
