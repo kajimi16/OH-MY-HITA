@@ -15,8 +15,11 @@ on:
       - '.github/workflows/portal-deploy.yml'
   issues:
     types: [ opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned ]
+  workflow_run:
+    workflows: ["Issue 认领助手"]
+    types: [ completed ]
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,6 +35,7 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
