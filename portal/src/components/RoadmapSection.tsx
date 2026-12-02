@@ -1,13 +1,11 @@
 import { ArrowUpRight, Map } from 'lucide-react'
-import type { CommunitySnapshot, TrackKey } from '../types'
+import type { CommunitySnapshot } from '../types'
 
 interface RoadmapSectionProps {
   data: CommunitySnapshot
-  activeTrack: TrackKey | 'all'
-  onSelectTrack: (track: TrackKey | 'all') => void
 }
 
-export function RoadmapSection({ data, activeTrack, onSelectTrack }: RoadmapSectionProps) {
+export function RoadmapSection({ data }: RoadmapSectionProps) {
   return (
     <section
       id="roadmap"
@@ -15,14 +13,9 @@ export function RoadmapSection({ data, activeTrack, onSelectTrack }: RoadmapSect
       style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Map className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <h2 className="text-base font-semibold">0.12.0+ 社区共创路线图</h2>
-          </div>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--fg-muted)' }}>
-            与 GitHub 置顶路线图 #{data.roadmapIssue.number} 实时同步，点击下方赛道卡片可直接筛选对应任务
-          </p>
+        <div className="flex items-center gap-2">
+          <Map className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+          <h2 className="text-base font-semibold">0.12.0+ 社区共创路线图</h2>
         </div>
 
         <a
@@ -48,7 +41,7 @@ export function RoadmapSection({ data, activeTrack, onSelectTrack }: RoadmapSect
           return (
             <div
               key={stage.id}
-              className="p-3.5 rounded-lg border space-y-2"
+              className="p-3.5 rounded-lg border space-y-2.5"
               style={{ backgroundColor: 'var(--surface-sub)', borderColor: 'var(--border)' }}
             >
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -67,17 +60,8 @@ export function RoadmapSection({ data, activeTrack, onSelectTrack }: RoadmapSect
                 </span>
               </div>
               <div className="font-semibold text-sm">{stage.title}</div>
-              <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-muted)' }}>
-                {stage.description}
-              </p>
-              <div className="pt-1">
-                <div className="flex justify-between text-xs mb-1" style={{ color: 'var(--fg-muted)' }}>
-                  <span>里程碑进度</span>
-                  <span className="font-mono tabular-nums">
-                    {stage.done}/{stage.total} ({pct}%)
-                  </span>
-                </div>
-                <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-strong)' }}>
+              <div className="flex items-center gap-2.5 pt-0.5">
+                <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border-strong)' }}>
                   <div
                     className="h-full rounded-full transition-all"
                     style={{
@@ -86,43 +70,11 @@ export function RoadmapSection({ data, activeTrack, onSelectTrack }: RoadmapSect
                     }}
                   />
                 </div>
-              </div>
-            </div>
-          )
-        })}
-      </div>
-
-      {/* 四条赛道概览（支持点击联动过滤） */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-        {data.tracks.map((tr) => {
-          const selected = activeTrack === tr.key
-          const pct = tr.total > 0 ? Math.round((tr.done / tr.total) * 100) : 0
-          return (
-            <button
-              key={tr.key}
-              type="button"
-              onClick={() => onSelectTrack(selected ? 'all' : tr.key)}
-              className="text-left p-3.5 rounded-lg border cursor-pointer transition space-y-1.5"
-              style={{
-                backgroundColor: selected ? 'var(--surface-sub)' : 'var(--surface)',
-                borderColor: selected ? 'var(--accent)' : 'var(--border)',
-                boxShadow: selected ? '0 0 0 1px var(--accent)' : 'none',
-              }}
-            >
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-semibold">{tr.name}</span>
-                <span className="font-mono font-semibold" style={{ color: 'var(--accent)' }}>
-                  {tr.available} 空位
+                <span className="text-xs font-mono tabular-nums shrink-0" style={{ color: 'var(--fg-muted)' }}>
+                  {stage.done}/{stage.total} ({pct}%)
                 </span>
               </div>
-              <p className="text-xs line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
-                {tr.description}
-              </p>
-              <div className="flex items-center justify-between text-xs pt-1 font-mono" style={{ color: 'var(--fg-muted)' }}>
-                <span>共 {tr.total} 项</span>
-                <span>{tr.claimed} 开发中 · {pct}%</span>
-              </div>
-            </button>
+            </div>
           )
         })}
       </div>
