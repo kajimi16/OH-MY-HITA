@@ -27,18 +27,18 @@
 
 ## 三、任务流转与认领规则（防撞车 & 防占坑）
 
-维护者会在 GitHub Issues 中持续拆解并发布带验收标准的任务（默认带有 `status: available` 标签）。
+维护者会在 GitHub Issues 中持续拆解并发布带验收标准的任务（默认带有 `状态: 可认领` 标签）。
 
-1. **挑选任务**：在 [开放任务列表](https://github.com/kajimi16/OH-MY-HITA/issues?q=is%3Aissue+is%3Aopen+label%3A%22status%3A+available%22) 中选择感兴趣的 Issue（新手推荐优先看 `good first issue`）。
+1. **挑选任务**：在 [可认领任务列表](https://github.com/kajimi16/OH-MY-HITA/issues?q=is%3Aissue+is%3Aopen+label%3A%22%E7%8A%B6%E6%80%81%3A+%E5%8F%AF%E8%AE%A4%E9%A2%86%22) 中选择感兴趣的 Issue（新手推荐优先看 `good first issue`）。
 2. **评论认领**：在对应 Issue 下评论：
    ```text
-   /claim
+   /认领
    ```
-   GitHub Actions 机器人会自动将你设为 Assignee，并将标签切换为 `status: claimed`，避免他人重复开发。
-3. **主动释放**：如果中途没时间继续，请评论 `/unclaim`，方便其他同学接手。
+   （兼容 `/claim`）GitHub Actions 机器人会自动将你设为 Assignee，并将标签切换为 `状态: 开发中`，避免他人重复开发。
+3. **主动释放**：如果中途没时间继续，请评论 `/取消认领`（兼容 `/unclaim`），方便其他同学接手。
 4. **超时自动释放**：
    * 认领后 **7 天** 未关联 Open PR 且无进度更新，机器人会发一条提醒评论；
-   * 认领后 **10 天** 仍无 PR 或进展，机器人会自动取消 Assign 并把标签恢复为 `status: available`。
+   * 认领后 **10 天** 仍无 PR 或进展，机器人会自动取消 Assign 并把标签恢复为 `状态: 可认领`。
 
 > 如果你想直接解决一个尚未建 Issue 的明确 Bug，也可以先开 Bug 反馈或在评论区确认后再提 PR。
 
@@ -58,7 +58,7 @@
 # 1. 架构边界、市场索引与 API ABI 守卫（必跑）
 ./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi
 
-# 2. 核心与桌面纯 JVM 单元测试（最快）
+# 2. 核心与桌面纯 JVM 单元测试（最快，无需 Android SDK）
 ./gradlew :plugin-resolver:test :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test
 
 # 3. Android 单元测试与 Lint
@@ -90,8 +90,8 @@ python scripts/verify_no_pii.py --staged
    ```
 2. **小步改动，保持聚焦**：一个 PR 只解决一个 Issue 或一个明确问题；不改无关代码和历史证据目录（`docs/evidence/`）。
 3. **关联 Issue**：在 PR 正文写上 `Closes #<Issue编号>`，合入后会自动关闭对应任务。
-4. **PR 标题格式（Conventional Commits）**：
-   CI 会校验 PR 标题，需符合 `<type>(<optional-scope>): <简洁中文或英文描述>`，允许的 `type` 包括：
+4. **PR 标题格式**：
+   CI 会校验 PR 标题，需符合 `<前缀>(<可选范围>): <简洁中文描述>`（例如 `feat: 桌面端支持周次切换`、`fix(eas): 修复教务登录异常`），允许的前缀包括：
    * `feat`：新功能
    * `fix`：Bug 修复
    * `plugin`：内置插件或插件机制改动
@@ -100,7 +100,7 @@ python scripts/verify_no_pii.py --staged
    * `refactor`：重构
    * `test`：测试补充
    * `ci` / `build` / `chore` / `perf` / `revert`
-   > 仓库采用 **Squash and Merge** 合入 `master`，因此你本地开发过程中的临时 commit 不用强求完美，确保 **PR 标题** 规范即可。
+   > 仓库采用 **Squash and Merge** 合入 `master`，因此你本地开发过程中的临时 commit 不用强求完美，确保 **PR 标题** 规范、尽量使用清晰中文即可。
 5. **严禁隐私与密钥泄露（红线）**：
    * 禁止提交：`local.properties`、`*.jks`/`*.keystore`、`.env`、`.har` 抓包文件、`.ics` 真实课表、`hita*.db` 数据库文件。
    * 禁止出现：真实学号、姓名、手机号、身份证号、教务 Cookie（`JSESSIONID`/`CASTGC` 等）、API Token、硬编码的 `10.0.2.2` / `192.168.x.x` 地址。
@@ -120,6 +120,6 @@ python scripts/verify_no_pii.py --staged
 * **GitHub Discussions**：有新插件点子、架构讨论或使用疑问，欢迎前往 [Discussions](https://github.com/kajimi16/OH-MY-HITA/discussions)。
 * **实时交流群（预留位）**：用户与贡献者交流群入口待补充（后续将在本处及 README 同步公布）。
 * **荣誉与成长路径**：
-  * **Contributor**：只要有 PR 合入 `master`，你的头像会自动出现在 [README.md](README.md) 贡献者墙，并在对应版本的 Release Notes 中被 `@` 致谢。
-  * **Triager**：持续参与 Issue 复现、帮新人答疑和打标签的活跃同学，可获邀成为 Triager。
-  * **Maintainer**：在某模块（如桌面端、内核、特定内置插件）长期稳定产出高质量 PR 的核心贡献者，可获邀加入 Maintainer 团队共同维护项目。
+  * **贡献者（Contributor）**：只要有 PR 合入 `master`，你的头像会自动出现在 [README.md](README.md) 贡献者墙，并在对应版本的 Release Notes 中被 `@` 致谢。
+  * **协管员（Triager）**：持续参与 Issue 复现、帮新人答疑和整理标签的活跃同学，可获邀成为 Triager。
+  * **核心维护者（Maintainer）**：在某模块（如桌面端、内核、特定内置插件）长期稳定产出高质量 PR 的贡献者，可获邀加入 Maintainer 团队共同维护项目。

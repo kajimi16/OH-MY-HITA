@@ -7,70 +7,70 @@ no-changes-template: '- 本周期暂无 PR 变更记录'
 categories:
   - title: '🚀 新功能'
     labels:
-      - 'type: feature'
+      - '类型: 新功能'
       - 'enhancement'
   - title: '🧩 插件与市场'
     labels:
-      - 'type: plugin'
-      - 'area: plugin'
+      - '类型: 插件'
+      - '模块: 插件'
   - title: '🖥️ 桌面端'
     labels:
-      - 'type: desktop'
-      - 'area: desktop'
+      - '类型: 桌面端'
+      - '模块: 桌面端'
   - title: '🐛 问题修复'
     labels:
-      - 'type: fix'
+      - '类型: 修复'
       - 'bug'
   - title: '🛠️ 重构与维护'
     labels:
-      - 'type: refactor'
-      - 'type: chore'
-      - 'area: ci'
+      - '类型: 重构'
+      - '类型: 杂项'
+      - '模块: 工程CI'
       - 'dependencies'
   - title: '📝 文档'
     labels:
-      - 'type: docs'
-      - 'area: docs'
+      - '类型: 文档'
+      - '模块: 文档'
 
 autolabeler:
-  - label: 'type: feature'
+  - label: '类型: 新功能'
     title:
       - '/^(feat|feature)(\([^)]+\))?:/i'
-  - label: 'type: fix'
+  - label: '类型: 修复'
     title:
       - '/^fix(\([^)]+\))?:/i'
-  - label: 'type: plugin'
+  - label: '类型: 插件'
     title:
       - '/^plugin(\([^)]+\))?:/i'
-  - label: 'type: desktop'
+  - label: '类型: 桌面端'
     title:
       - '/^desktop(\([^)]+\))?:/i'
-  - label: 'type: docs'
+  - label: '类型: 文档'
     title:
       - '/^docs(\([^)]+\))?:/i'
-  - label: 'type: refactor'
+  - label: '类型: 重构'
     title:
       - '/^(refactor|perf)(\([^)]+\))?:/i'
-  - label: 'type: chore'
+  - label: '类型: 杂项'
     title:
       - '/^(chore|ci|build|test)(\([^)]+\))?:/i'
 
 version-resolver:
   major:
     labels:
-      - 'breaking-change'
+      - '破坏性变更'
   minor:
     labels:
-      - 'type: feature'
-      - 'type: plugin'
-      - 'type: desktop'
+      - '类型: 新功能'
+      - '类型: 插件'
+      - '类型: 桌面端'
   patch:
     labels:
-      - 'type: fix'
+      - '类型: 修复'
       - 'bug'
-      - 'type: refactor'
-      - 'type: docs'
-      - 'type: chore'
+      - '类型: 重构'
+      - '类型: 文档'
+      - '类型: 杂项'
   default: patch
 
 template: |

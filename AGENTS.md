@@ -71,5 +71,5 @@
    python scripts/verify_no_pii.py --staged
    ```
 4. **提交规范的 PR**：
-   * PR 标题使用 Conventional Commits（`feat:`、`fix:`、`plugin:`、`desktop:`、`docs:`、`refactor:`、`test:`、`ci:`、`chore:`）。
-   * PR 描述填好 `Closes #<Issue编号>`、**实测命令与结果 / 截图**，并如实勾选 AI/Vibe 使用情况与隐私自检。
+   * PR 标题建议使用 `<前缀>: <简洁中文描述>`（允许前缀：`feat:`、`fix:`、`plugin:`、`desktop:`、`docs:`、`refactor:`、`test:`、`ci:`、`chore:`）。
+   * PR 正文与说明尽量使用中文，填好 `Closes #<Issue编号>`、**实测命令与结果 / 截图**，并如实勾选 AI/Vibe 使用情况与隐私自检。

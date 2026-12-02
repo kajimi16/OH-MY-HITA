@@ -1,4 +1,4 @@
-name: Issue Claim Bot
+name: Issue 认领助手
 
 on:
   issue_comment:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   handle-claim:
-    if: ${{ !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/claim') || startsWith(github.event.comment.body, '/unclaim')) }}
+    if: ${{ !github.event.issue.pull_request && (startsWith(github.event.comment.body, '/认领') || startsWith(github.event.comment.body, '/领') || startsWith(github.event.comment.body, '/claim') || startsWith(github.event.comment.body, '/取消认领') || startsWith(github.event.comment.body, '/释放') || startsWith(github.event.comment.body, '/unclaim')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
@@ -19,13 +19,17 @@ jobs:
             const issue = context.payload.issue;
             const sender = context.payload.comment.user.login;
             const firstToken = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
+            const isClaim = ['/认领', '/领', '/claim'].includes(firstToken);
+            const isUnclaim = ['/取消认领', '/释放', '/unclaim'].includes(firstToken);
+
+            if (!isClaim && !isUnclaim) return;
 
             if (issue.state !== 'open') {
               await github.rest.issues.createComment({
                 owner,
                 repo,
                 issue_number: issue.number,
-                body: `@${sender} 该 Issue 已关闭，无法操作认领状态。`
+                body: `@${sender} 该任务已关闭，无法调整认领状态。`
               });
               return;
             }
@@ -33,24 +37,24 @@ jobs:
             const labels = (issue.labels || []).map(l => l.name);
             const assignees = (issue.assignees || []).map(a => a.login);
 
-            if (firstToken === '/claim') {
-              if (labels.includes('status: blocked') || labels.includes('status: needs-discussion')) {
+            if (isClaim) {
+              if (labels.includes('状态: 阻塞') || labels.includes('状态: 待讨论')) {
                 await github.rest.issues.createComment({
                   owner,
                   repo,
                   issue_number: issue.number,
-                  body: `@${sender} 当前任务处于阻塞或待讨论状态（\`status: blocked\` / \`status: needs-discussion\`），暂未开放认领。`
+                  body: `@${sender} 当前任务处于阻塞或待讨论状态（\`状态: 阻塞\` / \`状态: 待讨论\`），暂未开放认领。`
                 });
                 return;
               }
 
-              const eligible = labels.some(l => ['status: available', 'help wanted', 'good first issue'].includes(l));
+              const eligible = labels.some(l => ['状态: 可认领', 'help wanted', 'good first issue'].includes(l));
               if (!eligible) {
                 await github.rest.issues.createComment({
                   owner,
                   repo,
                   issue_number: issue.number,
-                  body: `@${sender} 该 Issue 暂未标记为可认领任务（需要 \`status: available\`、\`help wanted\` 或 \`good first issue\`）。`
+                  body: `@${sender} 该 Issue 暂未标记为可认领任务（需包含 \`状态: 可认领\`、\`help wanted\` 或 \`good first issue\`）。`
                 });
                 return;
               }
@@ -65,13 +69,13 @@ jobs:
                 return;
               }
 
-              if (assignees.length > 0 || labels.includes('status: claimed')) {
-                const holder = assignees.length > 0 ? assignees.map(a => `@${a}`).join(', ') : '其他贡献者';
+              if (assignees.length > 0 || labels.includes('状态: 开发中')) {
+                const holder = assignees.length > 0 ? assignees.map(a => `@${a}`).join(', ') : '其他同学';
                 await github.rest.issues.createComment({
                   owner,
                   repo,
                   issue_number: issue.number,
-                  body: `@${sender} 该任务当前已被 ${holder} 认领。若超过 10 天无进展机器人会自动释放，你也可以先去看看其他 \`status: available\` 任务。`
+                  body: `@${sender} 这个任务当前正由 ${holder} 负责中。若超过 10 天无进展机器人会自动释放，你也可以先去挑其他带 \`状态: 可认领\` 标签的任务。`
                 });
                 return;
               }
@@ -87,7 +91,7 @@ jobs:
                   owner,
                   repo,
                   issue_number: issue.number,
-                  name: 'status: available'
+                  name: '状态: 可认领'
                 });
               } catch (err) {
                 if (err.status !== 404) throw err;
@@ -96,7 +100,7 @@ jobs:
                 owner,
                 repo,
                 issue_number: issue.number,
-                labels: ['status: claimed']
+                labels: ['状态: 开发中']
               });
 
               await github.rest.issues.createComment({
@@ -106,12 +110,12 @@ jobs:
                 body: [
                   `🎉 已将任务 #${issue.number} 分配给 @${sender}！`,
                   ``,
-                  `- 请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md) 了解模块边界与测试命令。`,
-                  `- 欢迎使用 AI 辅助或全 Vibe Coding，但提交 PR 前**请务必完成本地实测**并在正文写上 \`Closes #${issue.number}\`。`,
-                  `- 若中途无暇继续请评论 \`/unclaim\` 释放；若 7 天无关联 PR 或进度将收到提醒，10 天后自动释放。`
+                  `- 动手前请先看一眼 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [AGENTS.md](AGENTS.md)，了解模块边界与本地检验命令。`,
+                  `- 欢迎使用 AI 辅助或全 Vibe Coding，但提交 PR 前**请务必完成本地实测**，并在 PR 正文写上 \`Closes #${issue.number}\`。`,
+                  `- 若临时没空继续，评论 \`/取消认领\`（或 \`/unclaim\`）即可释放；认领后 7 天无关联 PR 或进度回复会收到提醒，10 天后自动释放。`
                 ].join('\n')
               });
-            } else if (firstToken === '/unclaim') {
+            } else if (isUnclaim) {
               let canUnclaim = assignees.includes(sender);
               if (!canUnclaim) {
                 try {
@@ -131,7 +135,7 @@ jobs:
                   owner,
                   repo,
                   issue_number: issue.number,
-                  body: `@${sender} 只有当前认领人或仓库维护者可以执行 \`/unclaim\`。`
+                  body: `@${sender} 只有当前认领人或仓库维护者可以取消认领。`
                 });
                 return;
               }
@@ -149,7 +153,7 @@ jobs:
                   owner,
                   repo,
                   issue_number: issue.number,
-                  name: 'status: claimed'
+                  name: '状态: 开发中'
                 });
               } catch (err) {
                 if (err.status !== 404) throw err;
@@ -158,13 +162,13 @@ jobs:
                 owner,
                 repo,
                 issue_number: issue.number,
-                labels: ['status: available']
+                labels: ['状态: 可认领']
               });
 
               await github.rest.issues.createComment({
                 owner,
                 repo,
                 issue_number: issue.number,
-                body: `🔄 任务 #${issue.number} 已释放，重新标记为 \`status: available\`，欢迎其他开发者评论 \`/claim\` 接手。`
+                body: `🔄 任务 #${issue.number} 已释放，重新标记为 \`状态: 可认领\`，欢迎其他同学评论 \`/认领\` 接手。`
               });
             }

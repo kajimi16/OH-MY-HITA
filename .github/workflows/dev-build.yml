@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dev-${{ github.ref }}
+  group: dev-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -42,6 +42,14 @@ jobs:
           fi
 
       - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Robolectric runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-runtime-${{ hashFiles('plugin-hita/build.gradle') }}
+          restore-keys: |
+            robolectric-runtime-
 
       - name: Check signing secrets
         id: sign

@@ -1,4 +1,4 @@
-name: Release Claimed Stale Issues
+name: 自动释放超时认领任务
 
 on:
   schedule:
@@ -27,7 +27,7 @@ jobs:
               owner,
               repo,
               state: 'open',
-              labels: 'status: claimed',
+              labels: '状态: 开发中',
               per_page: 100
             });
 
@@ -54,7 +54,7 @@ jobs:
 
               let claimedAt = Date.parse(issue.created_at);
               for (const ev of timeline) {
-                if (ev.event === 'labeled' && ev.label && ev.label.name === 'status: claimed' && ev.created_at) {
+                if (ev.event === 'labeled' && ev.label && ev.label.name === '状态: 开发中' && ev.created_at) {
                   const ts = Date.parse(ev.created_at);
                   if (ts > claimedAt) claimedAt = ts;
                 }
@@ -95,7 +95,7 @@ jobs:
                     owner,
                     repo,
                     issue_number: issue.number,
-                    name: 'status: claimed'
+                    name: '状态: 开发中'
                   });
                 } catch (err) {
                   if (err.status !== 404) throw err;
@@ -104,20 +104,20 @@ jobs:
                   owner,
                   repo,
                   issue_number: issue.number,
-                  labels: ['status: available']
+                  labels: ['状态: 可认领']
                 });
                 await github.rest.issues.createComment({
                   owner,
                   repo,
                   issue_number: issue.number,
-                  body: `⏰ ${mentions} 该任务认领后已超过 ${RELEASE_DAYS} 天未检测到关联 PR 或进度回复，系统已自动取消分配并恢复为 \`status: available\`。如果你仍在推进，随时可以再次评论 \`/claim\` 认领。`
+                  body: `⏰ ${mentions} 该任务认领后已超过 ${RELEASE_DAYS} 天未检测到关联 PR 或进度回复，系统已自动取消分配并恢复为 \`状态: 可认领\`。如果你仍在推进，随时可以再次评论 \`/认领\` 接回任务。`
                 });
               } else if (inactiveDays >= REMIND_DAYS && lastReminderAt < lastActivityAt) {
                 await github.rest.issues.createComment({
                   owner,
                   repo,
                   issue_number: issue.number,
-                  body: `${MARKER}\n👋 ${mentions} 友好提醒：你认领此任务已满 ${REMIND_DAYS} 天，目前未检测到关联的 Open PR。若仍在开发中，请在评论区简单同步进度（或提交 Draft PR）；若暂无时间继续可评论 \`/unclaim\`，否则满 ${RELEASE_DAYS} 天后将自动释放任务。`
+                  body: `${MARKER}\n👋 ${mentions} 友好提醒：你认领此任务已满 ${REMIND_DAYS} 天，目前尚未检测到关联的 Open PR。若仍在开发中，请在评论区简单同步进度（或提交 Draft PR）；若最近太忙没空继续，评论 \`/取消认领\` 即可释放，满 ${RELEASE_DAYS} 天后系统也会自动释放给其他同学。`
                 });
               }
             }

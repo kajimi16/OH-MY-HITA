@@ -1,13 +1,13 @@
 name: 📋 社区开发任务（可认领）
 description: 发布或认领一个结构化开发任务（对人类开发者与 AI 编码代理双友好）
-title: "[Task]: "
-labels: ["status: available", "help wanted"]
+title: "[任务]: "
+labels: ["状态: 可认领", "help wanted"]
 body:
   - type: markdown
     attributes:
       value: |
-        > 💡 **认领规则**：在任务下方评论 `/claim` 即可自动认领（`/unclaim` 取消）。认领后 7 天无关联 PR 或进度将收到提醒，10 天无进展会自动释放。
-        > 🤖 **AI / 全 Vibe 欢迎**：你可以使用任何 AI 编码代理完成本任务，开发前请先阅读仓库根目录的 [`AGENTS.md`](../AGENTS.md) 与 [`CONTRIBUTING.md`](../CONTRIBUTING.md)，提交 PR 前**必须完成本地实测**。
+        > 💡 **认领规则**：在任务下方评论 `/认领`（或 `/claim`）即可自动认领，评论 `/取消认领`（或 `/unclaim`）释放。认领后 7 天无关联 PR 或进度将收到提醒，10 天无进展会自动释放。
+        > 🤖 **AI / 全 Vibe 欢迎**：你可以用任何 AI 编码代理完成本任务，动手前请先阅读仓库根目录的 [`AGENTS.md`](../AGENTS.md) 与 [`CONTRIBUTING.md`](../CONTRIBUTING.md)，提交 PR 前**必须完成本地实测**。
 
   - type: dropdown
     id: target_module
@@ -27,9 +27,9 @@ body:
     attributes:
       label: 推荐难度
       options:
-        - good first issue（新人友好，改动 1–3 个文件）
-        - standard（熟悉模块结构与单测）
-        - advanced（跨模块或涉及内核/契约）
+        - 新手友好（good first issue，改动 1–3 个文件）
+        - 标准任务（熟悉模块结构与单测）
+        - 进阶任务（跨模块、契约或新校区适配）
     validations:
       required: true
 
@@ -60,7 +60,7 @@ body:
   - type: textarea
     id: acceptance_criteria
     attributes:
-      label: 验收标准（Definition of Done）
+      label: 验收标准（完成定义）
       description: 列出可逐条核验的完成条件（最好可直接勾选验证）。
       value: |
         - [ ] 完成目标功能/修复，且未突破插件依赖边界（`:verifyPluginBoundary`）

@@ -13,8 +13,8 @@ body:
     attributes:
       label: 运行平台
       options:
-        - Android
-        - Ubuntu Desktop
+        - Android 端
+        - 桌面端（Linux / Windows / macOS）
     validations:
       required: true
 
@@ -22,8 +22,8 @@ body:
     id: version
     attributes:
       label: 应用版本与来源
-      description: 可在设置/关于页查看，或填写使用的 Dev/PR APK 构建号。
-      placeholder: 例如：0.11.0 (Release) 或 dev-abc1234
+      description: 可在设置/关于页查看，或填写使用的 Dev/PR 测试包版本。
+      placeholder: 例如：0.11.0（正式版）或 dev-abc1234
     validations:
       required: true
 
