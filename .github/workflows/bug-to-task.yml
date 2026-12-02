@@ -1,0 +1,133 @@
+name: Bug 自动转任务
+
+on:
+  issues:
+    types: [ opened ]
+  issue_comment:
+    types: [ created ]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  triage-bug:
+    if: ${{ !github.event.issue.pull_request && (github.event_name == 'issues' && (contains(github.event.issue.labels.*.name, 'bug') || startsWith(github.event.issue.title, '[Bug]')) || (github.event_name == 'issue_comment' && (startsWith(github.event.comment.body, '/转任务') || startsWith(github.event.comment.body, '/to-task') || startsWith(github.event.comment.body, '/暂停任务') || startsWith(github.event.comment.body, '/pause-task')))) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Evaluate Bug Issue or maintainer command
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { execFileSync } = require('child_process');
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+
+            if (context.eventName === 'issue_comment') {
+              const sender = context.payload.comment.user.login;
+              const firstToken = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
+              const isPromoteCmd = ['/转任务', '/to-task'].includes(firstToken);
+              const isPauseCmd = ['/暂停任务', '/pause-task'].includes(firstToken);
+              if (!isPromoteCmd && !isPauseCmd) return;
+
+              let allowed = false;
+              try {
+                const perm = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner,
+                  repo,
+                  username: sender
+                });
+                allowed = ['admin', 'maintain', 'write'].includes(perm.data.permission);
+              } catch (_) {
+                allowed = false;
+              }
+              if (!allowed) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `@${sender} 仅仓库维护者或协管员可执行 \`${firstToken}\` 指令。`
+                });
+                return;
+              }
+
+              if (isPauseCmd) {
+                for (const name of ['状态: 可认领', 'help wanted']) {
+                  try {
+                    await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name });
+                  } catch (err) {
+                    if (err.status !== 404) throw err;
+                  }
+                }
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  labels: ['状态: 待讨论']
+                });
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `⏸️ 已按 @${sender} 指令将任务 #${issue.number} 暂移出社区任务池（标记为 \`状态: 待讨论\`）；需要恢复时评论 \`/转任务\` 即可。`
+                });
+                return;
+              }
+            }
+
+            if (issue.state !== 'open') return;
+
+            const existingComments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: issue.number,
+              per_page: 100
+            });
+            const payload = {
+              number: issue.number,
+              title: issue.title || '',
+              body: issue.body || '',
+              user: (issue.user && issue.user.login) || '',
+              labels: (issue.labels || []).map(l => l.name),
+              comments: existingComments.map(c => c.body || '')
+            };
+            const args = ['scripts/triage_bug_issue.py'];
+            if (context.eventName === 'issue_comment') {
+              args.push('--force-promote');
+            }
+            const stdout = execFileSync('python3', args, {
+              input: JSON.stringify(payload),
+              encoding: 'utf-8'
+            });
+            const decision = JSON.parse(stdout);
+
+            if (decision.action === 'skip') {
+              core.info(`Skipped issue #${issue.number}: ${decision.reason}`);
+              return;
+            }
+
+            for (const name of (decision.remove_labels || [])) {
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name });
+              } catch (err) {
+                if (err.status !== 404) throw err;
+              }
+            }
+            if ((decision.add_labels || []).length > 0) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number: issue.number,
+                labels: decision.add_labels
+              });
+            }
+            if (decision.comment) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body: decision.comment
+              });
+            }

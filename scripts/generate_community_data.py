@@ -87,6 +87,41 @@ def clean_summary(goal_text: str) -> str:
     return joined[:180] + ("..." if len(joined) > 180 else "")
 
 
+def clean_bug_field(text: str) -> str:
+    value = (text or "").strip()
+    return "" if value == "_No response_" else value
+
+
+def assemble_bug_goal(sections: Dict[str, str], raw_body: str) -> str:
+    parts: List[str] = []
+    meta_fields = [
+        ("运行平台", "运行平台"),
+        ("涉及功能 / 模块", "涉及模块"),
+        ("应用版本与来源", "版本与来源"),
+        ("当前整合包 / 插件组合", "整合包 / 插件"),
+    ]
+    meta_lines = []
+    for key, label in meta_fields:
+        val = clean_bug_field(sections.get(key, ""))
+        if val:
+            meta_lines.append(f"- {label}：{val}")
+    if meta_lines:
+        parts.append("\n".join(meta_lines))
+
+    for key, heading in (
+        ("复现步骤", "【复现步骤】"),
+        ("预期行为 vs 实际行为", "【预期 vs 实际】"),
+        ("脱敏日志 / 截图 / 诊断信息（可选）", "【脱敏日志 / 诊断信息】"),
+    ):
+        val = clean_bug_field(sections.get(key, ""))
+        if val:
+            parts.append(f"{heading}\n{val}")
+
+    if parts:
+        return "\n\n".join(parts)
+    return clean_bug_field(raw_body)[:600]
+
+
 def classify_track(labels: List[str], module_text: str, title: str) -> Dict[str, str]:
     joined = " ".join(labels) + " " + module_text + " " + title
     if "本部" in title or "威海" in title or "独立仓" in joined or "外部独立插件" in module_text:
@@ -116,6 +151,166 @@ def classify_status(issue_state: str, labels: List[str], assignees: List[str]) -
     return {"key": "available", "name": "可认领"}
 
 
+TASK_ELIGIBLE_LABELS = {
+    "状态: 可认领",
+    "状态: 开发中",
+    "状态: 阻塞",
+    "help wanted",
+    "good first issue",
+}
+
+INVALID_CLOSE_LABELS = {"duplicate", "invalid", "wontfix"}
+
+
+def issue_to_task(it: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    if "pull_request" in it:
+        return None
+    title = it.get("title", "")
+    if title.startswith("[路线图]") or ("路线图" in title and it.get("number") == 18):
+        return None
+
+    labels = [lbl["name"] for lbl in it.get("labels", [])]
+    label_set = set(labels)
+    state = it.get("state", "open")
+    assignees = [a["login"] for a in it.get("assignees", [])]
+    is_bug = ("bug" in label_set) or title.startswith("[Bug]")
+
+    # 忽略重复、无效、不计划修复或仍在等待补充说明的 Issue
+    if label_set & INVALID_CLOSE_LABELS:
+        return None
+    if state == "closed" and it.get("state_reason") == "not_planned":
+        return None
+    if state == "open":
+        if "状态: 待讨论" in label_set:
+            return None
+        if is_bug and "状态: 阻塞" in label_set:
+            return None
+        if not (label_set & TASK_ELIGIBLE_LABELS) and not assignees:
+            return None
+
+    body = it.get("body", "") or ""
+    sections = parse_sections(body)
+    module_text = (
+        clean_bug_field(sections.get("目标模块", ""))
+        or clean_bug_field(sections.get("涉及功能 / 模块", ""))
+        or clean_bug_field(sections.get("运行平台", ""))
+    )
+    diff_text = clean_bug_field(sections.get("推荐难度", ""))
+
+    track = classify_track(labels, module_text, title)
+    diff = classify_difficulty(labels, diff_text)
+    if track["key"] == "campus" or "P2" in title:
+        diff = {"key": "advanced", "name": "进阶任务"}
+    status = classify_status(state, labels, assignees)
+
+    if is_bug and not clean_bug_field(sections.get("任务背景与目标", "")):
+        goal_text = assemble_bug_goal(sections, body)
+    else:
+        goal_text = clean_bug_field(sections.get("任务背景与目标", "")) or (body[:300])
+
+    entries_text = sections.get("涉及范围与入口文件", "") or sections.get("涉及范围与入口文件（可选）", "")
+    criteria_text = sections.get("验收标准（完成定义）", "") or sections.get("验收标准", "")
+    verify_text = sections.get("本地验证方式与预期结果", "")
+
+    entries = extract_bullets(entries_text)
+    checklist = extract_bullets(criteria_text)
+    verify_cmd = extract_code_block(verify_text)
+
+    if is_bug:
+        if not entries:
+            entries = (
+                ["desktop-app/", "desktop-data/", "desktop-host/"]
+                if track["key"] == "desktop"
+                else ["app/", "docs/dev-debugging.md"]
+            )
+        if not checklist:
+            checklist = [
+                "复现问题并定位根因，确认修复后按复现步骤不再触发异常",
+                "补充或更新对应模块的回归单元测试",
+                "通过架构边界守卫与隐私防泄露检查（python scripts/verify_no_pii.py --staged）",
+            ]
+        if not verify_cmd:
+            verify_cmd = (
+                "./gradlew :desktop-data:test :desktop-host:test :desktop-app:test\n"
+                "python scripts/verify_no_pii.py --staged"
+                if track["key"] == "desktop"
+                else "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n"
+                "./gradlew :app:testDebugUnitTest\n"
+                "python scripts/verify_no_pii.py --staged"
+            )
+
+    clean_title = re.sub(r"^\[(?:任务|Bug)\]:\s*", "", title).strip()
+    return {
+        "number": it["number"],
+        "kind": "bug" if is_bug else "task",
+        "title": clean_title,
+        "rawTitle": title,
+        "url": it["html_url"],
+        "commentUrl": f"{it['html_url']}#new_comment_field",
+        "state": state,
+        "status": status["key"],
+        "statusLabel": status["name"],
+        "track": track["key"],
+        "trackLabel": track["name"],
+        "difficulty": diff["key"],
+        "difficultyLabel": diff["name"],
+        "module": module_text or track["name"],
+        "summary": clean_summary(goal_text),
+        "goal": goal_text,
+        "entries": entries,
+        "checklist": checklist,
+        "verifyCmd": verify_cmd,
+        "labels": labels,
+        "assignees": [
+            {
+                "login": a["login"],
+                "avatarUrl": a.get("avatar_url", ""),
+                "url": a.get("html_url", ""),
+            }
+            for a in it.get("assignees", [])
+        ],
+        "comments": it.get("comments", 0),
+        "createdAt": it.get("created_at"),
+        "updatedAt": it.get("updated_at"),
+    }
+
+
+def compute_stages(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    # 用户反馈 Bug 不计入 0.12.0 路线图 Stage 分母，以免临时 Bug 冲垮里程碑进度条
+    planned = [t for t in tasks if t.get("kind") != "bug"]
+    planned_done = sum(1 for t in planned if t["status"] == "done")
+    campus_planned = [t for t in planned if t["track"] == "campus"]
+    return [
+        {
+            "id": "stage-0",
+            "tag": "Stage 0",
+            "title": "社区协作点火",
+            "status": "进行中",
+            "description": "协作流水线、隐私门禁、任务大厅与首批 16 项分级任务上线",
+            "done": 1 + min(planned_done, 4),
+            "total": 5,
+        },
+        {
+            "id": "stage-1",
+            "tag": "Stage 1",
+            "title": "0.12.0 生态闭环与跨端首秀",
+            "status": "当前主线",
+            "description": "registry v2 激活、official-plugins 收敛、Desktop 双端发布与课表互通",
+            "done": planned_done,
+            "total": max(len(planned) - 2, 1),
+        },
+        {
+            "id": "stage-2",
+            "tag": "Stage 2",
+            "title": "0.13.0+ 生态放量",
+            "status": "规划中",
+            "description": "桌面端接入在线插件市场、一校三区整合包与更多校内 AI 数据源",
+            "done": sum(1 for t in campus_planned if t["status"] == "done"),
+            "total": max(len(campus_planned), 2),
+        },
+    ]
+
+
 def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     raw_issues: List[Dict[str, Any]] = []
     page = 1
@@ -135,7 +330,7 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
         if "pull_request" in it:
             continue
         title = it.get("title", "")
-        if title.startswith("[路线图]") or "路线图" in title and it.get("number") == 18:
+        if title.startswith("[路线图]") or ("路线图" in title and it.get("number") == 18):
             roadmap_issue = {
                 "number": it["number"],
                 "title": title,
@@ -145,56 +340,9 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
             }
             continue
 
-        labels = [lbl["name"] for lbl in it.get("labels", [])]
-        assignees = [a["login"] for a in it.get("assignees", [])]
-        sections = parse_sections(it.get("body", ""))
-        module_text = sections.get("目标模块", "")
-        diff_text = sections.get("推荐难度", "")
-        goal_text = sections.get("任务背景与目标", "") or (it.get("body", "")[:300])
-        entries_text = sections.get("涉及范围与入口文件", "") or sections.get("涉及范围与入口文件（可选）", "")
-        criteria_text = sections.get("验收标准（完成定义）", "") or sections.get("验收标准", "")
-        verify_text = sections.get("本地验证方式与预期结果", "")
-
-        track = classify_track(labels, module_text, title)
-        diff = classify_difficulty(labels, diff_text)
-        # 赛道 D 与明确进阶任务兜底
-        if track["key"] == "campus" or "P2" in title:
-            diff = {"key": "advanced", "name": "进阶任务"}
-        status = classify_status(it.get("state", "open"), labels, assignees)
-
-        clean_title = re.sub(r"^\[任务\]:\s*", "", title).strip()
-        tasks.append({
-            "number": it["number"],
-            "title": clean_title,
-            "rawTitle": title,
-            "url": it["html_url"],
-            "commentUrl": f"{it['html_url']}#new_comment_field",
-            "state": it.get("state", "open"),
-            "status": status["key"],
-            "statusLabel": status["name"],
-            "track": track["key"],
-            "trackLabel": track["name"],
-            "difficulty": diff["key"],
-            "difficultyLabel": diff["name"],
-            "module": module_text or track["name"],
-            "summary": clean_summary(goal_text),
-            "goal": goal_text,
-            "entries": extract_bullets(entries_text),
-            "checklist": extract_bullets(criteria_text),
-            "verifyCmd": extract_code_block(verify_text),
-            "labels": labels,
-            "assignees": [
-                {
-                    "login": a["login"],
-                    "avatarUrl": a.get("avatar_url", ""),
-                    "url": a.get("html_url", ""),
-                }
-                for a in it.get("assignees", [])
-            ],
-            "comments": it.get("comments", 0),
-            "createdAt": it.get("created_at"),
-            "updatedAt": it.get("updated_at"),
-        })
+        task = issue_to_task(it)
+        if task is not None:
+            tasks.append(task)
 
     tasks.sort(key=lambda x: x["number"])
 
@@ -271,35 +419,7 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     available_count = sum(1 for t in tasks if t["status"] == "available")
     claimed_count = sum(1 for t in tasks if t["status"] == "claimed")
 
-    stages = [
-        {
-            "id": "stage-0",
-            "tag": "Stage 0",
-            "title": "社区协作点火",
-            "status": "进行中",
-            "description": "协作流水线、隐私门禁、任务大厅与首批 16 项分级任务上线",
-            "done": 1 + min(done_count, 4),
-            "total": 5,
-        },
-        {
-            "id": "stage-1",
-            "tag": "Stage 1",
-            "title": "0.12.0 生态闭环与跨端首秀",
-            "status": "当前主线",
-            "description": "registry v2 激活、official-plugins 收敛、Desktop 双端发布与课表互通",
-            "done": done_count,
-            "total": max(len(tasks) - 2, 1),
-        },
-        {
-            "id": "stage-2",
-            "tag": "Stage 2",
-            "title": "0.13.0+ 生态放量",
-            "status": "规划中",
-            "description": "桌面端接入在线插件市场、一校三区整合包与更多校内 AI 数据源",
-            "done": sum(1 for t in tasks if t["track"] == "campus" and t["status"] == "done"),
-            "total": max(sum(1 for t in tasks if t["track"] == "campus"), 2),
-        },
-    ]
+    stages = compute_stages(tasks)
 
     return {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

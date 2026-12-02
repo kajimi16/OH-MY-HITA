@@ -18,6 +18,20 @@ body:
     validations:
       required: true
 
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及功能 / 模块
+      description: 可选；帮助维护者和机器人自动分派模块与验证范围。
+      options:
+        - Android 课表 / 日程 / 提醒 / 主界面
+        - Android 教务同步 / 校园服务 / AI 助手
+        - Android 插件市场 / 整合包 / 第三方插件
+        - 桌面端（Compose Desktop 课表 / 插件）
+        - 不确定 / 其他
+    validations:
+      required: false
+
   - type: input
     id: version
     attributes:
