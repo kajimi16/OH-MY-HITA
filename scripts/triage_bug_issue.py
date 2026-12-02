@@ -43,6 +43,13 @@ PROTECTED_LABELS = {
     "wontfix",
 }
 
+HARD_PROTECTED_LABELS = {
+    "状态: 开发中",
+    "duplicate",
+    "invalid",
+    "wontfix",
+}
+
 RULE_HINTS = {
     "private-key": "私钥片段（private-key）",
     "api-token": "API Token / 密钥（api-token）",
@@ -113,18 +120,21 @@ def evaluate_bug_issue(
     issue_number: int = 0,
     reporter_login: str = "",
     force_promote: bool = False,
+    recheck_bot_held: bool = False,
 ) -> Dict[str, Any]:
     label_set = set(labels or [])
     comments_text = "\n".join(existing_comments or [])
 
     if not force_promote:
-        if label_set & PROTECTED_LABELS:
+        if label_set & HARD_PROTECTED_LABELS:
             return {
                 "action": "skip",
                 "reason": "issue has protected status or triage label",
                 "add_labels": [],
                 "remove_labels": [],
                 "comment": None,
+                "marker": None,
+                "update_existing": False,
                 "findings": [],
             }
         if PROMOTED_MARKER in comments_text or "状态: 可认领" in label_set:
@@ -134,6 +144,42 @@ def evaluate_bug_issue(
                 "add_labels": [],
                 "remove_labels": [],
                 "comment": None,
+                "marker": None,
+                "update_existing": False,
+                "findings": [],
+            }
+        if recheck_bot_held:
+            if "状态: 阻塞" in label_set and PII_BLOCKED_MARKER not in comments_text:
+                return {
+                    "action": "skip",
+                    "reason": "manually blocked by maintainer",
+                    "add_labels": [],
+                    "remove_labels": [],
+                    "comment": None,
+                    "marker": None,
+                    "update_existing": False,
+                    "findings": [],
+                }
+            if "状态: 待讨论" in label_set and NEEDS_INFO_MARKER not in comments_text:
+                return {
+                    "action": "skip",
+                    "reason": "manually held for discussion by maintainer",
+                    "add_labels": [],
+                    "remove_labels": [],
+                    "comment": None,
+                    "marker": None,
+                    "update_existing": False,
+                    "findings": [],
+                }
+        elif label_set & PROTECTED_LABELS:
+            return {
+                "action": "skip",
+                "reason": "issue has protected status or triage label",
+                "add_labels": [],
+                "remove_labels": [],
+                "comment": None,
+                "marker": None,
+                "update_existing": False,
                 "findings": [],
             }
 
@@ -143,21 +189,28 @@ def evaluate_bug_issue(
         summary_lines = "\n".join(
             f"- 第 {item['line']} 行：{item['label']}" for item in findings[:5]
         )
+        has_marker = PII_BLOCKED_MARKER in comments_text
         comment = None
-        if force_promote or PII_BLOCKED_MARKER not in comments_text:
+        if force_promote or recheck_bot_held or not has_marker:
             comment = (
                 f"{PII_BLOCKED_MARKER}\n"
                 f"{mention}⚠️ 感谢反馈问题！系统自动检查发现你提交的内容中可能包含**敏感信息或个人隐私**：\n\n"
                 f"{summary_lines}\n\n"
                 f"为保护你的账号与隐私安全，本 Issue 暂已被标记为 `状态: 阻塞`，不会公开同步至社区任务大厅。\n"
-                f"请先点击右上角 `Edit` 删除或打码上述片段；处理完成后欢迎通知维护者或重新补充脱敏日志。"
+                f"请先点击右上角 `Edit` 删除或打码上述片段；修改正文后系统会自动复筛（或回复 `/复筛` 立即触发）。"
             )
+        remove_labels = [
+            lbl for lbl in ("状态: 可认领", "help wanted", "状态: 待讨论")
+            if lbl in label_set or lbl in ("状态: 可认领", "help wanted")
+        ]
         return {
             "action": "pii_blocked",
             "reason": "pii detected",
             "add_labels": ["状态: 阻塞"],
-            "remove_labels": ["状态: 可认领", "help wanted"],
+            "remove_labels": remove_labels,
             "comment": comment,
+            "marker": PII_BLOCKED_MARKER,
+            "update_existing": has_marker,
             "findings": findings,
         }
 
@@ -165,21 +218,28 @@ def evaluate_bug_issue(
     detail_len = effective_detail_length(sections, body or "")
     if not force_promote and detail_len < MIN_BUG_DETAIL_CHARS:
         mention = f"@{reporter_login} " if reporter_login else ""
+        has_marker = NEEDS_INFO_MARKER in comments_text
         comment = None
-        if NEEDS_INFO_MARKER not in comments_text:
+        if recheck_bot_held or not has_marker:
             comment = (
                 f"{NEEDS_INFO_MARKER}\n"
                 f"{mention}感谢反馈！为了方便社区开发者顺利复现与定位问题，还请再补充一点信息：\n\n"
                 f"- 具体触发步骤（点哪里、出现什么现象）\n"
                 f"- 所在页面、应用版本或脱敏报错片段\n\n"
-                f"当前先标记为 `状态: 待讨论` 暂不上架；信息补齐后维护者评论 `/转任务` 即可进入任务大厅。"
+                f"当前先标记为 `状态: 待讨论` 暂不上架；直接点击右上角 `Edit` 补齐正文后系统会自动复筛（或维护者评论 `/转任务`）。"
             )
+        remove_labels = [
+            lbl for lbl in ("状态: 可认领", "help wanted", "状态: 阻塞")
+            if lbl in label_set or lbl in ("状态: 可认领", "help wanted")
+        ]
         return {
             "action": "needs_info",
             "reason": f"detail length {detail_len} < {MIN_BUG_DETAIL_CHARS}",
             "add_labels": ["状态: 待讨论"],
-            "remove_labels": ["状态: 可认领", "help wanted"],
+            "remove_labels": remove_labels,
             "comment": comment,
+            "marker": NEEDS_INFO_MARKER,
+            "update_existing": has_marker,
             "findings": [],
         }
 
@@ -212,6 +272,8 @@ def evaluate_bug_issue(
         "add_labels": add_labels,
         "remove_labels": remove_labels,
         "comment": comment,
+        "marker": PROMOTED_MARKER,
+        "update_existing": False,
         "findings": [],
     }
 
@@ -220,6 +282,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate Bug Issue for auto task promotion")
     parser.add_argument("--input", help="Path to JSON payload; defaults to stdin")
     parser.add_argument("--force-promote", action="store_true", help="Bypass min-length check (maintainer /转任务)")
+    parser.add_argument(
+        "--recheck-bot-held",
+        action="store_true",
+        help="Re-evaluate issues previously held by bot markers (edited bug or /复筛)",
+    )
     args = parser.parse_args()
 
     if args.input:
@@ -236,6 +303,7 @@ def main() -> int:
         issue_number=int(payload.get("number", 0) or 0),
         reporter_login=payload.get("user", "") or "",
         force_promote=args.force_promote,
+        recheck_bot_held=args.recheck_bot_held,
     )
     print(json.dumps(result, ensure_ascii=False))
     return 0

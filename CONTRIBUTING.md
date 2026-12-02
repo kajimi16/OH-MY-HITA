@@ -112,10 +112,13 @@ python scripts/verify_no_pii.py --staged
 
 ---
 
-## 六、发版（Release）机制
+## 六、发版（Release）与触发自愈机制
 
 * 所有 PR 通过审核并合并进 `master` 后，`.github/workflows/release-drafter.yml` 会自动将更新内容分类并 `@贡献者` 累加到 GitHub Releases 的 **Draft Release 草稿板**。
 * 当积累足够多的更新与修复后，维护者会手动触发 [release.yml](.github/workflows/release.yml)（或推送 `v*` Tag），跑通全量门禁、结合 `release-header.md` 与草稿板更新日志生成签名 Release APK，并自动同步到下载镜像。
+* **Bug 编辑自动复筛**：若你提交的 Bug 被机器人标记为 `状态: 待讨论` 或 `状态: 阻塞`（需脱敏），直接编辑 Issue 正文补齐或打码后系统会自动复筛，也可以直接评论 `/复筛` 立即重新检测。
+* **自动化自愈与逃生舱指令**：`.github/workflows/task-reconciler.yml` 每 30 分钟巡检一次漏初筛 Bug、Issue 状态标签漂移、异常中断的 CI Run 及门户同步滞后（24 小时内最多自动自愈 2 次以防循环刷屏）；维护者在 Issue / PR 下评论 `/heal`（或 `/自愈`）、`/重跑CI`、`/同步门户`、`/转任务`、`/暂停任务` 即可立即介入。
+* 若仓库 Secrets 配置了可选 `HEALER_TOKEN`，自愈器连“Webhook 丢失导致 0-Run”的 PR 也能全自动重触发；未配置时会在 PR 下原地贴出精准诊断与补救命令。
 
 ---
 

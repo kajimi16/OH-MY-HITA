@@ -1,0 +1,62 @@
+name: 任务自愈巡检
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      target_number:
+        description: '可选：仅排查单个 Issue 或 PR 编号（留空则全量巡检）'
+        required: false
+        default: ''
+      dry_run:
+        description: '仅诊断演练（不执行真实写操作）'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: task-reconciler
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    outputs:
+      sync_portal: ${{ steps.run.outputs.sync_portal }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run task trigger reconciler
+        id: run
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEALER_TOKEN: ${{ secrets.HEALER_TOKEN }}
+          INPUT_TARGET: ${{ inputs.target_number }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(scripts/reconcile_tasks.py --github-output "$GITHUB_OUTPUT")
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          else
+            args+=(--apply)
+          fi
+          if [ -n "$INPUT_TARGET" ]; then
+            args+=(--target "$INPUT_TARGET")
+          fi
+          python3 "${args[@]}"
+
+  sync-portal:
+    needs: reconcile
+    if: ${{ needs.reconcile.outputs.sync_portal == 'true' }}
+    uses: ./.github/workflows/_portal-publish.yml
+    secrets: inherit

@@ -73,3 +73,35 @@
 4. **提交规范的 PR**：
    * PR 标题建议使用 `<前缀>: <简洁中文描述>`（允许前缀：`feat:`、`fix:`、`plugin:`、`desktop:`、`docs:`、`refactor:`、`test:`、`ci:`、`chore:`）。
    * PR 正文与说明尽量使用中文，填好 `Closes #<Issue编号>`、**实测命令与结果 / 截图**，并如实勾选 AI/Vibe 使用情况与隐私自检。
+
+---
+
+## 5. 副产品 Bug 分级处置规范（推进任务中途触发额外 Bug）
+
+在实现某项任务或编写测试过程中，如果意外暴露出原 Issue 之外的新 Bug，禁止盲目扩散改动或直接吞掉不报，应按以下三级标准处置：
+
+1. **A 级（阻塞当前任务且改动小，≤ 1–2 个聚焦文件）**：
+   * 直接在当前 PR 内就地修复并补充回归单测；
+   * 在 PR 正文单列「顺带修复（Incidental Fix）」小节，写明发现链路与影响范围。
+2. **B 级（非阻塞，或涉及跨模块 / 较大重构）**：
+   * 保持当前 PR 单一职责；
+   * 使用 `scripts/spawn_side_bug.py` 自动完成脱敏扫描与相似标题查重后，新建带 `bug` 标签及 `Discovered-While: #<当前任务编号>` 溯源的独立 Bug Issue 进入社区任务池：
+     ```bash
+     python scripts/spawn_side_bug.py --apply \
+       --title "简短问题标题" --discovered-while <当前Issue编号> \
+       --platform "桌面端 / Android 端" --area "对应模块" \
+       --steps "1. 触发步骤..." --expected "预期行为" --actual "实际异常"
+     ```
+   * 当前任务按原计划继续推进，不夹带无关修改。
+3. **C 级（严重阻塞当前任务且超出当前 PR 职责范围）**：
+   * 加上 `--blocking` 运行 `scripts/spawn_side_bug.py`，自动建出独立 Bug Issue 并为当前任务打上 `状态: 阻塞` 及 `Blocked-By: #<新Bug号>` 追踪说明后再暂停/交接。
+
+---
+
+## 6. 任务触发异常与门户不同步的兜底处置
+
+当遇到 GitHub Actions / Webhook 抖动导致的“Bug 未转任务、编辑未复筛、PR 0-Run 或取消、Issue 状态标签漂移、线上门户滞后”时：
+
+* 每 30 分钟会自动运行 `.github/workflows/task-reconciler.yml`（`scripts/reconcile_tasks.py`）对账自愈，同一对象 24 小时内最多自动修复 2 次（冷却 15 分钟），超限自动熔断转人工；
+* 维护者或提交者在 Issue / PR 评论区可使用指令触发即时处理：`/复筛`（作者或维护者）、`/heal`（`/自愈`）、`/重跑CI`、`/同步门户`、`/转任务`、`/暂停任务`；
+* 本地仅只读排查当前全仓触发状态可运行：`python scripts/reconcile_tasks.py --dry-run`。
