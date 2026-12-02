@@ -57,14 +57,17 @@ def build_agent_prompt(task: Dict[str, Any]) -> str:
     checks = "\n".join(f"   - [ ] {c}" for c in task.get("checklist", [])) or "   - [ ] 完成任务目标并补充测试"
     verify = task.get("verifyCmd") or "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi"
     verify_block = verify if "verify_no_pii.py" in verify else f"{verify}\n   python scripts/verify_no_pii.py --staged"
+    is_bug = task.get("kind") == "bug" or "bug" in task.get("labels", [])
+    kind_header = "的 Bug 修复任务" if is_bug else "的社区任务"
+    body_heading = "问题复现与背景：" if is_bug else "任务背景："
     return (
-        f"请帮我完成 {REPO} 的社区任务 #{task['number']}：{task['title']}\n\n"
-        f"任务背景：\n{task.get('goal', task.get('summary', ''))}\n\n"
+        f"请帮我完成 {REPO} {kind_header} #{task['number']}：{task['title']}\n\n"
+        f"{body_heading}\n{task.get('goal', task.get('summary', ''))}\n\n"
         f"操作要求：\n"
-        f"1. 先阅读仓库根目录 AGENTS.md 与 CONTRIBUTING.md，严格遵守模块依赖边界与隐私脱敏红线。\n"
+        f"1. 先阅读仓库根目录 AGENTS.md 与 CONTRIBUTING.md，严格遵守插件依赖边界与隐私脱敏红线。\n"
         f"2. 参考入口文件：\n{entries}\n"
         f"3. 验收标准：\n{checks}\n"
-        f"4. 完成后本地运行验证命令：\n   {verify_block}\n"
+        f"4. 本地验证命令：\n   {verify_block}\n"
         f"5. 提交 PR 时按 .github/pull_request_template.md 填写中文说明、实测证据，并附上 Closes #{task['number']}。"
     )
 
@@ -111,8 +114,9 @@ def cmd_list(args: argparse.Namespace) -> int:
     print(f"OH-MY-HITA 社区任务列表（共 {len(filtered)} 项）：\n")
     for t in filtered:
         diff_badge = "新手友好" if t["difficulty"] == "good-first" else ("进阶" if t["difficulty"] == "advanced" else "标准")
+        bug_tag = " [Bug 修复]" if t.get("kind") == "bug" or "bug" in t.get("labels", []) else ""
         assignees = f" @{','.join(a['login'] for a in t['assignees'])}" if t.get("assignees") else ""
-        print(f"  #{t['number']:<3} [{t['statusLabel']}{assignees}] [{t['trackLabel']} | {diff_badge}] {t['title']}")
+        print(f"  #{t['number']:<3} [{t['statusLabel']}{assignees}]{bug_tag} [{t['trackLabel']} | {diff_badge}] {t['title']}")
     print("\n提示：使用 `python scripts/hita_tasks.py show <编号>` 查看详情，或 `prompt <编号> --copy` 复制给 AI 代理。")
     return 0
 
@@ -120,9 +124,10 @@ def cmd_list(args: argparse.Namespace) -> int:
 def cmd_show(args: argparse.Namespace) -> int:
     snap = load_snapshot(refresh=args.refresh)
     t = find_task(snap, args.number)
+    kind_label = "Bug 修复" if t.get("kind") == "bug" or "bug" in t.get("labels", []) else "开发任务"
     print(f"#{t['number']} {t['title']}")
     print(f"链接：{t['url']}")
-    print(f"状态：{t['statusLabel']} | 赛道：{t['trackLabel']} | 难度：{t['difficultyLabel']}\n")
+    print(f"类型：{kind_label} | 状态：{t['statusLabel']} | 赛道：{t['trackLabel']} | 难度：{t['difficultyLabel']}\n")
     print("【任务背景】")
     print(t.get("goal") or t.get("summary"))
     print("\n【参考入口文件】")
