@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T07:54:58Z",
+  "generatedAt": "2026-12-02T11:02:57Z",
   "repo": "kajimi16/OH-MY-HITA",
   "repoUrl": "https://github.com/kajimi16/OH-MY-HITA",
   "discussionsUrl": "https://github.com/kajimi16/OH-MY-HITA/discussions",
@@ -20,10 +20,10 @@
   },
   "metrics": {
     "totalTasks": 16,
-    "available": 15,
-    "claimed": 0,
-    "done": 1,
-    "goodFirstAvailable": 5,
+    "available": 13,
+    "claimed": 1,
+    "done": 2,
+    "goodFirstAvailable": 4,
     "hostApiVersion": 15,
     "desktopApiVersion": 1
   },
@@ -34,7 +34,7 @@
       "title": "社区协作点火",
       "status": "进行中",
       "description": "协作流水线、隐私门禁、任务大厅与首批 16 项分级任务上线",
-      "done": 2,
+      "done": 3,
       "total": 5
     },
     {
@@ -43,7 +43,7 @@
       "title": "0.12.0 生态闭环与跨端首秀",
       "status": "当前主线",
       "description": "registry v2 激活、official-plugins 收敛、Desktop 双端发布与课表互通",
-      "done": 1,
+      "done": 2,
       "total": 14
     },
     {
@@ -71,17 +71,17 @@
       "name": "赛道 B · Compose Desktop",
       "description": "纯 JVM 跨端课表、Windows 适配、双端 CI 与数据互通",
       "total": 6,
-      "available": 6,
+      "available": 5,
       "claimed": 0,
-      "done": 0
+      "done": 1
     },
     {
       "key": "tooling",
       "name": "赛道 C · 插件工具链与工程",
       "description": "Python 清单校验 CLI、官方插件 Monorepo 与宿主减重",
       "total": 3,
-      "available": 3,
-      "claimed": 0,
+      "available": 2,
+      "claimed": 1,
       "done": 0
     },
     {
@@ -389,9 +389,9 @@
       "rawTitle": "[任务]: 桌面端支持浅色/深色主题切换与窗口尺寸/上次打开 Tab 状态持久化",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/9",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/9#new_comment_field",
-      "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "desktop",
       "trackLabel": "Compose Desktop",
       "difficulty": "standard",
@@ -413,15 +413,21 @@
       "verifyCmd": "./gradlew :desktop-data:test :desktop-host:test :desktop-app:smoke\npython scripts/verify_no_pii.py --staged",
       "labels": [
         "help wanted",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 桌面端",
         "模块: 界面",
         "类型: 桌面端"
       ],
-      "assignees": [],
-      "comments": 0,
+      "assignees": [
+        {
+          "login": "komariChikaA",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/189956456?v=4",
+          "url": "https://github.com/komariChikaA"
+        }
+      ],
+      "comments": 2,
       "createdAt": "2026-12-02T05:00:32Z",
-      "updatedAt": "2026-12-02T05:00:32Z"
+      "updatedAt": "2026-12-02T11:02:46Z"
     },
     {
       "number": 10,
@@ -549,8 +555,8 @@
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/13",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/13#new_comment_field",
       "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "status": "claimed",
+      "statusLabel": "开发中",
       "track": "tooling",
       "trackLabel": "工具链与工程",
       "difficulty": "good-first",
@@ -573,15 +579,21 @@
       "labels": [
         "help wanted",
         "good first issue",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 插件",
         "模块: 工程CI",
         "类型: 插件"
       ],
-      "assignees": [],
-      "comments": 0,
+      "assignees": [
+        {
+          "login": "xr233",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/44487435?v=4",
+          "url": "https://github.com/xr233"
+        }
+      ],
+      "comments": 2,
       "createdAt": "2026-12-02T05:00:45Z",
-      "updatedAt": "2026-12-02T05:00:45Z"
+      "updatedAt": "2026-12-02T09:21:11Z"
     },
     {
       "number": 14,
@@ -749,8 +761,15 @@
       "login": "kajimi16",
       "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
       "url": "https://github.com/kajimi16",
-      "commits": 244,
-      "mergedPrs": 4
+      "commits": 245,
+      "mergedPrs": 5
+    },
+    {
+      "login": "komariChikaA",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/189956456?v=4",
+      "url": "https://github.com/komariChikaA",
+      "commits": 1,
+      "mergedPrs": 1
     }
   ]
 }

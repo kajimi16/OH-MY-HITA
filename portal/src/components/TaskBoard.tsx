@@ -67,13 +67,8 @@ export function TaskBoard({
 }: TaskBoardProps) {
   return (
     <section id="tasks" className="space-y-4">
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
-        <div>
-          <h2 className="text-base sm:text-lg font-semibold">任务领取台</h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--fg-muted)' }}>
-            点击任意卡片查看完整验收标准、入口文件与验证命令；支持一键复制 AI 编码代理任务包
-          </p>
-        </div>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <h2 className="text-base sm:text-lg font-semibold">任务领取台</h2>
 
         <div className="relative w-full md:w-72">
           <Search
@@ -218,20 +213,13 @@ export function TaskBoard({
                   </span>
                 </div>
 
-                <h3 className="font-semibold text-sm leading-snug">{task.title}</h3>
-                <p className="text-xs leading-relaxed line-clamp-2" style={{ color: 'var(--fg-muted)' }}>
-                  {task.summary}
-                </p>
+                <h3 className="font-semibold text-sm sm:text-[15px] leading-snug">{task.title}</h3>
               </div>
 
               <div
-                className="pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
+                className="pt-2.5 border-t flex items-center justify-end gap-2 text-xs"
                 style={{ borderColor: 'var(--border)' }}
               >
-                <span className="font-mono truncate max-w-[230px]" style={{ color: 'var(--fg-muted)' }}>
-                  {task.entries[0] || task.module}
-                </span>
-
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"

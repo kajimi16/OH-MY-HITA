@@ -1,4 +1,4 @@
-import { Award, ExternalLink, Layers } from 'lucide-react'
+import { ExternalLink, Layers, Users } from 'lucide-react'
 import type { CommunitySnapshot } from '../types'
 
 interface LeaderboardAndReposProps {
@@ -8,77 +8,44 @@ interface LeaderboardAndReposProps {
 export function LeaderboardAndRepos({ data }: LeaderboardAndReposProps) {
   return (
     <section id="leaderboard" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      {/* 贡献者榜单 */}
+      {/* 社区贡献者墙 */}
       <div
         className="p-5 rounded-xl border space-y-3"
         style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Award className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <h2 className="text-base font-semibold">贡献者榜</h2>
-          </div>
-          <a
-            href={`${data.repoUrl}/graphs/contributors`}
-            target="_blank"
-            rel="noreferrer"
-            className="text-xs inline-flex items-center gap-1 hover:underline"
-            style={{ color: 'var(--fg-muted)' }}
-          >
-            <span>完整统计</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
+        <div className="flex items-center gap-2">
+          <Users className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+          <h2 className="text-base font-semibold">社区贡献者</h2>
         </div>
 
-        <div className="space-y-2">
-          {data.contributors.slice(0, 8).map((c, idx) => (
+        <div className="flex flex-wrap gap-2.5">
+          {data.contributors.map((c) => (
             <a
               key={c.login}
               href={c.url}
               target="_blank"
               rel="noreferrer"
-              className="p-2.5 rounded-lg border flex items-center justify-between gap-3 transition hover:opacity-90"
+              className="px-3 py-2 rounded-full border inline-flex items-center gap-2.5 transition hover:opacity-85"
               style={{ backgroundColor: 'var(--surface-sub)', borderColor: 'var(--border)' }}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="font-mono font-bold text-xs w-6 text-center" style={{ color: 'var(--accent)' }}>
-                  #{idx + 1}
-                </span>
-                {c.avatarUrl ? (
-                  <img src={c.avatarUrl} alt={c.login} className="w-7 h-7 rounded-full border shrink-0" style={{ borderColor: 'var(--border)' }} />
-                ) : (
-                  <div className="w-7 h-7 rounded-full border shrink-0 flex items-center justify-center text-xs font-mono" style={{ borderColor: 'var(--border)' }}>
-                    {c.login.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="font-semibold text-xs sm:text-sm truncate">{c.login}</div>
-                  <div className="text-xs" style={{ color: 'var(--fg-muted)' }}>
-                    已合并 {c.mergedPrs} 个 PR · {c.commits} 次提交
-                  </div>
+              {c.avatarUrl ? (
+                <img
+                  src={c.avatarUrl}
+                  alt={c.login}
+                  className="w-7 h-7 rounded-full border shrink-0"
+                  style={{ borderColor: 'var(--border)' }}
+                />
+              ) : (
+                <div
+                  className="w-7 h-7 rounded-full border shrink-0 flex items-center justify-center text-xs font-mono"
+                  style={{ borderColor: 'var(--border)' }}
+                >
+                  {c.login.slice(0, 2).toUpperCase()}
                 </div>
-              </div>
-              <span
-                className="px-2 py-0.5 rounded border text-xs font-mono shrink-0"
-                style={{
-                  backgroundColor: 'var(--surface)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--fg-muted)',
-                }}
-              >
-                {c.commits} commits
-              </span>
+              )}
+              <span className="font-medium text-xs sm:text-sm">{c.login}</span>
             </a>
           ))}
-
-          <a
-            href="#tasks"
-            className="p-2.5 rounded-lg border border-dashed flex items-center justify-between gap-2 text-xs transition hover:opacity-85"
-            style={{ borderColor: 'var(--border-strong)', color: 'var(--fg-muted)' }}
-          >
-            <span>✨ 虚位以待：认领首个任务并合入 PR，你的头像将自动上榜</span>
-            <span className="font-semibold" style={{ color: 'var(--accent)' }}>去挑任务 ↑</span>
-          </a>
         </div>
       </div>
 

@@ -132,14 +132,7 @@ export function App() {
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         <HeroMetrics data={data} />
-        <RoadmapSection
-          data={data}
-          activeTrack={track}
-          onSelectTrack={(tr) => {
-            setTrack(tr)
-            document.getElementById('tasks')?.scrollIntoView({ behavior: 'smooth' })
-          }}
-        />
+        <RoadmapSection data={data} />
         <TaskBoard
           tasks={filteredTasks}
           track={track}
@@ -160,7 +153,7 @@ export function App() {
         className="border-t py-4 px-4 text-center text-xs"
         style={{ borderColor: 'var(--border)', color: 'var(--fg-muted)' }}
       >
-        OH-MY-HITA（MIT License） · 数据自动同步自 GitHub Issues &amp; Releases · 支持人类与 AI 编码代理协同共创
+        OH-MY-HITA · MIT License
       </footer>
 
       <TaskDrawer
