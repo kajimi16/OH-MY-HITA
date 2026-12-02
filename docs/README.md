@@ -11,6 +11,8 @@
 | `../CONTRIBUTING.md` | 社区协作流程、`/认领` 规则、本地调试与 PR 规范 |
 | `../AGENTS.md` | 编程代理与贡献者架构红线、隐私红线与测试命令 |
 | `../portal/` | 社区任务大厅（[线上门户](https://kajimi16.github.io/OH-MY-HITA/)） |
+| `docs/README.md` | 本索引 |
+| `desktop-first-plugin.md` | 《10 分钟写出你的第一个桌面 JAR 插件》中文教程：目录结构、`desktop-api` 契约、`plugin.json` 清单、打包与宿主调试、`DESKTOP_API_VERSION` 规则与 Android SDK 边界 |
 | `dev-debugging.md` | T1 插件装载流程、本地联调命令、`:packageProviderDex` 与内置边界 |
 | `../API清单.md` | 教务接口调研记录（部分为历史手工验证，不是稳定契约） |
 | `porting-status.md` | 当前仓库状态（顶部）与历史页面验收快照 |
