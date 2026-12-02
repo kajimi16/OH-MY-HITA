@@ -2,12 +2,21 @@
 
 插件只依赖 `:api`（以及它导出的 `:model`），不依赖宿主。
 
-```
+```text
 :api     契约：Plugin / PluginContext / ServiceKey / NavEntry / SearchTab / SyncCodec / ThemeController
 :model   共享数据模型：Timetable / EventItem / TermSubject …
 :kernel  内核：装载、卸载、注册表回滚（不依赖 Android，可单测）
 :app     宿主：UI、Worker、Widget
 ```
+
+## 当前版本与契约演进
+
+- **Android 宿主契约**：`HITA_API_VERSION = 15`（定义于 `api/src/main/java/com/stupidtree/hita/api/Plugin.kt`），公开 ABI 基线由 `api/api-abi.txt` 与 `:verifyApiAbi` 守卫。
+  - API 11：新增 `HostEnvironmentService`，运行时插件安装期可获取 `applicationContext`。
+  - API 12：新增 `CampusService`、`TodoService`。
+  - API 14：新增 EAS DTO 数据与 UI 契约（纯加法）。
+  - API 15：P1 依赖管理器与清单 v2 契约支持（纯加法，`api-abi.txt` 未变；依赖解析规范见 [插件依赖管理器设计](../plans/2026-11-28-plugin-dependency-manager.md)）。
+- **桌面端契约（独立演进）**：Compose Desktop 使用纯 JVM 契约 `DESKTOP_API_VERSION = 1`（`desktop-api/src/main/kotlin/com/stupidtree/hita/desktop/api/DesktopPlugin.kt`），插件只依赖 `:desktop-api` 与 `:core-api`，禁止引入 Android SDK。
 
 ## Plugin
 
