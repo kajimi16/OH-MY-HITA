@@ -10,6 +10,7 @@ export interface Assignee {
 
 export interface CommunityTask {
   number: number
+  kind?: 'task' | 'bug'
   title: string
   rawTitle: string
   url: string

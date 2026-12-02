@@ -3,6 +3,7 @@ package com.stupidtree.hita.desktop
 import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableSnapshotDto
+import com.stupidtree.hita.desktop.data.DesktopPaths
 import com.stupidtree.hita.desktop.data.IcsImportOutcome
 import com.stupidtree.hita.desktop.data.IcsImporter
 import com.stupidtree.hita.desktop.data.TimetableBundle
@@ -15,16 +16,12 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 
-/** `$XDG_DATA_HOME/oh-my-hita`；无 XDG_DATA_HOME 时退回 `~/.local/share`。 */
-fun resolveDataDir(): File {
-    val xdg = System.getenv("XDG_DATA_HOME")?.trim()?.takeIf { it.isNotEmpty() }
-    val base = xdg?.let(::File) ?: File(System.getProperty("user.home"), ".local/share")
-    return File(base, "oh-my-hita").apply { mkdirs() }
-}
+/** 应用数据目录：优先 `XDG_DATA_HOME`，否则按平台走 `%LOCALAPPDATA%` / `Application Support` / `~/.local/share`。 */
+fun resolveDataDir(): File = DesktopPaths.resolveDataDir().toFile().apply { mkdirs() }
 
-fun defaultDatabaseFile(): File = File(resolveDataDir(), "hita.db")
+fun defaultDatabaseFile(): File = DesktopPaths.databaseFile(resolveDataDir().toPath()).toFile()
 
-fun defaultConfigFile(): File = File(resolveDataDir(), "desktop-config.json")
+fun defaultConfigFile(): File = DesktopPaths.configFile(resolveDataDir().toPath()).toFile()
 
 fun emptyTimetableBundle(): TimetableBundle =
     TimetableBundle(snapshot = TimetableSnapshotDto(schemaVersion = 1, timetables = emptyList()))

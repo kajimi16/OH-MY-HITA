@@ -2,9 +2,11 @@ package com.stupidtree.hita.desktop
 
 import androidx.compose.material.Colors
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Typography
 import androidx.compose.material.darkColors
 import androidx.compose.material.lightColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import com.stupidtree.hita.desktop.data.DesktopThemeMode
 
@@ -44,8 +46,10 @@ internal fun DesktopTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = if (themeMode.isDark) DarkDesktopColors else LightDesktopColors
+    val typography = remember { Typography(defaultFontFamily = resolveDesktopFontFamily()) }
     MaterialTheme(
         colors = colors,
+        typography = typography,
         content = content,
     )
 }

@@ -183,6 +183,18 @@ export function TaskBoard({
                     <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>
                       #{task.number}
                     </span>
+                    {(task.kind === 'bug' || task.labels.includes('bug')) && (
+                      <span
+                        className="px-2 py-0.5 rounded-full border text-xs font-medium"
+                        style={{
+                          backgroundColor: 'var(--adv-bg)',
+                          color: 'var(--adv-fg)',
+                          borderColor: 'var(--adv-border)',
+                        }}
+                      >
+                        Bug 修复
+                      </span>
+                    )}
                     <span className="px-2 py-0.5 rounded-full border text-xs" style={difficultyBadgeStyle(task.difficulty)}>
                       {task.difficultyLabel}
                     </span>

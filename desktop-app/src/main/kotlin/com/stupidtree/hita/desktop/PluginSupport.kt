@@ -1,16 +1,13 @@
 package com.stupidtree.hita.desktop
 
 import com.stupidtree.hita.desktop.api.DesktopPlugin
+import com.stupidtree.hita.desktop.data.DesktopPaths
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import com.stupidtree.hita.desktop.host.InstalledPluginStore
 import java.io.File
 
-/** `$XDG_DATA_HOME/oh-my-hita/plugins`；无 XDG_DATA_HOME 时退回 `~/.local/share`。 */
-fun resolvePluginsDir(): File {
-    val xdg = System.getenv("XDG_DATA_HOME")?.trim()?.takeIf { it.isNotEmpty() }
-    val base = xdg?.let(::File) ?: File(System.getProperty("user.home"), ".local/share")
-    return File(base, "oh-my-hita/plugins").apply { mkdirs() }
-}
+/** 应用插件目录：优先 `XDG_DATA_HOME`，否则按平台落盘到 `oh-my-hita/plugins`。 */
+fun resolvePluginsDir(): File = DesktopPaths.pluginsDir(DesktopPaths.resolveDataDir()).toFile().apply { mkdirs() }
 
 /**
  * 把用户选择的 JAR 复制进插件目录后安装，使 installed.json 指向稳定副本。

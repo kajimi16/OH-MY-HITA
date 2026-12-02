@@ -1,0 +1,55 @@
+// 官方 *-core dex 运行时插件共享构建约定（Monorepo gradle/official-dex-plugin.gradle）。
+// 在 core/<slug>/build.gradle 末尾引入：
+//   apply from: rootProject.file('gradle/official-dex-plugin.gradle')
+// 产出：build/dist/<slug>.dex + build/dist/plugin.json
+
+def resolveAndroidSdk = {
+    def props = new Properties()
+    def localProps = rootProject.file('local.properties')
+    if (localProps.exists()) localProps.withInputStream { props.load(it) }
+    props.getProperty('sdk.dir') ?: System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+}
+
+tasks.register('packageDexJar', Jar) {
+    dependsOn 'compileDebugKotlin', 'compileDebugJavaWithJavac'
+    from layout.buildDirectory.dir('tmp/kotlin-classes/debug')
+    from layout.buildDirectory.dir('intermediates/javac/debug/compileDebugJavaWithJavac/classes')
+    archiveFileName = "${project.name}-classes.jar"
+    destinationDirectory = layout.buildDirectory.dir('dist')
+}
+
+tasks.register('packageDexDist') {
+    group = 'distribution'
+    description = 'Packages plugin dex and v2 plugin.json into build/dist/'
+    dependsOn 'packageDexJar'
+    doLast {
+        def sdk = resolveAndroidSdk()
+        if (!sdk) throw new GradleException('找不到 Android SDK，请配置 ANDROID_HOME 或 local.properties')
+        def distDir = layout.buildDirectory.dir('dist').get().asFile
+        def d8 = new File(sdk, 'build-tools/35.0.0/d8')
+        def androidJar = new File(sdk, 'platforms/android-35/android.jar')
+        def rJar = layout.buildDirectory.file('intermediates/compile_r_class_jar/debug/generateDebugRFile/R.jar').get().asFile
+        def classesJar = new File(distDir, "${project.name}-classes.jar")
+        def tmpDexDir = new File(distDir, 'dex-tmp')
+        tmpDexDir.deleteDir()
+        tmpDexDir.mkdirs()
+
+        def inputs = [classesJar]
+        if (rJar.exists()) inputs << rJar
+
+        exec {
+            commandLine([d8.absolutePath, '--lib', androidJar.absolutePath, '--min-api', '23', '--output', tmpDexDir.absolutePath] + inputs*.absolutePath)
+        }
+        def classesDex = new File(tmpDexDir, 'classes.dex')
+        if (!classesDex.exists()) throw new GradleException('未生成 classes.dex')
+
+        def slug = project.projectDir.name
+        new File(distDir, "${slug}.dex").bytes = classesDex.bytes
+        def manifest = file('src/main/assets/plugin.json')
+        if (!manifest.exists()) {
+            throw new GradleException("缺少插件清单：${manifest.absolutePath}")
+        }
+        new File(distDir, 'plugin.json').setText(manifest.getText('UTF-8'), 'UTF-8')
+        println "DIST_ARTIFACT ${new File(distDir, "${slug}.dex").absolutePath}"
+    }
+}

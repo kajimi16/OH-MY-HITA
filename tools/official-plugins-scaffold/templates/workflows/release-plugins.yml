@@ -1,0 +1,176 @@
+name: Release Changed Plugins to Registry v2
+
+# 在 oh-my-hita/official-plugins 中使用：复制为 .github/workflows/release-plugins.yml
+# 需在仓库 Secrets 配置 REGISTRY_PUSH_TOKEN（具备推送 oh-my-hita/registry 与创建 PR 权限的细粒度 PAT）。
+# 功能：
+# 1. 按 paths 过滤定位改动插件目录（core/* -> .dex，ui/* -> .apk），支持 workflow_dispatch 指定单插件；
+# 2. 为每个变更插件打包产物、校验 v2 清单（requiresApi >= 15 + dependencies）、计算 sha256；
+# 3. 在本仓发布独立 Tag Release（<slug>-v<version>）；
+# 4. 自动向 oh-my-hita/registry 更新 registry/index.json 并提起 PR。
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'core/**'
+      - 'ui/**'
+      - 'gradle/**'
+      - 'catalog/plugins-manifest.json'
+  workflow_dispatch:
+    inputs:
+      plugin_slug:
+        description: "可选：只发版单个插件 slug（例如 ui-score 或 eas-core）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.changed.outputs.matrix }}
+      has_changes: ${{ steps.changed.outputs.has_changes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute release matrix
+        id: changed
+        run: |
+          if [ -n "${{ inputs.plugin_slug }}" ]; then
+            MATRIX=$(python3 scripts/detect_changed_plugins.py --only "${{ inputs.plugin_slug }}")
+          elif [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            MATRIX=$(python3 scripts/detect_changed_plugins.py --base "${{ github.event.before }}" --head "${{ github.sha }}")
+          else
+            MATRIX='{"include":[]}'
+          fi
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          COUNT=$(python3 -c 'import json,sys; print(len(json.loads(sys.argv[1])["include"]))' "$MATRIX")
+          echo "has_changes=$([ "$COUNT" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  build-and-release:
+    needs: detect
+    if: needs.detect.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.detect.outputs.matrix) }}
+    outputs:
+      released_count: ${{ steps.meta.outputs.released }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android SDK 35 & Build Tools
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK/platforms/android-35" ] || [ ! -d "$SDK/build-tools/35.0.0" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+          fi
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build ${{ matrix.slug }} artifact (${{ matrix.type }})
+        run: ./gradlew "${{ matrix.gradleProject }}:${{ matrix.gradleDistTask }}" --console=plain
+
+      - name: Validate v2 manifest & prepare release metadata
+        id: meta
+        run: |
+          MANIFEST="${{ matrix.dir }}/build/dist/plugin.json"
+          ARTIFACT="${{ matrix.dir }}/build/dist/${{ matrix.slug }}${{ matrix.artifactExt }}"
+          python3 scripts/prepare_release_entry.py --manifest "$MANIFEST" --verify-only
+          VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$MANIFEST")
+          TAG="${{ matrix.slug }}-v${VERSION}"
+          ASSET_NAME="${{ matrix.slug }}${{ matrix.artifactExt }}"
+          URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${ASSET_NAME}"
+          mkdir -p staged-entries
+          python3 scripts/prepare_release_entry.py \
+            --manifest "$MANIFEST" \
+            --artifact "$ARTIFACT" \
+            --download-url "$URL" > "staged-entries/${{ matrix.slug }}.json"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          echo "released=1" >> "$GITHUB_OUTPUT"
+
+      - name: Publish per-plugin GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          FILE="${{ steps.meta.outputs.artifact }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+          else
+            gh release create "$TAG" "$FILE" --title "$TAG" --notes "自动发布官方插件 ${{ matrix.slug }} v${{ steps.meta.outputs.version }}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: registry-entry-${{ matrix.slug }}
+          path: staged-entries/${{ matrix.slug }}.json
+
+  sync-registry-pr:
+    needs: [detect, build-and-release]
+    if: always() && needs.build-and-release.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: official-plugins
+
+      - uses: actions/checkout@v4
+        with:
+          repository: oh-my-hita/registry
+          token: ${{ secrets.REGISTRY_PUSH_TOKEN }}
+          path: registry-repo
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: registry-entry-*
+          path: downloaded-entries
+          merge-multiple: true
+
+      - name: Merge v2 entries into registry/index.json & open PR
+        env:
+          GH_TOKEN: ${{ secrets.REGISTRY_PUSH_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import glob, json, pathlib, sys
+          sys.path.insert(0, "official-plugins/scripts")
+          from prepare_release_entry import merge_into_registry_index
+
+          index_path = pathlib.Path("registry-repo/registry/index.json")
+          data = json.loads(index_path.read_text(encoding="utf-8"))
+          for f in sorted(glob.glob("downloaded-entries/*.json")):
+              entry = json.loads(pathlib.Path(f).read_text(encoding="utf-8"))
+              data = merge_into_registry_index(data, entry)
+          index_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          PY
+
+          cd registry-repo
+          git config user.name "oh-my-hita-bot"
+          git config user.email "bot@oh-my-hita.local"
+          BRANCH="sync/official-plugins-${{ github.run_id }}"
+          git checkout -b "$BRANCH"
+          git add registry/index.json
+          if git diff --cached --quiet; then
+            echo "registry/index.json 无变更，跳过提 PR"
+            exit 0
+          fi
+          git commit -m "chore(registry): 同步 official-plugins 增量发版 (${{ github.sha }})"
+          git push -u origin "$BRANCH"
+          gh pr create \
+            --repo oh-my-hita/registry \
+            --base main \
+            --head "$BRANCH" \
+            --title "chore(registry): 同步官方插件增量更新 (v2)" \
+            --body "由 \`${{ github.repository }}\` 工作流自动生成，已携带 schema=2、dependencies 与真实 sha256。"

@@ -16,7 +16,7 @@ on:
   issues:
     types: [ opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned ]
   workflow_run:
-    workflows: ["Issue 认领助手"]
+    workflows: ["Issue 认领助手", "Bug 自动转任务"]
     types: [ completed ]
   schedule:
     - cron: '0 */6 * * *'

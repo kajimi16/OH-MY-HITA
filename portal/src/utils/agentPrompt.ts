@@ -16,10 +16,16 @@ export function buildAgentPrompt(task: CommunityTask, repo = 'kajimi16/OH-MY-HIT
     ? verify
     : `${verify}\n   python scripts/verify_no_pii.py --staged`
 
+  const isBug = task.kind === 'bug' || task.labels.includes('bug')
+  const headerLine = isBug
+    ? `请帮我修复 ${repo} 的社区 Bug 任务 #${task.number}：${task.title}`
+    : `请帮我完成 ${repo} 的社区任务 #${task.number}：${task.title}`
+  const bodyLabel = isBug ? '问题复现与背景：' : '任务背景与目标：'
+
   return [
-    `请帮我完成 ${repo} 的社区任务 #${task.number}：${task.title}`,
+    headerLine,
     '',
-    '任务背景与目标：',
+    bodyLabel,
     task.goal || task.summary,
     '',
     '执行规范：',

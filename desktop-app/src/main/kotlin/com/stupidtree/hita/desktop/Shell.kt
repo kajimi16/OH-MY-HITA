@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -318,9 +319,9 @@ private fun TimetableGrid(
     val line = MaterialTheme.colors.onSurface.copy(alpha = 0.16f)
     val headerBg = MaterialTheme.colors.onSurface.copy(alpha = 0.04f)
     val eventBg = MaterialTheme.colors.primary.copy(alpha = 0.12f)
-    Column(modifier.border(1.dp, line)) {
-        Row(Modifier.fillMaxWidth().weight(1f)) {
-            Box(Modifier.width(40.dp).fillMaxHeight().background(headerBg).border(0.5.dp, line))
+    Column(modifier.border(1.dp, line).verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().height(34.dp)) {
+            Box(Modifier.width(48.dp).fillMaxHeight().background(headerBg).border(0.5.dp, line))
             for (day in 0..6) {
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight().background(headerBg).border(0.5.dp, line),
@@ -328,8 +329,8 @@ private fun TimetableGrid(
                 ) {
                     Text(
                         "${DAY_NAMES[day]}\n${dateLabel(week.startMillis + day * DAY_MILLIS)}",
-                        fontSize = 7.sp,
-                        lineHeight = 8.sp,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                     )
@@ -337,15 +338,15 @@ private fun TimetableGrid(
             }
         }
         periods.forEachIndexed { index, period ->
-            Row(Modifier.fillMaxWidth().weight(1f)) {
+            Row(Modifier.fillMaxWidth().height(44.dp)) {
                 Box(
-                    modifier = Modifier.width(40.dp).fillMaxHeight().background(headerBg).border(0.5.dp, line),
+                    modifier = Modifier.width(48.dp).fillMaxHeight().background(headerBg).border(0.5.dp, line),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         "${index + 1}\n${"%02d:%02d".format(period.fromHour, period.fromMinute)}",
-                        fontSize = 7.sp,
-                        lineHeight = 8.sp,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                     )
@@ -358,7 +359,7 @@ private fun TimetableGrid(
                         Modifier.weight(1f).fillMaxHeight()
                     }
                     Box(
-                        modifier = cellModifier.border(0.5.dp, line).padding(1.dp),
+                        modifier = cellModifier.border(0.5.dp, line).padding(3.dp),
                     ) {
                         if (events.isNotEmpty()) {
                             Text(
@@ -367,9 +368,9 @@ private fun TimetableGrid(
                                         ?.let { "${event.name}\n$it" }
                                         ?: event.name
                                 },
-                                fontSize = 7.sp,
-                                lineHeight = 8.sp,
-                                maxLines = 2,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                maxLines = 3,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -489,6 +490,7 @@ private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
 
 private fun pickFile(title: String, extension: String): File? {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+    dialog.file = "*$extension"
     dialog.setFilenameFilter { _, name -> name.endsWith(extension, ignoreCase = true) }
     dialog.isVisible = true
     val name = dialog.file ?: return null
