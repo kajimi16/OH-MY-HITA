@@ -191,10 +191,17 @@ object TimetableTransferCodec {
                 teacher = TimetableIcsCodec.sanitizeField(sub.teacher),
             )
         } + extraSubjects
+        // 旧版 JSON 没有 eventDetails；Gson 也可能读入可空值，需在这里归一化。
+        val rawDetails: Map<String, DesktopEventDetails?>? = bundle.eventDetails
+        val normalizedIds = normalizedEvents.mapTo(hashSetOf()) { it.id }
         return TimetableBundle(
             snapshot = bundle.snapshot,
             subjects = normalizedSubjects.distinctBy { it.id },
             events = normalizedEvents,
+            eventDetails = rawDetails.orEmpty().mapNotNull { (id, details) ->
+                if (details == null || id !in normalizedIds) null
+                else id to DesktopEventDetails(details.note.orEmpty().take(2000), details.manual)
+            }.toMap(),
         )
     }
 
@@ -232,6 +239,7 @@ object TimetableMerger {
                 targetTimetable = inTimetable,
                 incomingSubjects = incoming.subjects,
                 incomingEvents = incoming.events,
+                incomingDetails = incoming.eventDetails,
             )
             return TimetableMergeResult(
                 bundle = normalized,
@@ -258,6 +266,7 @@ object TimetableMerger {
                 targetTimetable = inTimetable.copy(id = targetId, name = targetName),
                 incomingSubjects = incoming.subjects,
                 incomingEvents = incoming.events,
+                incomingDetails = incoming.eventDetails,
             )
             val combined = TimetableBundle(
                 snapshot = TimetableSnapshotDto(
@@ -266,6 +275,9 @@ object TimetableMerger {
                 ),
                 subjects = (single.subjects + otherSubjects).distinctBy { it.id },
                 events = (single.events + otherEvents).sortedWith(compareBy<EventDto> { it.from }.thenBy { it.id }),
+                eventDetails = existing.eventDetails.filterKeys(otherEvents.mapTo(hashSetOf()) { it.id }::contains) +
+                    single.eventDetails,
+
             )
             return TimetableMergeResult(
                 bundle = combined,
@@ -279,6 +291,7 @@ object TimetableMerger {
 
         // UPSERT 到已有 targetId 课表
         val targetEvents = existing.events.filter { it.timetableId == targetId }.toMutableList()
+        val detailsById = existing.eventDetails.toMutableMap()
         val subjectsByName = linkedMapOf<String, SubjectDto>()
         existing.subjects.filter { it.timetableId == targetId }.forEach { sub ->
             subjectsByName.putIfAbsent(sub.name, sub)
@@ -324,12 +337,16 @@ object TimetableMerger {
             if (matchIndex < 0) {
                 val safeId = ensureUniqueEventId(normalizedIn.id, targetEvents, otherEvents)
                 targetEvents += normalizedIn.copy(id = safeId)
+                incoming.eventDetails[rawIn.id]?.let { detailsById[safeId] = it }
                 matchedExistingIndices += targetEvents.lastIndex
                 added++
             } else {
                 matchedExistingIndices += matchIndex
                 val current = targetEvents[matchIndex]
-                if (sameEventContent(current, normalizedIn)) {
+                // 相同外部 UID/时间匹配不能更新用户在桌面手工创建的事项。
+                val keepLocal = detailsById[current.id]?.manual == true
+                if (!keepLocal) incoming.eventDetails[rawIn.id]?.let { detailsById[current.id] = it }
+                if (keepLocal || sameEventContent(current, normalizedIn)) {
                     skipped++
                 } else {
                     targetEvents[matchIndex] = current.copy(
@@ -370,6 +387,8 @@ object TimetableMerger {
             ),
             subjects = (subjectsByName.values + otherSubjects).distinctBy { it.id },
             events = (targetEvents + otherEvents).sortedWith(compareBy<EventDto> { it.from }.thenBy { it.id }),
+            eventDetails = detailsById,
+
         )
         return TimetableMergeResult(
             bundle = combined,
@@ -385,6 +404,7 @@ object TimetableMerger {
         targetTimetable: TimetableDto,
         incomingSubjects: List<SubjectDto>,
         incomingEvents: List<EventDto>,
+        incomingDetails: Map<String, DesktopEventDetails>,
     ): TimetableBundle {
         val targetId = targetTimetable.id
         val subjectsByName = linkedMapOf<String, SubjectDto>()
@@ -427,6 +447,7 @@ object TimetableMerger {
             snapshot = TimetableSnapshotDto(schemaVersion = 1, timetables = listOf(fixedTimetable)),
             subjects = subjectsByName.values.toList(),
             events = dedupedEvents,
+            eventDetails = incomingDetails.filterKeys(dedupedEvents.mapTo(hashSetOf()) { it.id }::contains),
         )
     }
 

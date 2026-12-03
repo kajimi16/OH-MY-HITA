@@ -4,6 +4,7 @@ import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableSnapshotDto
 import com.stupidtree.hita.desktop.data.DesktopPaths
+import com.stupidtree.hita.desktop.data.DesktopTimetableActions
 import com.stupidtree.hita.desktop.data.IcsImportOutcome
 import com.stupidtree.hita.desktop.data.IcsImporter
 import com.stupidtree.hita.desktop.data.TimetableBundle
@@ -16,6 +17,7 @@ import com.stupidtree.hitax.data.model.timetable.TimeMath
 import com.stupidtree.hitax.data.model.timetable.WEEK_MILLS
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
@@ -49,7 +51,7 @@ fun importIcsFile(store: TimetableStore, source: File): IcsImportOutcome {
         path = source.toPath(),
         fallbackTimetableId = stableFallbackId,
     )
-    val existing = runCatching { store.load() }.getOrDefault(emptyTimetableBundle())
+    val existing = store.load()
     val merged = TimetableMerger.merge(
         existing = existing,
         incoming = parsed.bundle,
@@ -89,7 +91,7 @@ fun importTimetableFile(
         }
         else -> throw IllegalArgumentException("请选择 .ics 或 .json 课表文件：${source.name}")
     }
-    val existing = runCatching { store.load() }.getOrDefault(emptyTimetableBundle())
+    val existing = store.load()
     val merged = TimetableMerger.merge(existing, incoming, strategy)
     store.save(merged.bundle)
     return merged
@@ -100,14 +102,21 @@ fun exportTimetableFile(
     bundle: TimetableBundle,
     target: File,
     timetableId: String? = null,
+    overwrite: Boolean = true,
 ) {
-    val content = if (target.name.endsWith(".json", ignoreCase = true)) {
-        TimetableTransferCodec.exportJson(bundle)
-    } else {
-        TimetableTransferCodec.exportIcs(bundle, timetableId)
+    val selected = timetableId?.let { DesktopTimetableActions.filterTo(bundle, it) } ?: bundle
+    val content = when (target.extension.lowercase()) {
+        "json" -> TimetableTransferCodec.exportJson(selected)
+        "ics" -> TimetableTransferCodec.exportIcs(selected, timetableId)
+        else -> throw IllegalArgumentException("请选择 .ics 或 .json 导出格式")
     }
     target.parentFile?.mkdirs()
-    Files.writeString(target.toPath(), content)
+    if (overwrite) Files.writeString(target.toPath(), content)
+    else try {
+        Files.writeString(target.toPath(), content, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+    } catch (_: java.nio.file.FileAlreadyExistsException) {
+        throw IllegalArgumentException("文件已存在，请选择其他名称")
+    }
 }
 
 /** 一周窗口：周一 00:00 起 7 天（本地时区）。 */

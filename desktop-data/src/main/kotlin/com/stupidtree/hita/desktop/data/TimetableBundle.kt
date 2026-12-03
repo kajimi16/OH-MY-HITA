@@ -15,4 +15,5 @@ data class TimetableBundle(
     val snapshot: TimetableSnapshotDto,
     val subjects: List<SubjectDto> = emptyList(),
     val events: List<EventDto> = emptyList(),
+    val eventDetails: Map<String, DesktopEventDetails> = emptyMap(),
 )
