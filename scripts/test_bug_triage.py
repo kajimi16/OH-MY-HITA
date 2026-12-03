@@ -13,7 +13,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from generate_community_data import compute_stages, issue_to_task  # noqa: E402
+from generate_community_data import compute_stages, issue_to_task, merge_contributors  # noqa: E402
 from triage_bug_issue import (  # noqa: E402
     NEEDS_INFO_MARKER,
     PII_BLOCKED_MARKER,
@@ -294,6 +294,34 @@ class CommunityDataBugParsingTests(unittest.TestCase):
         stage_1 = next(s for s in stages if s["id"] == "stage-1")
         self.assertEqual(1, stage_1["total"])
         self.assertEqual(1, stage_1["done"])
+
+    def test_merge_contributors_adds_recent_pr_authors_and_excludes_bots(self) -> None:
+        raw_contribs = [
+            {
+                "login": "kajimi16",
+                "type": "User",
+                "avatar_url": "https://avatars.githubusercontent.com/u/1",
+                "html_url": "https://github.com/kajimi16",
+                "contributions": 42,
+            },
+            {
+                "login": "github-actions[bot]",
+                "type": "Bot",
+                "contributions": 5,
+            },
+        ]
+        closed_prs = [
+            {"merged_at": "2026-12-03T03:27:00Z", "user": {"login": "xr233", "type": "User", "avatar_url": "https://a/2", "html_url": "https://github.com/xr233"}},
+            {"merged_at": "2026-12-03T02:00:00Z", "user": {"login": "kajimi16", "type": "User", "avatar_url": "https://a/1", "html_url": "https://github.com/kajimi16"}},
+            {"merged_at": None, "user": {"login": "abandoned", "type": "User"}},
+            {"merged_at": "2026-12-03T01:00:00Z", "user": {"login": "dependabot[bot]", "type": "Bot"}},
+        ]
+        merged = merge_contributors(raw_contribs, closed_prs)
+        logins = [c["login"] for c in merged]
+        self.assertEqual(["kajimi16", "xr233"], logins)
+        self.assertEqual(1, merged[0]["mergedPrs"])
+        self.assertEqual(1, merged[1]["mergedPrs"])
+        self.assertEqual("https://a/2", merged[1]["avatarUrl"])
 
 
 if __name__ == "__main__":

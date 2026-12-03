@@ -10,13 +10,12 @@ permissions:
   issues: read
   pull-requests: read
 
-concurrency:
-  group: pages-portal-prod
-  cancel-in-progress: true
-
 jobs:
   publish:
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages-portal-prod
+      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

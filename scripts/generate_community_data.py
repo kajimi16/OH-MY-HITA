@@ -311,6 +311,60 @@ def compute_stages(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+def merge_contributors(
+    raw_contribs: List[Dict[str, Any]],
+    closed_prs: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """合并 `/contributors` 统计与已合入 PR 作者，确保新合入贡献者零延迟上墙。"""
+    merged_prs_by_user: Dict[str, int] = {}
+    pr_profile_by_user: Dict[str, Dict[str, str]] = {}
+    for pr in closed_prs or []:
+        user = pr.get("user") or {}
+        login = user.get("login")
+        if not pr.get("merged_at") or not login or user.get("type") == "Bot":
+            continue
+        merged_prs_by_user[login] = merged_prs_by_user.get(login, 0) + 1
+        pr_profile_by_user.setdefault(
+            login,
+            {
+                "avatarUrl": user.get("avatar_url", ""),
+                "url": user.get("html_url", ""),
+            },
+        )
+
+    contributors: List[Dict[str, Any]] = []
+    seen_logins = set()
+    for c in raw_contribs or []:
+        if c.get("type") == "Bot":
+            continue
+        login = c.get("login")
+        if not login or login in seen_logins:
+            continue
+        seen_logins.add(login)
+        contributors.append({
+            "login": login,
+            "avatarUrl": c.get("avatar_url", ""),
+            "url": c.get("html_url", ""),
+            "commits": c.get("contributions", 0),
+            "mergedPrs": merged_prs_by_user.get(login, 0),
+        })
+
+    extra_logins = sorted(
+        (login for login in merged_prs_by_user if login not in seen_logins),
+        key=lambda login: (-merged_prs_by_user[login], login.lower()),
+    )
+    for login in extra_logins:
+        profile = pr_profile_by_user.get(login, {})
+        contributors.append({
+            "login": login,
+            "avatarUrl": profile.get("avatarUrl", ""),
+            "url": profile.get("url", ""),
+            "commits": 0,
+            "mergedPrs": merged_prs_by_user[login],
+        })
+    return contributors
+
+
 def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     raw_issues: List[Dict[str, Any]] = []
     page = 1
@@ -367,33 +421,20 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     except Exception:
         pass
 
-    # 贡献者与已合入 PR 统计
-    merged_prs_by_user: Dict[str, int] = {}
+    # 贡献者与已合入 PR 统计（同时补充刚合入但尚未被 GitHub /contributors 缓存收录的作者）
+    closed_prs: List[Dict[str, Any]] = []
     try:
         closed_prs = api_get("/pulls?state=closed&per_page=100", token)
-        for pr in closed_prs:
-            if pr.get("merged_at") and pr.get("user"):
-                login = pr["user"]["login"]
-                merged_prs_by_user[login] = merged_prs_by_user.get(login, 0) + 1
     except Exception:
-        pass
+        closed_prs = []
 
-    contributors: List[Dict[str, Any]] = []
+    raw_contribs: List[Dict[str, Any]] = []
     try:
         raw_contribs = api_get("/contributors?per_page=30", token)
-        for c in raw_contribs:
-            if c.get("type") == "Bot":
-                continue
-            login = c["login"]
-            contributors.append({
-                "login": login,
-                "avatarUrl": c.get("avatar_url", ""),
-                "url": c.get("html_url", ""),
-                "commits": c.get("contributions", 0),
-                "mergedPrs": merged_prs_by_user.get(login, 0),
-            })
     except Exception:
-        pass
+        raw_contribs = []
+
+    contributors = merge_contributors(raw_contribs, closed_prs)
 
     # 计算路线图各赛道与阶段进度
     track_meta = [
