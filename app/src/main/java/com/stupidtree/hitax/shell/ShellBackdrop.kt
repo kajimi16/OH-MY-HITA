@@ -40,19 +40,19 @@ fun ShellBackdrop(style: String, dark: Boolean) {
                 drawRect(
                     Brush.verticalGradient(
                         if (dark) listOf(Color(0xFF080B10), Color(0xFF111823), Color(0xFF0C1017))
-                        else listOf(Color(0xFFF5F9FE), Color(0xFFEAF3FC), Color(0xFFE0EFFC))
+                        else listOf(Color(0xFFF5F9FE), Color(0xFFEAF3FC), Color(0xFFEFF7FF))
                     )
                 )
                 // Matches upstream AppleGlassBackground atmosphere overlay.
                 drawRect(
-                    Brush.verticalGradient(
+                    Brush.linearGradient(
                         if (dark) listOf(
-                            Color.White.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.28f),
                             Color.Transparent,
-                            Color(0xFF6FB3F2).copy(alpha = 0.12f),
+                            Color(0xFF0A6CD6).copy(alpha = 0.12f),
                         ) else listOf(
                             Color.White.copy(alpha = 0.20f),
-                            Color(0xFF3390EC).copy(alpha = 0.045f),
+                            Color(0xFF007AFF).copy(alpha = 0.045f),
                             Color(0xFF9CCBFA).copy(alpha = 0.16f),
                         )
                     )

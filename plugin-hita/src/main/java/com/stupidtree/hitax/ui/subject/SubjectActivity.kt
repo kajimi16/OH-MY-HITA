@@ -352,7 +352,8 @@ class SubjectActivity : BaseActivity<SubjectViewModel, ActivitySubjectBinding>()
 
     override fun onStart() {
         super.onStart()
-        intent.getStringExtra("subjectId")?.let { viewModel.startRefresh(it) }
+        val subjectId = intent.getStringExtra("subjectId") ?: intent.getStringExtra("id")
+        subjectId?.takeIf { it.isNotBlank() }?.let { viewModel.startRefresh(it) }
     }
 
     override fun initViewBinding(): ActivitySubjectBinding {

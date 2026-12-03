@@ -18,6 +18,7 @@ class TimetableUiImpl : TimetableUiService {
     override fun openSubject(context: Context, subjectId: String) {
         context.startActivity(
             Intent(context, com.stupidtree.hitax.ui.subject.SubjectActivity::class.java)
+                .putExtra("subjectId", subjectId)
                 .putExtra("id", subjectId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )

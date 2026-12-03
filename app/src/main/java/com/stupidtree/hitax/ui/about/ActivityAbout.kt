@@ -76,6 +76,7 @@ class ActivityAbout: BaseActivity<AboutViewModel,ActivityAboutBinding>() {
             viewModel.checkForUpdate(code)
         }
         viewModel.checkUpdateResult.observe(this){
+            if (it.state == DataState.STATE.NOTHING) return@observe
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 binding.check.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
             } else {
@@ -85,19 +86,22 @@ class ActivityAbout: BaseActivity<AboutViewModel,ActivityAboutBinding>() {
                 ImageUtils.getResourceBitmap(getThis(), if (it.state==DataState.STATE.SUCCESS)
                     R.drawable.ic_baseline_done_24 else R.drawable.ic_baseline_error_24)
             binding.check.doneLoadingAnimation(
-                getColorPrimary(), bitmap
+                android.graphics.Color.parseColor("#1F75BE"), bitmap
             )
             binding.check.postDelayed({
                 binding.check.revertAnimation()
             }, 600)
             if (it.state == DataState.STATE.SUCCESS) {
-                it.data?.let { cr ->
-                    if (cr.shouldUpdate) {
-                        ActivityUtils.showUpdateNotificationForce(cr,this)
-                    }else{
-                        Toast.makeText(this,R.string.already_up_to_date,Toast.LENGTH_SHORT).show()
-                    }
+                val cr = it.data
+                if (cr == null) {
+                    Toast.makeText(this, R.string.check_for_update_failed, Toast.LENGTH_SHORT).show()
+                } else if (cr.shouldUpdate) {
+                    ActivityUtils.showUpdateNotificationForce(cr, this)
+                } else {
+                    Toast.makeText(this, R.string.already_up_to_date, Toast.LENGTH_SHORT).show()
                 }
+            } else {
+                Toast.makeText(this, R.string.check_for_update_failed, Toast.LENGTH_SHORT).show()
             }
         }
     }
