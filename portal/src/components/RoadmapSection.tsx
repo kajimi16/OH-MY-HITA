@@ -13,7 +13,7 @@ export function RoadmapSection({ data }: RoadmapSectionProps) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Map className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <h2 className="text-lg font-semibold tracking-tight">0.12.0+ 社区共创路线图</h2>
+            <h2 className="text-lg font-semibold tracking-tight">社区共创路线图</h2>
           </div>
 
           <a
@@ -73,15 +73,25 @@ export function RoadmapSection({ data }: RoadmapSectionProps) {
                     <div
                       className="h-full rounded-full transition-all"
                       style={{
-                        width: `${Math.max(pct, 4)}%`,
+                        width: `${pct}%`,
                         backgroundColor: 'var(--teal)',
                       }}
                     />
                   </div>
                   <span className="text-xs font-mono tabular-nums shrink-0" style={{ color: 'var(--fg-muted)' }}>
-                    {stage.done}/{stage.total} ({pct}%)
+                    {stage.total ? `${stage.done}/${stage.total} (${pct}%)` : '暂无任务'}
                   </span>
                 </div>
+                {stage.tracks && (
+                  <ul className="space-y-1.5 text-xs pt-2 border-t" style={{ borderColor: 'var(--border)', color: 'var(--fg-muted)' }}>
+                    {stage.tracks.map((track) => (
+                      <li key={track.key} className="flex justify-between gap-2">
+                        <span>{track.label}</span>
+                        <span className="font-mono tabular-nums">{track.done}/{track.total}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )
           })}

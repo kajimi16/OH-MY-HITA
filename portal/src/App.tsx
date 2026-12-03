@@ -134,7 +134,7 @@ export function App() {
     if (!community) return []
     const q = query.trim().toLowerCase()
     return community.tasks.filter((t) => {
-      if (track !== 'all' && t.track !== track) return false
+      if (track !== 'all' && (t.track === 'campus' ? 'ecosystem' : t.track) !== track) return false
       if (status !== 'all' && t.status !== status) return false
       if (onlyGoodFirst && t.difficulty !== 'good-first') return false
       if (q) {

@@ -20,8 +20,9 @@ const TRACK_OPTIONS: Array<{ value: TrackKey | 'all'; label: string }> = [
   { value: 'all', label: '全部赛道' },
   { value: 'android', label: 'Android 宿主' },
   { value: 'desktop', label: 'Desktop' },
-  { value: 'tooling', label: '工具链' },
-  { value: 'campus', label: '一校三区' },
+  { value: 'ecosystem', label: '插件生态' },
+  { value: 'tooling', label: '工程与构建' },
+  { value: 'portal', label: '社区门户' },
 ]
 
 const STATUS_OPTIONS: Array<{ value: TaskStatusKey | 'all'; label: string }> = [
@@ -93,7 +94,7 @@ export function TaskBoard({
         </div>
 
         {/* 统一编辑风筛选条：SlidingPillTabs + 轻量新手开关 */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <SlidingPillTabs
             layoutId="tasks-track-tabs"
             size="sm"

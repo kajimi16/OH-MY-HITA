@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowDown, Download } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { CommunitySnapshot, PluginsSnapshot } from '../../types'
+import { DesktopDownloadCard } from '../DesktopDownloadCard'
 import { QrPopoverButton } from '../QrPopover'
 import { CampusStripSection } from './CampusStripSection'
 import { CommunityAndDownloadSection } from './CommunityAndDownloadSection'
@@ -14,7 +15,7 @@ interface HomeViewProps {
   community: CommunitySnapshot | null
   plugins: PluginsSnapshot | null
   onGoPlugins: () => void
-  onGoTasks: (track?: 'campus') => void
+  onGoTasks: (track?: 'ecosystem') => void
   onCopyText: (text: string, msg: string) => void
 }
 
@@ -59,23 +60,26 @@ export function HomeView({
               哈工大一校三区开源共创。32 个官方插件与 6 套整合包按需装卸，Android 与桌面端同步推进。
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-3">
-              <a
-                href={release.mirrorUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium text-white transition hover:opacity-90 active:scale-[0.98]"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                <Download className="w-4 h-4" />
-                <span>下载 Android 版</span>
-              </a>
+            <div className="grid grid-cols-1 sm:grid-cols-2 items-start gap-3 pt-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={release.mirrorUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium text-white transition hover:opacity-90 active:scale-[0.98]"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                >
+                  <Download className="w-4 h-4" />
+                  <span>下载 Android 版</span>
+                </a>
 
-              <QrPopoverButton
-                url={release.mirrorUrl}
-                version={release.version}
-                onCopyUrl={() => onCopyText(release.mirrorUrl, '已复制国内高速镜像 APK 链接')}
-              />
+                <QrPopoverButton
+                  url={release.mirrorUrl}
+                  version={release.version}
+                  onCopyUrl={() => onCopyText(release.mirrorUrl, '已复制国内高速镜像 APK 链接')}
+                />
+              </div>
+              <DesktopDownloadCard data={community} />
             </div>
           </motion.div>
 
@@ -109,7 +113,7 @@ export function HomeView({
       <PluginArchitectureSection pluginsData={plugins} onGoPlugins={onGoPlugins} />
 
       {/* 4. 一校三区：紧凑呼吸条 + 复刻参考站半透明毛玻璃推送通知条 */}
-      <CampusStripSection onGoCampusTasks={() => onGoTasks('campus')} />
+      <CampusStripSection onGoCampusTasks={() => onGoTasks('ecosystem')} />
 
       {/* 5. Compose Desktop：居中桌面 + 右下前景手机叠层 */}
       <CrossPlatformSection />
