@@ -156,3 +156,56 @@ jobs:
           path: desktop-app/build/distributions/*-windows-x64-portable.zip
           retention-days: 14
           if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }} (Tests, Smoke & DMG)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            jdk_arch: aarch64
+          - runner: macos-15-intel
+            arch: x64
+            jdk_arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          architecture: ${{ matrix.jdk_arch }}
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run macOS desktop tests and startup smoke checks
+        run: |
+          ./gradlew --build-cache :desktop-data:test :desktop-host:test :desktop-app:test
+          ./gradlew :desktop-app:smoke :desktop-app:smokeTimetable
+
+      - name: Package and verify macOS DMG
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          ./gradlew --build-cache :desktop-app:packageDmg
+          app_arch="$EXPECTED_ARCH"
+          if [[ "$app_arch" == x64 ]]; then app_arch=x86_64; fi
+          app="desktop-app/build/compose/binaries/main/app/ohmyhita-desktop.app"
+          test -x "$app/Contents/MacOS/ohmyhita-desktop"
+          lipo "$app/Contents/MacOS/ohmyhita-desktop" -verify_arch "$app_arch"
+          for dmg in desktop-app/build/compose/binaries/main/dmg/*.dmg; do
+            test -s "$dmg"
+            hdiutil verify "$dmg"
+          done
+
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos-${{ matrix.arch }}-dmg
+          path: desktop-app/build/compose/binaries/main/dmg/*.dmg
+          retention-days: 14
+          if-no-files-found: error

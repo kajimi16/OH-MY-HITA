@@ -31,9 +31,12 @@ private val WINDOWS_FONT_CANDIDATES = listOf(
 )
 
 private val MACOS_FONT_CANDIDATES = listOf(
-    FontCandidate("PingFang.ttc", null),
-    FontCandidate("STHeiti Medium.ttc", null),
-    FontCandidate("Hiragino Sans GB.ttc", null),
+    FontCandidate("PingFangSC-Regular.otf", "PingFangSC-Semibold.otf"),
+    FontCandidate("PingFang.ttc"),
+    FontCandidate("Hiragino Sans GB.ttc"),
+    FontCandidate("STHeiti Light.ttc", "STHeiti Medium.ttc"),
+    FontCandidate("STHeiti Medium.ttc"),
+    FontCandidate("Songti.ttc"),
 )
 
 private val LINUX_FONT_CANDIDATES = listOf(
@@ -58,17 +61,18 @@ fun configurePlatformDisplayProperties(
 }
 
 /**
- * 按操作系统优先级查找本地 CJK 系统字体文件，解决 Windows / Linux 中文渲染为方框或回退异常的问题。
+ * 按操作系统优先级查找本地 CJK 系统字体文件。macOS 优先 PingFang，再回退到冬青黑体等。
  */
 fun resolveCjkFontFiles(
     osName: String = System.getProperty("os.name", ""),
     env: Map<String, String> = System.getenv(),
     extraDirs: List<File> = emptyList(),
+    useSystemDirs: Boolean = true,
 ): CjkFontFiles? {
     val os = DesktopPaths.detectOs(osName)
     val dirs = buildList {
         addAll(extraDirs.filter { it.isDirectory })
-        when (os) {
+        if (useSystemDirs) when (os) {
             DesktopOs.WINDOWS -> {
                 val winDir = env["WINDIR"]?.trim()?.takeIf { it.isNotEmpty() } ?: """C:\Windows"""
                 add(File(winDir, "Fonts"))
@@ -77,6 +81,7 @@ fun resolveCjkFontFiles(
                 add(File("/System/Library/Fonts"))
                 add(File("/System/Library/Fonts/Supplemental"))
                 add(File("/Library/Fonts"))
+                env["HOME"]?.takeIf { it.isNotBlank() }?.let { add(File(it, "Library/Fonts")) }
             }
             DesktopOs.LINUX -> {
                 add(File("/usr/share/fonts/opentype/noto"))
@@ -91,16 +96,23 @@ fun resolveCjkFontFiles(
         DesktopOs.MACOS -> MACOS_FONT_CANDIDATES
         DesktopOs.LINUX -> LINUX_FONT_CANDIDATES
     }
-    for (dir in dirs) {
-        for (candidate in candidates) {
-            val regular = File(dir, candidate.regularName)
-            if (!regular.isFile) continue
-            val bold = candidate.boldName?.let { File(dir, it) }?.takeIf { it.isFile }
-            return CjkFontFiles(regular = regular, bold = bold)
-        }
+    fun find(dir: File, candidate: FontCandidate): CjkFontFiles? {
+        val regular = File(dir, candidate.regularName)
+        if (!regular.isFile || !regular.canRead()) return null
+        val bold = candidate.boldName?.let { File(dir, it) }?.takeIf { it.isFile && it.canRead() }
+        return CjkFontFiles(regular = regular, bold = bold)
+    }
+    if (os == DesktopOs.MACOS) {
+        // 中文优先级按字体而非安装目录决定。
+        for (candidate in candidates) for (dir in dirs) find(dir, candidate)?.let { return it }
+    } else {
+        for (dir in dirs) for (candidate in candidates) find(dir, candidate)?.let { return it }
     }
     return null
 }
+
+internal fun desktopShortcutModifier(os: DesktopOs = DesktopPaths.detectOs()): String =
+    if (os == DesktopOs.MACOS) "⌘" else "Ctrl+"
 
 /** 加载桌面端默认字体族：命中系统 CJK 字体则显式注册，否则安全回退 [FontFamily.Default]。 */
 fun resolveDesktopFontFamily(

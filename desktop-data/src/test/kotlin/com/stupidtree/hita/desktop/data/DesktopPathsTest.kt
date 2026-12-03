@@ -17,6 +17,7 @@ class DesktopPathsTest {
     fun detectOsMapsCommonPlatforms() {
         assertEquals(DesktopOs.WINDOWS, DesktopPaths.detectOs("Windows 11"))
         assertEquals(DesktopOs.MACOS, DesktopPaths.detectOs("Mac OS X"))
+        assertEquals(DesktopOs.MACOS, DesktopPaths.detectOs(" Darwin "))
         assertEquals(DesktopOs.LINUX, DesktopPaths.detectOs("Linux"))
     }
 
@@ -97,6 +98,19 @@ class DesktopPathsTest {
             userHome = "/Users/stu",
         )
         assertEquals(Path.of("/Users/stu", "Library", "Application Support", DesktopPaths.APP_DIR_NAME), mac)
+    }
+
+    @Test
+    fun macDataAndLogsUseLibraryDirectoriesUnlessIsolated() {
+        val home = temp.newFolder("mac-home").toPath()
+        val isolated = temp.newFolder("isolated").toPath()
+        val homeName = home.toString()
+        assertEquals(home.resolve("Library/Application Support/oh-my-hita"),
+            DesktopPaths.resolveDataDir("Darwin", emptyMap(), homeName))
+        assertEquals(home.resolve("Library/Logs/oh-my-hita"),
+            DesktopPaths.resolveLogDir("Darwin", mapOf("XDG_DATA_HOME" to " "), homeName))
+        assertEquals(isolated.resolve("oh-my-hita/logs"),
+            DesktopPaths.resolveLogDir("Darwin", mapOf("XDG_DATA_HOME" to isolated.toString()), homeName))
     }
 
     @Test

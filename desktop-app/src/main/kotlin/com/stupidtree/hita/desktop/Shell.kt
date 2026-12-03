@@ -297,7 +297,7 @@ private fun TimetablePage(
         }
         if (showShortcuts) {
             Text(
-                SHORTCUT_SUMMARY_TEXT,
+                shortcutSummaryText(),
                 style = MaterialTheme.typography.caption,
                 color = MaterialTheme.colors.primary,
                 modifier = Modifier
@@ -314,7 +314,7 @@ private fun TimetablePage(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (!storeAvailable) "课表数据库不可用" else "尚未导入课表 · 点击“导入 ICS…”或按 Ctrl+I 选择文件",
+                    if (!storeAvailable) "课表数据库不可用" else "尚未导入课表 · 点击“导入 ICS…”或按 ${desktopShortcutModifier()}I 选择文件",
                     style = MaterialTheme.typography.body2,
                     color = mutedColor,
                 )

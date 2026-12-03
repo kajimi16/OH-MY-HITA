@@ -25,8 +25,9 @@ object DesktopPaths {
     fun detectOs(osName: String = System.getProperty("os.name", "")): DesktopOs {
         val lower = osName.trim().lowercase()
         return when {
-            "win" in lower -> DesktopOs.WINDOWS
+            // Darwin contains "win"; match the macOS names before Windows.
             "mac" in lower || "darwin" in lower -> DesktopOs.MACOS
+            "win" in lower -> DesktopOs.WINDOWS
             else -> DesktopOs.LINUX
         }
     }
@@ -54,6 +55,22 @@ object DesktopPaths {
             DesktopOs.MACOS -> Path.of(home, "Library", "Application Support", APP_DIR_NAME)
             DesktopOs.LINUX -> Path.of(home, ".local", "share", APP_DIR_NAME)
         }
+    }
+
+    /**
+     * macOS 的常规日志放在 ~/Library/Logs/oh-my-hita；显式指定 XDG_DATA_HOME
+     * 时与数据一起隔离，避免开发与 smoke 写入个人目录。
+     */
+    fun resolveLogDir(
+        osName: String = System.getProperty("os.name", ""),
+        env: Map<String, String> = System.getenv(),
+        userHome: String = System.getProperty("user.home", "."),
+    ): Path {
+        val home = userHome.trim().ifEmpty { "." }
+        if (detectOs(osName) == DesktopOs.MACOS && env["XDG_DATA_HOME"].isNullOrBlank()) {
+            return Path.of(home, "Library", "Logs", APP_DIR_NAME)
+        }
+        return resolveDataDir(osName, env, home).resolve("logs")
     }
 
     fun pluginsDir(dataDir: Path): Path = dataDir.resolve("plugins")

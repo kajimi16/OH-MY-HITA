@@ -264,3 +264,25 @@ A：不是。Android 插件走 `:api`（`HITA_API_VERSION = 15`，dex/apk 形态
 - `docs/dev-debugging.md` — T1 插件装载流程与本地联调命令
 - `docs/plans/2026-12-01-desktop-migration.md` — 桌面端架构设计稿（标注“未实现”的部分以实际代码为准）
 - `AGENTS.md` / `CONTRIBUTING.md` — 架构红线、认领规则与 PR 规范
+
+## macOS 桌面运行与打包
+
+在对应架构的 Mac 上使用匹配架构的 JDK 17（Apple Silicon 用 arm64，
+Intel 用 x86_64）。无需 Android SDK 或签名密钥即可构建本地测试 DMG：
+
+```sh
+./gradlew :desktop-data:test :desktop-host:test :desktop-app:test
+./gradlew :desktop-app:smoke :desktop-app:smokeTimetable
+./gradlew :desktop-app:packageDmg
+```
+
+安装镜像位于 `desktop-app/build/compose/binaries/main/dmg/`。GitHub
+Actions 的 Desktop build 将分别上传 `desktop-macos-arm64-dmg` 和
+`desktop-macos-x64-dmg`；两者不是通用二进制，也不是已公证发布包。JDK 17 的 macOS 打包器不接受以
+0 开头的包版本，因此 0.x 阶段的 macOS 安装包元数据先用 1.0.0；应用内
+版本仍是实际的开发版本。
+
+默认数据目录为 `~/Library/Application Support/oh-my-hita`，最近一次会话的
+诊断状态在 `~/Library/Logs/oh-my-hita/desktop.log`。如显式设置
+`XDG_DATA_HOME`，数据和日志都留在该隔离目录下。界面提示使用
+`⌘I` 导入与 `⌘1` / `⌘2` 切页，旧 Ctrl 快捷键仍可用。
