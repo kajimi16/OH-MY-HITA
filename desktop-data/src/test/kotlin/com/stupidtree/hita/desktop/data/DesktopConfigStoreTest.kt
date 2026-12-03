@@ -46,13 +46,16 @@ class DesktopConfigStoreTest {
     }
 
     @Test
-    fun saveAndReloadPersistsThemeWindowSizeAndLastTab() {
+    fun saveAndReloadPersistsAppearanceWindowAndReminderSettings() {
         val path = temp.root.toPath().resolve("config/oh-my-hita/desktop-config.json")
         val expected = DesktopConfig(
             themeMode = DesktopThemeMode.DARK,
             windowWidthDp = 1280,
             windowHeightDp = 760,
             lastTab = DesktopConfig.TAB_PLUGINS,
+            closeToTray = true,
+            reminderEnabled = true,
+            reminderLeadMinutes = 5,
         )
 
         DesktopConfigStore(path).save(expected)
@@ -81,6 +84,9 @@ class DesktopConfigStoreTest {
         assertEquals(1024, loaded.windowWidthDp)
         assertEquals(DesktopConfig.DEFAULT_WINDOW_HEIGHT_DP, loaded.windowHeightDp)
         assertEquals(DesktopConfig.TAB_TIMETABLE, loaded.lastTab)
+        assertFalse(loaded.closeToTray)
+        assertFalse(loaded.reminderEnabled)
+        assertEquals(10, loaded.reminderLeadMinutes)
     }
 
     @Test
@@ -93,7 +99,8 @@ class DesktopConfigStoreTest {
               "themeMode": "neon-unknown",
               "windowWidthDp": 120,
               "windowHeightDp": -50,
-              "lastTab": 99
+              "lastTab": 99,
+              "reminderLeadMinutes": 999
             }
             """.trimIndent(),
         )
@@ -104,6 +111,7 @@ class DesktopConfigStoreTest {
         assertEquals(DesktopConfig.MIN_WINDOW_WIDTH_DP, loaded.windowWidthDp)
         assertEquals(DesktopConfig.DEFAULT_WINDOW_HEIGHT_DP, loaded.windowHeightDp)
         assertEquals(DesktopConfig.TAB_TIMETABLE, loaded.lastTab)
+        assertEquals(10, loaded.reminderLeadMinutes)
 
         DesktopConfigStore(path).save(
             DesktopConfig(

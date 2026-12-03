@@ -35,6 +35,9 @@ data class DesktopConfig(
     val windowWidthDp: Int = DEFAULT_WINDOW_WIDTH_DP,
     val windowHeightDp: Int = DEFAULT_WINDOW_HEIGHT_DP,
     val lastTab: Int = DEFAULT_TAB,
+    val closeToTray: Boolean = false,
+    val reminderEnabled: Boolean = false,
+    val reminderLeadMinutes: Int = DEFAULT_REMINDER_LEAD_MINUTES,
 ) {
     /** 将宽高与 Tab 约束到安全区间，防止异常/手改配置导致窗口不可见或 Tab 越界。 */
     fun normalized(): DesktopConfig = copy(
@@ -51,6 +54,8 @@ data class DesktopConfig(
             max = MAX_WINDOW_HEIGHT_DP,
         ),
         lastTab = if (lastTab in VALID_TAB_RANGE) lastTab else DEFAULT_TAB,
+        reminderLeadMinutes = reminderLeadMinutes.takeIf { it in REMINDER_LEAD_OPTIONS }
+            ?: DEFAULT_REMINDER_LEAD_MINUTES,
     )
 
     companion object {
@@ -60,6 +65,9 @@ data class DesktopConfig(
         const val MIN_WINDOW_HEIGHT_DP = 320
         const val MAX_WINDOW_WIDTH_DP = 7680
         const val MAX_WINDOW_HEIGHT_DP = 4320
+
+        const val DEFAULT_REMINDER_LEAD_MINUTES = 10
+        val REMINDER_LEAD_OPTIONS = listOf(1, 5, 10, 15, 20, 30)
 
         const val TAB_TIMETABLE = 0
         const val TAB_PLUGINS = 1
@@ -130,6 +138,9 @@ class DesktopConfigStore(private val configPath: Path) {
             windowWidthDp = parsed.windowWidthDp ?: DesktopConfig.DEFAULT_WINDOW_WIDTH_DP,
             windowHeightDp = parsed.windowHeightDp ?: DesktopConfig.DEFAULT_WINDOW_HEIGHT_DP,
             lastTab = parsed.lastTab ?: DesktopConfig.DEFAULT_TAB,
+            closeToTray = parsed.closeToTray ?: false,
+            reminderEnabled = parsed.reminderEnabled ?: false,
+            reminderLeadMinutes = parsed.reminderLeadMinutes ?: DesktopConfig.DEFAULT_REMINDER_LEAD_MINUTES,
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -148,6 +159,9 @@ class DesktopConfigStore(private val configPath: Path) {
                 windowWidthDp = normalized.windowWidthDp,
                 windowHeightDp = normalized.windowHeightDp,
                 lastTab = normalized.lastTab,
+                closeToTray = normalized.closeToTray,
+                reminderEnabled = normalized.reminderEnabled,
+                reminderLeadMinutes = normalized.reminderLeadMinutes,
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -182,5 +196,8 @@ class DesktopConfigStore(private val configPath: Path) {
         val windowWidthDp: Int? = null,
         val windowHeightDp: Int? = null,
         val lastTab: Int? = null,
+        val closeToTray: Boolean? = null,
+        val reminderEnabled: Boolean? = null,
+        val reminderLeadMinutes: Int? = null,
     )
 }
