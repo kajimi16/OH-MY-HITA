@@ -1,29 +1,34 @@
 {
-  "generatedAt": "2026-12-02T18:14:50Z",
+  "generatedAt": "2026-12-03T10:48:42Z",
   "repo": "kajimi16/OH-MY-HITA",
   "repoUrl": "https://github.com/kajimi16/OH-MY-HITA",
   "discussionsUrl": "https://github.com/kajimi16/OH-MY-HITA/discussions",
   "registryUrl": "https://github.com/oh-my-hita/registry",
   "roadmapIssue": {
     "number": 18,
-    "title": "[路线图]: 0.12.0 社区共创路线图：Android 插件生态 v2 闭环 + Compose Desktop 跨端首秀",
+    "title": "[路线图]: OH-MY-HITA 社区共创路线图（0.12.0 收官 + 0.13.0+ 五大赛道）",
     "url": "https://github.com/kajimi16/OH-MY-HITA/issues/18",
     "state": "open",
-    "updatedAt": "2026-12-02T05:01:16Z"
+    "updatedAt": "2026-12-03T04:26:23Z"
   },
   "latestRelease": {
     "version": "0.11.0",
     "tag": "v0.11.0",
     "url": "https://github.com/kajimi16/OH-MY-HITA/releases/tag/v0.11.0",
     "mirrorUrl": "https://ani2-ext.kajimi.cc/hita/releases/oh-my-hita-latest.apk",
-    "publishedAt": "2026-11-30T06:02:37Z"
+    "publishedAt": "2026-11-30T06:02:37Z",
+    "packageName": "io.github.kajimi16.ohmyhita",
+    "apkName": "oh-my-hita-0.11.0.apk",
+    "apkSizeBytes": 40567436,
+    "apkSha256": "e49dff5f15a94f4cb702795a2f82263762f5f57439aebf1f3f3109fa7d5c6c59",
+    "notes": "## 版本说明\n\n`0.11.0` 将宿主插件 API 提升到 15，并加入 P1 依赖管理：安装前解析 required 依赖并在需要时自动补齐，安装后校验运行时服务，失败时回滚本次新增的节点。\n\n### 宿主 API 15\n\n- API 15 为纯加法版本，`api/api-abi.txt` 未变。\n- 公开 registry 现有插件均声明 `minHostApi <= 14`，且没有 `maxHostApi`，API 15 宿主仍可加载。\n- 声明 `requiresApi = 15` 的新插件只能运行在 0.11.0 及以后版本。\n\n### P1 依赖管理器\n\n- 支持插件清单 v2 的 `dependencies` 与版本范围（`^ ~ >= <= = * ||`），按拓扑序安装 required 闭包；optional 依赖默认不安装。\n- 单插件安装使用单飞事务；未验证的 required dex 需要用户确认后才下载。\n- 安装完成后按能力表校验运行时服务，缺失服务视为失败。\n- 失败时逆序卸载本次新增的依赖，恢复安装前状态。P1 只覆盖进程内简单回滚，不含 lockfile、崩溃恢复和 preset 批量事务。\n- `provides` 按能力表校验；因冲突被拒绝的插件不会进入可用服务集。\n\n### 旧插件兼容\n\n- 旧 dex 缺少 `uninstall` / `purgeData` 默认方法的 D8 bridge 时，卸载与回滚不再抛出 `AbstractMethodError` / `NoSuchMethodError`，改为记录诊断后继续撤销注册。\n- 旧版 v1 索引条目缺少 v2 字段时按 v1 归一化，不因缺字段导致整个索引失败。\n\n### 公开 registry 现状\n\n- 公开 registry 已升级到 manifest v2：7 个 dex 插件 + 25 个 UI 插件。\n- `ui-score → hita.core.eas ^0.3.0` 等 required 依赖已生效。\n- 2026-11-30 在正式 0.11.0 APK 上验证：列表点击成绩分析 → 自动安装 eas-core 0.3.5 → 安装 ui-score 0.1.2 → 页面正常。\n- 线上 v2 数据已验证 ui-score → eas-core 的 required 自动安装链路；其余依赖 UI 与 optional 依赖路径尚未逐一端到端验证。\n\n### 构建与发布\n\n- `:packageProviderDex` 汇总 campus/todo 的 runtime dex 与 `plugin.json` 清单资产，供 provider release 上传。\n- Release workflow 不再覆盖已存在的同名发布资产。\n\n## 安装说明\n\n- 包名 `io.github.kajimi16.ohmyhita`\n- 与旧版同签名，可直接覆盖安装\n- 首次启动为空壳，请从插件市场选择官方整合包\n\n## 已知限制\n\n- P1 回滚只覆盖本次安装新增的节点，不包含 lockfile、崩溃恢复与 preset 批量事务。\n- 成绩页仅验证未登录空态；真实 EAS 登录后的数据读取尚未端到端验证。\n- `user`、`theta`、`resource` 的 T2 页面仍为 preview。\n\n## 本版变更\n\n- release: prepare 0.11.0\n- fix(kernel): 容忍旧插件缺失 uninstall bridge\n- fix(kernel): 按能力表校验 provides 服务\n- fix(market): 安装后校验 capability 运行时服务\n- docs: 插件依赖管理器设计\n- feat(market): API15 依赖解析与 required 自动安装\n- build(provider): 输出 campus/todo dex 的 manifest 资产\n- ci(release): 不覆盖已存在的发布资产\n- docs: 更新当前发布为 0.10.5\n\n**Full Changelog**: https://github.com/kajimi16/OH-MY-HITA/compare/v0.10.5...v0.11.0\n\n## 安装说明\n\n- 包名 `io.github.kajimi16.ohmyhita`，可与原版 HITA（`com.stupidtree.hitax`）共存\n- 同包名的后续版本可直接覆盖升级（签名保持同一把 key）\n- minSdk 23"
   },
   "metrics": {
-    "totalTasks": 16,
-    "available": 11,
-    "claimed": 2,
-    "done": 3,
-    "goodFirstAvailable": 3,
+    "totalTasks": 38,
+    "available": 28,
+    "claimed": 1,
+    "done": 9,
+    "goodFirstAvailable": 10,
     "hostApiVersion": 15,
     "desktopApiVersion": 1
   },
@@ -34,7 +39,7 @@
       "title": "社区协作点火",
       "status": "进行中",
       "description": "协作流水线、隐私门禁、任务大厅与首批 16 项分级任务上线",
-      "done": 4,
+      "done": 5,
       "total": 5
     },
     {
@@ -43,8 +48,8 @@
       "title": "0.12.0 生态闭环与跨端首秀",
       "status": "当前主线",
       "description": "registry v2 激活、official-plugins 收敛、Desktop 双端发布与课表互通",
-      "done": 3,
-      "total": 14
+      "done": 9,
+      "total": 32
     },
     {
       "id": "stage-2",
@@ -61,28 +66,28 @@
       "key": "android",
       "name": "赛道 A · Android 宿主与 AI",
       "description": "体验修复、诊断可视化、AI 工具与依赖事务",
-      "total": 5,
-      "available": 4,
-      "claimed": 0,
+      "total": 12,
+      "available": 10,
+      "claimed": 1,
       "done": 1
     },
     {
       "key": "desktop",
       "name": "赛道 B · Compose Desktop",
       "description": "纯 JVM 跨端课表、Windows 适配、双端 CI 与数据互通",
-      "total": 6,
-      "available": 3,
-      "claimed": 1,
-      "done": 2
+      "total": 15,
+      "available": 9,
+      "claimed": 0,
+      "done": 6
     },
     {
       "key": "tooling",
       "name": "赛道 C · 插件工具链与工程",
       "description": "Python 清单校验 CLI、官方插件 Monorepo 与宿主减重",
-      "total": 3,
-      "available": 2,
-      "claimed": 1,
-      "done": 0
+      "total": 9,
+      "available": 7,
+      "claimed": 0,
+      "done": 2
     },
     {
       "key": "campus",
@@ -97,14 +102,16 @@
   "tasks": [
     {
       "number": 2,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "修复课程提醒“更多页文案 15 分钟 vs 默认值 10 分钟”不一致，并支持动态显示/调整提前分钟数",
       "rawTitle": "[任务]: 修复课程提醒“更多页文案 15 分钟 vs 默认值 10 分钟”不一致，并支持动态显示/调整提前分钟数",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/2",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/2#new_comment_field",
       "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "status": "claimed",
+      "statusLabel": "开发中",
       "track": "android",
       "trackLabel": "Android 宿主与 AI",
       "difficulty": "good-first",
@@ -128,17 +135,25 @@
       "labels": [
         "help wanted",
         "good first issue",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 界面",
         "类型: 修复"
       ],
-      "assignees": [],
-      "comments": 0,
+      "assignees": [
+        {
+          "login": "takinoboru",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/111431095?v=4",
+          "url": "https://github.com/takinoboru"
+        }
+      ],
+      "comments": 6,
       "createdAt": "2026-12-02T05:00:11Z",
-      "updatedAt": "2026-12-02T05:00:11Z"
+      "updatedAt": "2026-12-03T09:38:26Z"
     },
     {
       "number": 3,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "在设置/更多页补齐 API 9 FeedbackService（语义音效与触感）开关与音量控制",
       "rawTitle": "[任务]: 在设置/更多页补齐 API 9 FeedbackService（语义音效与触感）开关与音量控制",
@@ -180,6 +195,8 @@
     },
     {
       "number": 4,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "新增插件依赖图与诊断可视化页面（展示 installed / waiting / conflicts / degraded 与未验证提示）",
       "rawTitle": "[任务]: 新增插件依赖图与诊断可视化页面（展示 installed / waiting / conflicts / degraded 与未验证提示）",
@@ -222,6 +239,8 @@
     },
     {
       "number": 5,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "扩展 AI 助手 search_external_resource 工具，接入 HITCS 等更多校内公开资料源",
       "rawTitle": "[任务]: 扩展 AI 助手 search_external_resource 工具，接入 HITCS 等更多校内公开资料源",
@@ -261,6 +280,8 @@
     },
     {
       "number": 6,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "实现 P2 插件依赖事务持久化（LockfileStore + InstallTransaction 崩溃恢复与整合包批量事务）",
       "rawTitle": "[任务]: 实现 P2 插件依赖事务持久化（LockfileStore + InstallTransaction 崩溃恢复与整合包批量事务）",
@@ -309,14 +330,16 @@
     },
     {
       "number": 7,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "补全《10 分钟写出你的第一个桌面 JAR 插件》中文教程与 :sample-desktop-plugin 示例注释",
       "rawTitle": "[任务]: 补全《10 分钟写出你的第一个桌面 JAR 插件》中文教程与 :sample-desktop-plugin 示例注释",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/7",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/7#new_comment_field",
-      "state": "open",
-      "status": "claimed",
-      "statusLabel": "开发中",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "desktop",
       "trackLabel": "Compose Desktop",
       "difficulty": "good-first",
@@ -353,18 +376,20 @@
       ],
       "comments": 2,
       "createdAt": "2026-12-02T05:00:26Z",
-      "updatedAt": "2026-12-02T16:10:16Z"
+      "updatedAt": "2026-12-02T20:22:39Z"
     },
     {
       "number": 8,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "为桌面端课表视图补充周次切换、今日高亮与常用键盘快捷键",
       "rawTitle": "[任务]: 为桌面端课表视图补充周次切换、今日高亮与常用键盘快捷键",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/8",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/8#new_comment_field",
-      "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "desktop",
       "trackLabel": "Compose Desktop",
       "difficulty": "good-first",
@@ -386,18 +411,26 @@
       "labels": [
         "help wanted",
         "good first issue",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 桌面端",
         "模块: 界面",
         "类型: 桌面端"
       ],
-      "assignees": [],
-      "comments": 1,
+      "assignees": [
+        {
+          "login": "kajimi16",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
+          "url": "https://github.com/kajimi16"
+        }
+      ],
+      "comments": 3,
       "createdAt": "2026-12-02T05:00:30Z",
-      "updatedAt": "2026-12-02T17:25:33Z"
+      "updatedAt": "2026-12-03T02:49:06Z"
     },
     {
       "number": 9,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "桌面端支持浅色/深色主题切换与窗口尺寸/上次打开 Tab 状态持久化",
       "rawTitle": "[任务]: 桌面端支持浅色/深色主题切换与窗口尺寸/上次打开 Tab 状态持久化",
@@ -445,6 +478,8 @@
     },
     {
       "number": 10,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "适配 Compose Desktop 在 Windows 平台下的路径（AppData）、中文字体回退与高分屏 DPI 缩放",
       "rawTitle": "[任务]: 适配 Compose Desktop 在 Windows 平台下的路径（AppData）、中文字体回退与高分屏 DPI 缩放",
@@ -485,14 +520,16 @@
     },
     {
       "number": 11,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "新增桌面端 CI 流水线（Ubuntu .deb/AppImage + Windows .msi/.exe 自动构建与 Xvfb smoke 回归）",
       "rawTitle": "[任务]: 新增桌面端 CI 流水线（Ubuntu .deb/AppImage + Windows .msi/.exe 自动构建与 Xvfb smoke 回归）",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/11",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/11#new_comment_field",
-      "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "desktop",
       "trackLabel": "Compose Desktop",
       "difficulty": "standard",
@@ -514,26 +551,34 @@
       "verifyCmd": "./gradlew :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test\n# 在 PR Actions 页面观察 desktop-build workflow 在 ubuntu-latest 与 windows-latest 均通过\npython scripts/verify_no_pii.py --staged",
       "labels": [
         "help wanted",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 桌面端",
         "模块: 工程CI",
         "类型: 桌面端"
       ],
-      "assignees": [],
-      "comments": 0,
+      "assignees": [
+        {
+          "login": "kajimi16",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
+          "url": "https://github.com/kajimi16"
+        }
+      ],
+      "comments": 2,
       "createdAt": "2026-12-02T05:00:39Z",
-      "updatedAt": "2026-12-02T05:00:39Z"
+      "updatedAt": "2026-12-03T02:48:59Z"
     },
     {
       "number": 12,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "实现 Android 与 Desktop 课表数据互通（标准 ICS / JSON 快照导出导入与冲突合并）",
       "rawTitle": "[任务]: 实现 Android 与 Desktop 课表数据互通（标准 ICS / JSON 快照导出导入与冲突合并）",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/12",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/12#new_comment_field",
-      "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "desktop",
       "trackLabel": "Compose Desktop",
       "difficulty": "standard",
@@ -555,26 +600,34 @@
       "verifyCmd": "./gradlew :core-domain:test :desktop-data:test :plugin-hita:testDebugUnitTest\n./gradlew :desktop-app:smokeTimetable\npython scripts/verify_no_pii.py --staged",
       "labels": [
         "help wanted",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 核心",
         "模块: 桌面端",
         "类型: 新功能"
       ],
-      "assignees": [],
-      "comments": 0,
+      "assignees": [
+        {
+          "login": "kajimi16",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
+          "url": "https://github.com/kajimi16"
+        }
+      ],
+      "comments": 2,
       "createdAt": "2026-12-02T05:00:42Z",
-      "updatedAt": "2026-12-02T05:00:42Z"
+      "updatedAt": "2026-12-03T03:03:22Z"
     },
     {
       "number": 13,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "实现 tools/plugin-manifest/ 清单 v2 Schema 校验与依赖解析 dry-run CLI（纯 Python）",
       "rawTitle": "[任务]: 实现 tools/plugin-manifest/ 清单 v2 Schema 校验与依赖解析 dry-run CLI（纯 Python）",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/13",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/13#new_comment_field",
-      "state": "open",
-      "status": "claimed",
-      "statusLabel": "开发中",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "tooling",
       "trackLabel": "工具链与工程",
       "difficulty": "good-first",
@@ -611,18 +664,20 @@
       ],
       "comments": 2,
       "createdAt": "2026-12-02T05:00:45Z",
-      "updatedAt": "2026-12-02T09:21:11Z"
+      "updatedAt": "2026-12-03T03:27:01Z"
     },
     {
       "number": 14,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "构建官方插件 Monorepo（oh-my-hita/official-plugins）脚手架与按目录增量发布至 registry v2 的 CI 模板",
       "rawTitle": "[任务]: 构建官方插件 Monorepo（oh-my-hita/official-plugins）脚手架与按目录增量发布至 registry v2 的 CI 模板",
       "url": "https://github.com/kajimi16/OH-MY-HITA/issues/14",
       "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/14#new_comment_field",
-      "state": "open",
-      "status": "available",
-      "statusLabel": "可认领",
+      "state": "closed",
+      "status": "done",
+      "statusLabel": "已完成",
       "track": "tooling",
       "trackLabel": "工具链与工程",
       "difficulty": "standard",
@@ -644,18 +699,26 @@
       "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\npython scripts/verify_no_pii.py --staged",
       "labels": [
         "help wanted",
-        "状态: 可认领",
+        "状态: 开发中",
         "模块: 插件",
         "模块: 工程CI",
         "类型: 插件"
       ],
-      "assignees": [],
-      "comments": 0,
+      "assignees": [
+        {
+          "login": "kajimi16",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
+          "url": "https://github.com/kajimi16"
+        }
+      ],
+      "comments": 2,
       "createdAt": "2026-12-02T05:00:50Z",
-      "updatedAt": "2026-12-02T05:00:50Z"
+      "updatedAt": "2026-12-02T19:07:31Z"
     },
     {
       "number": 15,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "清理 Android 宿主 APK 中已外置为运行时插件的冗余 runtimeOnly 旧模块并验证空壳减重",
       "rawTitle": "[任务]: 清理 Android 宿主 APK 中已外置为运行时插件的冗余 runtimeOnly 旧模块并验证空壳减重",
@@ -697,6 +760,8 @@
     },
     {
       "number": 16,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "招募并实现哈尔滨工业大学（本部）教务 Provider 插件（独立仓 + 上架 oh-my-hita/registry）",
       "rawTitle": "[任务]: 招募并实现哈尔滨工业大学（本部）教务 Provider 插件（独立仓 + 上架 oh-my-hita/registry）",
@@ -738,6 +803,8 @@
     },
     {
       "number": 17,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
       "kind": "task",
       "title": "招募并实现哈尔滨工业大学（威海）教务 Provider 插件（独立仓 + 上架 oh-my-hita/registry）",
       "rawTitle": "[任务]: 招募并实现哈尔滨工业大学（威海）教务 Provider 插件（独立仓 + 上架 oh-my-hita/registry）",
@@ -776,6 +843,977 @@
       "comments": 0,
       "createdAt": "2026-12-02T05:01:00Z",
       "updatedAt": "2026-12-02T05:01:00Z"
+    },
+    {
+      "number": 37,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端课表导出按钮、课程详情抽屉与手动增删改 / 多课表切换",
+      "rawTitle": "[任务]: 桌面端课表导出按钮、课程详情抽屉与手动增删改 / 多课表切换",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/37",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/37#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "桌面端课表与数据持久化（`:desktop-app` / `:desktop-data`）",
+      "summary": "PR #33 已经在 `TimetableSupport.kt` 实现了 `exportTimetableFile()` 跨端导出逻辑，但桌面端 UI 目前只有「导入 ICS/JSON」入口，缺少图形化导出按钮、点击课程查看详情/备注的交互，也不支持在电脑上直接增删改自定义课程或在多个学期/课表间切换。 目标：补齐桌面端课表的日常高频操作闭环，让桌面端从“只...",
+      "goal": "PR #33 已经在 `TimetableSupport.kt` 实现了 `exportTimetableFile()` 跨端导出逻辑，但桌面端 UI 目前只有「导入 ICS/JSON」入口，缺少图形化导出按钮、点击课程查看详情/备注的交互，也不支持在电脑上直接增删改自定义课程或在多个学期/课表间切换。\n\n目标：补齐桌面端课表的日常高频操作闭环，让桌面端从“只读导入”升级为完整可用的课表工作台。",
+      "entries": [
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Shell.kt",
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/TimetableSupport.kt",
+        "desktop-data/src/main/kotlin/com/stupidtree/hita/desktop/data/TimetableStore.kt"
+      ],
+      "checklist": [
+        "在桌面课表页补充「导出课表（.ics / .json）」按钮与文件保存对话框，接入现有 exportTimetableFile()",
+        "点击课表中的课程卡片可打开详情抽屉或弹窗，展示完整时间、地点、教师、周次，并支持编辑或删除自定义课程",
+        "支持在桌面端直接新建自定义课程/日程并持久化到 TimetableStore",
+        "当本地存在多份课表时，支持顶部下拉切换当前展示课表及安全删除非当前/指定课表",
+        "补充针对增删改与多课表切换的 :desktop-data / :desktop-app 单元测试"
+      ],
+      "verifyCmd": "./gradlew :core-domain:test :desktop-data:test :desktop-host:test :desktop-app:test\n./gradlew :desktop-app:smoke :desktop-app:smokeTimetable\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 桌面端",
+        "类型: 桌面端"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:24:38Z",
+      "updatedAt": "2026-12-03T04:24:38Z"
+    },
+    {
+      "number": 38,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端系统托盘、课前倒计时通知与最小化驻留",
+      "rawTitle": "[任务]: 桌面端系统托盘、课前倒计时通知与最小化驻留",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/38",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/38#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "桌面端应用生命周期与通知（`:desktop-app` / `:desktop-data`）",
+      "summary": "电脑端使用课表的一个重要场景是后台常驻并在上课前提醒（类似 Android 端 `ReminderService`）。目前关闭桌面窗口会直接退出进程，也不具备下节课倒计时或桌面通知能力。 目标：为 Compose Desktop 增加系统托盘驻留、下节课倒计时与课前系统通知能力，并兼容无桌面环境（如 CI Xvfb）下的安全降级。",
+      "goal": "电脑端使用课表的一个重要场景是后台常驻并在上课前提醒（类似 Android 端 `ReminderService`）。目前关闭桌面窗口会直接退出进程，也不具备下节课倒计时或桌面通知能力。\n\n目标：为 Compose Desktop 增加系统托盘驻留、下节课倒计时与课前系统通知能力，并兼容无桌面环境（如 CI Xvfb）下的安全降级。",
+      "entries": [
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Main.kt",
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Shell.kt",
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/TimetableNavigation.kt",
+        "desktop-data/src/main/kotlin/com/stupidtree/hita/desktop/data/DesktopConfigStore.kt"
+      ],
+      "checklist": [
+        "支持关闭窗口时「最小化到系统托盘」或「直接退出」配置，并在 DesktopConfigStore 持久化",
+        "托盘菜单显示下一节课概览、打开主窗口与退出应用入口；不支持 SystemTray 的环境下安全降级不崩溃",
+        "新增后台轻量化提醒调度器，在课前指定提前分钟数发送系统通知，且避免同一节课重复弹窗",
+        "设置页可开关课前提醒及调整提前分钟数",
+        "补充纯 JVM 单元测试覆盖“下一节课倒计时计算”与“去重触发逻辑”，且 smoke 无头冒烟保持通过"
+      ],
+      "verifyCmd": "./gradlew :core-domain:test :desktop-data:test :desktop-app:test\n./gradlew :desktop-app:smoke :desktop-app:smokeTimetable\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 桌面端",
+        "类型: 桌面端"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:00Z",
+      "updatedAt": "2026-12-03T04:25:00Z"
+    },
+    {
+      "number": 39,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端 macOS 平台适配与 CI .dmg 自动打包",
+      "rawTitle": "[任务]: 桌面端 macOS 平台适配与 CI .dmg 自动打包",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/39",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/39#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "桌面端跨平台适配与 CI 打包（`:desktop-app` / `.github/workflows/desktop-build.yml`）",
+      "summary": "PR #31 已打通桌面端在 Linux（`.deb` / `.AppImage`）与 Windows（`.msi` / 便携 `.zip`）的 CI 构建，但 macOS（Apple Silicon / Intel）用户在仓库中尚无 `.dmg` 构建产物与对应快捷键/字体回退适配。公开仓库在 GitHub Actions 上可免费使用 `macos-la...",
+      "goal": "PR #31 已打通桌面端在 Linux（`.deb` / `.AppImage`）与 Windows（`.msi` / 便携 `.zip`）的 CI 构建，但 macOS（Apple Silicon / Intel）用户在仓库中尚无 `.dmg` 构建产物与对应快捷键/字体回退适配。公开仓库在 GitHub Actions 上可免费使用 `macos-latest` runner。\n\n目标：补齐 macOS 平台细节适配并在 `desktop-build.yml` 新增 macOS `.dmg` 构建 Job（零 Secrets）。",
+      "entries": [
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/DesktopPlatform.kt",
+        "desktop-data/src/main/kotlin/com/stupidtree/hita/desktop/data/DesktopPaths.kt",
+        "desktop-app/build.gradle",
+        ".github/workflows/desktop-build.yml"
+      ],
+      "checklist": [
+        "检查并完善 macOS 下的 Application Support 数据/日志路径、中文字体回退（PingFang SC / Hiragino 等）与 Cmd 快捷键映射",
+        "在 .github/workflows/desktop-build.yml 新增 macOS Job，运行桌面单元测试、smoke 与 packageDmg（或对应安装包任务）并上传产物（零 Secrets）",
+        "为 DesktopPlatform / DesktopPaths 的 macOS 分支补充单元测试",
+        "更新相关说明注释，不破坏现有 Linux 与 Windows 桌面构建 Job"
+      ],
+      "verifyCmd": "./gradlew :desktop-data:test :desktop-host:test :desktop-app:test\n./gradlew :desktop-app:smoke :desktop-app:smokeTimetable\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 桌面端",
+        "模块: 工程CI",
+        "类型: 桌面端"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:04Z",
+      "updatedAt": "2026-12-03T04:25:04Z"
+    },
+    {
+      "number": 40,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "抽离深圳教务纯 JVM 协议层，供桌面端复用拉取学期与课表",
+      "rawTitle": "[任务]: 抽离深圳教务纯 JVM 协议层，供桌面端复用拉取学期与课表",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/40",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/40#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "共享核心与教务协议（`:core-domain` / `:plugin-eas`）",
+      "summary": "目前深圳校区教务（EAS）的 HTTP 请求、HTML/JSON 解析逻辑位于 Android 插件模块 `:plugin-eas` 中，耦合了 Android Context/SharedPreferences。桌面端要实现独立教务登录与同步课表，需要一个不依赖 Android SDK 的纯 JVM 教务协议与解析层。 目标：抽离深圳教务纯 JVM 协议模...",
+      "goal": "目前深圳校区教务（EAS）的 HTTP 请求、HTML/JSON 解析逻辑位于 Android 插件模块 `:plugin-eas` 中，耦合了 Android Context/SharedPreferences。桌面端要实现独立教务登录与同步课表，需要一个不依赖 Android SDK 的纯 JVM 教务协议与解析层。\n\n目标：抽离深圳教务纯 JVM 协议模块（或沉淀到独立 JVM 模块），给定已认证 Cookie / `EASToken` 即可拉取学期列表与标准 `:core-domain` 课表 DTO；同时保证 Android 端 `HITA_API_VERSION = 15` 与 `:verifyApiAbi` 零破坏。",
+      "entries": [
+        "plugin-eas/src/main/java/com/stupidtree/hitax/data/source/web/eas/EASource.kt",
+        "plugin-eas/src/main/java/com/stupidtree/hitax/data/source/web/service/EASService.kt",
+        "plugin-eas/src/main/java/com/stupidtree/hitax/ui/eas/login/ShenzhenWebLoginPolicy.kt",
+        "core-domain/src/main/kotlin/com/stupidtree/hitax/data/model/eas/EASToken.kt"
+      ],
+      "checklist": [
+        "提供纯 JVM（无 android.* 依赖）的教务会话验证、学期列表获取、周课表/学期课表拉取与解析 API",
+        "输出直接映射到 :core-domain / :core-api 标准 DTO（如 TimetableSnapshotDto / EventDto），可直接交给桌面 TimetableMerger 使用",
+        ":plugin-eas 内部复用或对齐该纯 JVM 协议实现，不破坏 Android 端既有行为与测试",
+        "严格保持 :api 与 :core-api 公开签名兼容（./gradlew :verifyApiAbi 必须通过）",
+        "使用本地合成 HTML/JSON fixture 或 MockWebServer 编写纯 JVM 单元测试（严禁在仓库中写入真实学号、密码、Cookie 等 PII）"
+      ],
+      "verifyCmd": "./gradlew :core-domain:test :core-api:test :desktop-data:test\n./gradlew :plugin-eas:testDebugUnitTest :verifyApiAbi :verifyPluginBoundary\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 核心",
+        "模块: 桌面端",
+        "类型: 重构"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:07Z",
+      "updatedAt": "2026-12-03T04:25:07Z"
+    },
+    {
+      "number": 41,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端独立教务登录（通道一：系统浏览器 + Cookie 回传直连同步）",
+      "rawTitle": "[任务]: 桌面端独立教务登录（通道一：系统浏览器 + Cookie 回传直连同步）",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/41",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/41#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "桌面端教务接入（`:desktop-app` / `:desktop-data`）",
+      "summary": "桌面端目前只能通过手机导出 `.ics`/`.json` 手动导入课表。为了在不膨胀基础安装包体积（不捆绑百 MB 级 Chromium）的前提下让桌面端脱离手机独立同步教务，我们采用双通道方案：通道一先落地「系统浏览器登录 + Cookie 回传 / 粘贴导入直连同步」。 目标：在桌面端新增「连接深圳教务」向导，唤起系统浏览器完成统一身份认证，支持安全回传...",
+      "goal": "桌面端目前只能通过手机导出 `.ics`/`.json` 手动导入课表。为了在不膨胀基础安装包体积（不捆绑百 MB 级 Chromium）的前提下让桌面端脱离手机独立同步教务，我们采用双通道方案：通道一先落地「系统浏览器登录 + Cookie 回传 / 粘贴导入直连同步」。\n\n目标：在桌面端新增「连接深圳教务」向导，唤起系统浏览器完成统一身份认证，支持安全回传/导入会话 Cookie 并调用 #{N4_NUM} 拉取所选学期课表，增量合并进桌面 SQLite。",
+      "entries": [
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Shell.kt",
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/TimetableSupport.kt",
+        "desktop-data/src/main/kotlin/com/stupidtree/hita/desktop/data/DesktopConfigStore.kt",
+        "前置协议层：#{N4_NUM}"
+      ],
+      "checklist": [
+        "桌面端提供清晰的「连接深圳教务」入口与分步向导（一键打开系统默认浏览器访问教务登录页 + 支持粘贴 Cookie Header 或本地回环回调辅助）",
+        "会话凭据安全保存在本地用户数据目录（与项目目录隔离、写入文件权限收敛，日志与异常脱敏不打印 Cookie/Token）",
+        "登录态校验成功后可拉取学期列表、选择目标学期并调用 TimetableMerger 增量合并入 TimetableStore",
+        "支持查看当前登录状态、手动刷新同步与「退出登录 / 清除本地凭据」",
+        "不引入重型浏览器二进制依赖；补充针对 Cookie 解析、凭据脱敏存储与同步合并的 :desktop-* 单元测试"
+      ],
+      "verifyCmd": "./gradlew :core-domain:test :desktop-data:test :desktop-host:test :desktop-app:test\n./gradlew :desktop-app:smoke :desktop-app:smokeTimetable\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 桌面端",
+        "类型: 桌面端"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:11Z",
+      "updatedAt": "2026-12-03T04:25:11Z"
+    },
+    {
+      "number": 42,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端独立教务登录（通道二：内嵌 WebView / JCEF 可选登录模块）",
+      "rawTitle": "[任务]: 桌面端独立教务登录（通道二：内嵌 WebView / JCEF 可选登录模块）",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/42",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/42#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "advanced",
+      "difficultyLabel": "进阶任务",
+      "module": "桌面端内嵌登录组件（`:desktop-app` 可选登录模块）",
+      "summary": "在 #{N4_NUM} 与通道一（系统浏览器 + Cookie 回传）打通基础链路后，部分用户仍希望像手机端 `ShellEasWebLoginActivity` 一样直接在桌面应用窗口内完成统一身份认证与二次验证、登录完成自动关窗并抓回 Cookie。 目标：评估并实现桌面端「内嵌 WebView / JCEF 登录」可选模块，既提供丝滑的窗内登录自动抓 ...",
+      "goal": "在 #{N4_NUM} 与通道一（系统浏览器 + Cookie 回传）打通基础链路后，部分用户仍希望像手机端 `ShellEasWebLoginActivity` 一样直接在桌面应用窗口内完成统一身份认证与二次验证、登录完成自动关窗并抓回 Cookie。\n\n目标：评估并实现桌面端「内嵌 WebView / JCEF 登录」可选模块，既提供丝滑的窗内登录自动抓 Cookie 体验，又不拖垮基础安装包体积与无头 CI。",
+      "entries": [
+        "app/src/main/java/com/stupidtree/hitax/shell/ShellEasWebLoginActivity.kt（参考协议与成功判定逻辑）",
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Shell.kt",
+        "desktop-app/build.gradle",
+        ".github/workflows/desktop-build.yml",
+        "前置协议层：#{N4_NUM}"
+      ],
+      "checklist": [
+        "完成技术选型评估（例如 compose-webview-multiplatform / JCEF 按需加载或独立可选分类构建），在 PR 说明中给出对安装包体积与跨平台兼容性的影响数据",
+        "支持在独立桌面弹窗内加载深圳教务登录页，检测到目标域认证 Cookie 就绪后自动回调关闭并触发 #{N4_NUM} 拉取课表",
+        "若运行环境缺少 WebView/JCEF 运行时，可平滑提示并回退到通道一（系统浏览器 + Cookie 导入），不崩溃",
+        "无头 CI（:desktop-app:smoke / smokeTimetable / desktop-build.yml）在无 GPU/显示器环境下保持 100% 通过"
+      ],
+      "verifyCmd": "./gradlew :desktop-data:test :desktop-host:test :desktop-app:test\n./gradlew :desktop-app:smoke :desktop-app:smokeTimetable\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 桌面端",
+        "类型: 桌面端"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:14Z",
+      "updatedAt": "2026-12-03T04:25:14Z"
+    },
+    {
+      "number": 43,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端 UI 插件面板契约演进（DESKTOP_API_VERSION 1 → 2）与页面渲染",
+      "rawTitle": "[任务]: 桌面端 UI 插件面板契约演进（DESKTOP_API_VERSION 1 → 2）与页面渲染",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/43",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/43#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "桌面插件契约与宿主（`:desktop-api` / `:desktop-host` / `:desktop-app` / `:sample-desktop-plugin`）",
+      "summary": "目前 `DESKTOP_API_VERSION = 1` 的 `DesktopNavItem` 只包含 `id`、`title` 与 `order`，插件注册的导航项在桌面端尚无法渲染真正的交互式 Compose UI 面板。随着 0.13.0+ 桌面插件生态放量，需要演进桌面插件契约以支持真正的 UI 插件页面。 目标：将 `DESKTOP_API_VER...",
+      "goal": "目前 `DESKTOP_API_VERSION = 1` 的 `DesktopNavItem` 只包含 `id`、`title` 与 `order`，插件注册的导航项在桌面端尚无法渲染真正的交互式 Compose UI 面板。随着 0.13.0+ 桌面插件生态放量，需要演进桌面插件契约以支持真正的 UI 插件页面。\n\n目标：将 `DESKTOP_API_VERSION` 演进至 `2`，支持桌面 JAR 插件注册可渲染的 Compose 面板，并在宿主中完整支持安全沙箱、卸载撤销与示例插件演示。",
+      "entries": [
+        "desktop-api/src/main/kotlin/com/stupidtree/hita/desktop/api/DesktopPlugin.kt",
+        "desktop-api/src/main/kotlin/com/stupidtree/hita/desktop/api/DesktopNavRegistry.kt",
+        "desktop-api/src/main/kotlin/com/stupidtree/hita/desktop/api/DesktopPluginContext.kt",
+        "desktop-host/（插件注册、回滚与生命周期管理）",
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Shell.kt",
+        "sample-desktop-plugin/"
+      ],
+      "checklist": [
+        "按照 docs/plans/2026-12-01-desktop-migration.md 规范演进 :desktop-api（DESKTOP_API_VERSION = 2），允许插件注册带交互内容的 Compose 面板，同时保证 Compose 运行时仍由桌面宿主提供（插件侧仅 compileOnly）",
+        "向后兼容 requiresApi = 1 的旧桌面插件（无 UI 面板的插件仍可正常安装与加载）",
+        "插件安装失败或卸载时，所有已注册的导航项与 UI 面板引用在 :desktop-host 中被干净撤销，且某插件 UI 渲染异常时有错误边界兜底，不拖垮整个桌面宿主",
+        "升级 :sample-desktop-plugin 演示一个可交互 UI 插件页面",
+        "更新 :desktop-api / :desktop-host / :desktop-app 单元测试与冒烟验证"
+      ],
+      "verifyCmd": "./gradlew :desktop-api:test :desktop-host:test :desktop-app:test :sample-desktop-plugin:jar\n./gradlew :desktop-app:smoke :desktop-app:smokePlugins\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 插件",
+        "模块: 桌面端",
+        "类型: 插件"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:17Z",
+      "updatedAt": "2026-12-03T04:25:17Z"
+    },
+    {
+      "number": 44,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端在线插件市场 UI（复用 :plugin-resolver 对接索引 v2）",
+      "rawTitle": "[任务]: 桌面端在线插件市场 UI（复用 :plugin-resolver 对接索引 v2）",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/44",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/44#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "桌面端插件管理与市场（`:desktop-app` / `:desktop-host` / `:plugin-resolver`）",
+      "summary": "目前桌面端只支持把 `.jar` 手动拖进或选入插件目录（`PluginSupport.kt`），缺少在线浏览、版本校验、依赖解析预览与一键安装更新能力。而仓库里已有的 `:plugin-resolver` 是纯 JVM 模块（71+ 单测通过），可以直接被桌面端复用。 目标：在桌面端「插件」页接入 `:plugin-resolver` 与在线/自定义插件索...",
+      "goal": "目前桌面端只支持把 `.jar` 手动拖进或选入插件目录（`PluginSupport.kt`），缺少在线浏览、版本校验、依赖解析预览与一键安装更新能力。而仓库里已有的 `:plugin-resolver` 是纯 JVM 模块（71+ 单测通过），可以直接被桌面端复用。\n\n目标：在桌面端「插件」页接入 `:plugin-resolver` 与在线/自定义插件索引（兼容 v2 索引格式），实现桌面端在线插件市场雏形。",
+      "entries": [
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/PluginSupport.kt",
+        "desktop-app/src/main/kotlin/com/stupidtree/hita/desktop/Shell.kt",
+        "desktop-data/src/main/kotlin/com/stupidtree/hita/desktop/data/DesktopConfigStore.kt",
+        "plugin-resolver/"
+      ],
+      "checklist": [
+        "在桌面「插件」页划分「已安装插件」与「在线市场」视图，支持配置并持久化索引 URL / 镜像源地址（内置本地/测试 fixture 降级）",
+        "拉取索引后按平台过滤（仅展示或高亮标注支持 desktop / jvm 的插件），并用 :plugin-resolver 校验 DESKTOP_API_VERSION 兼容性与依赖解析计划预览",
+        "支持一键下载插件 .jar 至插件目录，校验 SHA-256 摘要（防伪造与损坏）后自动热加载并刷新插件列表",
+        "网络超时、索引格式异常或校验失败时给出清晰提示并清理临时文件，不影响现有已安装插件",
+        "为索引解析、摘要校验与 :plugin-resolver 桌面接入编写纯 JVM 单元测试（不依赖外网运行）"
+      ],
+      "verifyCmd": "./gradlew :plugin-resolver:test :desktop-data:test :desktop-host:test :desktop-app:test\n./gradlew :desktop-app:smoke :desktop-app:smokePlugins\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 插件",
+        "模块: 桌面端",
+        "类型: 插件"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:21Z",
+      "updatedAt": "2026-12-03T04:25:21Z"
+    },
+    {
+      "number": 45,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "将 tools/plugin-manifest v2 校验器接入主仓 CI 守卫",
+      "rawTitle": "[任务]: 将 tools/plugin-manifest v2 校验器接入主仓 CI 守卫",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/45",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/45#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "tooling",
+      "trackLabel": "工具链与工程",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "插件工具链与 GitHub Actions CI（`tools/plugin-manifest/` / `.github/workflows/`）",
+      "summary": "PR #35 已合并纯 Python 的 `tools/plugin-manifest/`（清单 v2 Schema 校验 + 依赖解析 dry-run CLI，52 个单测），PR #29 也提供了 `tools/official-plugins-scaffold/`（含 `catalog/plugins-manifest.json` 与 4 个脚手架单测...",
+      "goal": "PR #35 已合并纯 Python 的 `tools/plugin-manifest/`（清单 v2 Schema 校验 + 依赖解析 dry-run CLI，52 个单测），PR #29 也提供了 `tools/official-plugins-scaffold/`（含 `catalog/plugins-manifest.json` 与 4 个脚手架单测）。目前这两套工具还没有挂进主仓 GitHub Actions 门禁，后续改动很容易在无意中改坏 Schema 或脚手架一致性。\n\n目标：把 `tools/plugin-manifest/` 与 `tools/official-plugins-scaffold/` 测试与校验接入主仓 CI 守卫。",
+      "entries": [
+        "tools/plugin-manifest/validate.py",
+        "tools/plugin-manifest/resolve.py",
+        "tools/plugin-manifest/tests/",
+        "tools/official-plugins-scaffold/scripts/test_scaffold.py",
+        ".github/workflows/（新增轻量 workflow 或集成进现有快速检查）"
+      ],
+      "checklist": [
+        "当 PR 或 push 修改 tools/plugin-manifest/**、tools/official-plugins-scaffold/**、market/** 或对应 workflow 时自动触发校验，全流程可在 1 分钟内完成",
+        "自动运行 tools/plugin-manifest 全部单测（unittest）与 tools/official-plugins-scaffold/scripts/test_scaffold.py",
+        "若仓库中存在 v2 manifest fixture 或相关索引示例，自动执行 validate.py 与 resolve.py dry-run 门禁，并在失败时输出可读报错",
+        "不拖慢纯文档 PR 或不相关路径改动的速度，零 Secrets 依赖"
+      ],
+      "verifyCmd": "python -B -m unittest discover -s tools/plugin-manifest/tests -t tools/plugin-manifest -v\npython -B tools/official-plugins-scaffold/scripts/test_scaffold.py\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 插件",
+        "模块: 工程CI",
+        "类型: 杂项"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:24Z",
+      "updatedAt": "2026-12-03T04:25:24Z"
+    },
+    {
+      "number": 46,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "桌面端开箱即用小插件示范包（课表统计 / Markdown 导出 / 番茄钟）",
+      "rawTitle": "[任务]: 桌面端开箱即用小插件示范包（课表统计 / Markdown 导出 / 番茄钟）",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/46",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/46#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "desktop",
+      "trackLabel": "Compose Desktop",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "桌面端示范插件与教程验证（`sample-desktop-plugin/` / `docs/desktop-first-plugin.md` / 新增示范插件模块）",
+      "summary": "桌面插件骨架（`:desktop-api` + `:sample-desktop-plugin`）与教程 `docs/desktop-first-plugin.md` 已经就位，但缺少一个真正面向日常使用、开箱即用的实用桌面小插件作为“金标准示范”，也缺乏实际插件开发者视角的教程盲点反哺。 目标：基于 `:desktop-api` 独立开发并打包至少 1 个...",
+      "goal": "桌面插件骨架（`:desktop-api` + `:sample-desktop-plugin`）与教程 `docs/desktop-first-plugin.md` 已经就位，但缺少一个真正面向日常使用、开箱即用的实用桌面小插件作为“金标准示范”，也缺乏实际插件开发者视角的教程盲点反哺。\n\n目标：基于 `:desktop-api` 独立开发并打包至少 1 个实用的桌面端小插件（例如：本周/本学期学时与课程分布统计导出为 Markdown/CSV，或学习专注番茄钟），用真实场景验证桌面插件 SDK 的易用性。",
+      "entries": [
+        "docs/desktop-first-plugin.md",
+        "sample-desktop-plugin/",
+        "desktop-api/src/main/kotlin/com/stupidtree/hita/desktop/api/",
+        "settings.gradle / 新增插件示范目录（如 plugins-desktop-samples/ 或独立子模块，严格遵守 :verifyPluginBoundary）"
+      ],
+      "checklist": [
+        "插件代码仅依赖 :desktop-api（及导出的 :core-api），绝不直接依赖 :desktop-host 或 :desktop-app 内部实现",
+        "实现完整且有实用价值的桌面插件功能（从 **课表统计 & Markdown/CSV 导出**、**学习番茄钟** 或同类校园高频小工具中选择至少 1 个深度做好；若 UI 面板尚未升至 v2 可先通过注册服务/命令行/导航入口或随 #{N7_NUM} 适配）",
+        "附带清晰的 README.md（功能说明、Gradle 打 JAR 命令、放入桌面端插件目录后的实测效果截图）与单元测试",
+        "若跟随 docs/desktop-first-plugin.md 开发过程中发现任何步骤遗漏或坑点，顺手在 PR 中一并修正文档"
+      ],
+      "verifyCmd": "./gradlew :desktop-api:test :desktop-host:test :desktop-app:test\n./gradlew :desktop-app:smokePlugins\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 插件",
+        "模块: 桌面端",
+        "类型: 插件"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:28Z",
+      "updatedAt": "2026-12-03T04:25:28Z"
+    },
+    {
+      "number": 47,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "[维护者协调] 激活 official-plugins Monorepo 与 registry v1 → v2 上线",
+      "rawTitle": "[任务]: [维护者协调] 激活 official-plugins Monorepo 与 registry v1 → v2 上线",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/47",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/47#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "tooling",
+      "trackLabel": "工具链与工程",
+      "difficulty": "advanced",
+      "difficultyLabel": "进阶任务",
+      "module": "多仓插件生态发布链（`tools/official-plugins-scaffold/` / `market/index.json` / 外仓协同）",
+      "summary": "PR #29 已经沉淀了 `tools/official-plugins-scaffold/`（28 个官方插件清单、迁移脚本与增量发布 CI 模板），PR #35 也已交付 `tools/plugin-manifest/` 校验与 dry-run CLI。要真正激活 0.12/0.13 的在线生态闭环，还差最后临门一脚：把外仓 Monorepo 与 `re...",
+      "goal": "PR #29 已经沉淀了 `tools/official-plugins-scaffold/`（28 个官方插件清单、迁移脚本与增量发布 CI 模板），PR #35 也已交付 `tools/plugin-manifest/` 校验与 dry-run CLI。要真正激活 0.12/0.13 的在线生态闭环，还差最后临门一脚：把外仓 Monorepo 与 `registry` v2 索引正式跑通上线。\n\n目标：打通「主仓工具链校验 → `official-plugins` 首批插件迁移与发版 → `registry` v2 索引切换与客户端联调」完整上线检查表与自动化脚本。",
+      "entries": [
+        "tools/official-plugins-scaffold/catalog/plugins-manifest.json",
+        "tools/official-plugins-scaffold/scripts/migrate_repos.py",
+        "tools/official-plugins-scaffold/scripts/prepare_release_entry.py",
+        "tools/plugin-manifest/validate.py",
+        "market/index.json"
+      ],
+      "checklist": [
+        "**社区贡献者可独立完成部分（主仓内）**：补齐基于当前主仓/已知插件元数据的完整迁移 dry-run 验证脚本与端到端清单生成测试，确保 migrate_repos.py 输出的 manifest.json 100% 通过 tools/plugin-manifest/validate.py 与 resolve.py",
+        "**维护者协同验收部分（外仓切换）**：形成可直接执行的 official-plugins 首批（如 plugin-eas、plugin-todo、plugin-campus 等）切换 Runbook，协助完成 v2 索引与兼容性矩阵上线（保持旧版客户端 v1 索引不中断）",
+        "完成 Android 宿主 + Desktop 市场客户端面向 v2 索引的联调验收记录"
+      ],
+      "verifyCmd": "python -B tools/official-plugins-scaffold/scripts/test_scaffold.py\npython -B -m unittest discover -s tools/plugin-manifest/tests -t tools/plugin-manifest -v\n./gradlew :verifyMarketIndex\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 插件",
+        "模块: 工程CI",
+        "类型: 插件"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:31Z",
+      "updatedAt": "2026-12-03T04:25:31Z"
+    },
+    {
+      "number": 48,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "Android 视觉深度自定义：主题种子色、圆角预设与底栏自定义图标",
+      "rawTitle": "[任务]: Android 视觉深度自定义：主题种子色、圆角预设与底栏自定义图标",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/48",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/48#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "android",
+      "trackLabel": "Android 宿主与 AI",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "Android 宿主外观引擎与导航框架（`app/.../shell/`）",
+      "summary": "根据 `docs/plans/2026-11-20-customization-gaps.md` 的梳理，目前整合包虽然能切换 Preset 主题与动效，但用户还无法在宿主内自由定制：**主题种子色/高亮色、卡片圆角预设、自定义底部导航栏图标，以及第三方/未知 UI 插件的底栏直接嵌入**。 目标：在不破坏 `:api` ABI 指纹的前提下，在 Andro...",
+      "goal": "根据 `docs/plans/2026-11-20-customization-gaps.md` 的梳理，目前整合包虽然能切换 Preset 主题与动效，但用户还无法在宿主内自由定制：**主题种子色/高亮色、卡片圆角预设、自定义底部导航栏图标，以及第三方/未知 UI 插件的底栏直接嵌入**。\n\n目标：在不破坏 `:api` ABI 指纹的前提下，在 Android 宿主层落地这一批 P0/P1 视觉自定义能力。",
+      "entries": [
+        "docs/plans/2026-11-20-customization-gaps.md（规格参考）",
+        "app/src/main/java/com/stupidtree/hitax/shell/ShellTheme.kt",
+        "app/src/main/java/com/stupidtree/hitax/shell/ShellDock.kt",
+        "app/src/main/java/com/stupidtree/hitax/shell/PresetShellActivity.kt",
+        "app/src/main/java/com/stupidtree/hitax/shell/RuntimeUiTabPage.kt"
+      ],
+      "checklist": [
+        "外观设置页支持覆盖主题种子色/圆角预设，并在应用冷启动与切换整合包后正确持久化/恢复",
+        "支持为底栏 Tab 配置自定义图标资源或内置矢量图标映射，且不再因为未知 UI 插件 ID 而无法渲染到用户定制的底栏槽位",
+        "严格保持 :api 与 :core-api 契约向后兼容，不更改 HITA_API_VERSION = 15 与 api-abi.txt",
+        "补充针对主题 Token 解析、圆角默认值与底栏槽位映射的单元测试，附真机/模拟器深浅色截图"
+      ],
+      "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 核心",
+        "模块: 界面",
+        "类型: 新功能"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:34Z",
+      "updatedAt": "2026-12-03T04:25:34Z"
+    },
+    {
+      "number": 49,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "Android 通知渠道按类型精细配置与 PluginUiActivity 容器定制",
+      "rawTitle": "[任务]: Android 通知渠道按类型精细配置与 PluginUiActivity 容器定制",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/49",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/49#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "android",
+      "trackLabel": "Android 宿主与 AI",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "Android 宿主通知管理与插件 UI 容器（`app/.../shell/` & `app/.../uiplugin/`）",
+      "summary": "对应 `docs/plans/2026-11-20-customization-gaps.md` 中的两项高频体验缺口： 1. Android 8.0+ 通知渠道尚未按「上课提醒 / 成绩更新 / 待办截止」区分独立的声音与震动偏好配置； 2. 托管第三方或内置插件页面的 `PluginUiActivity` 顶部栏标题、返回键确认/自定义动作和入场过渡动效...",
+      "goal": "对应 `docs/plans/2026-11-20-customization-gaps.md` 中的两项高频体验缺口：\n1. Android 8.0+ 通知渠道尚未按「上课提醒 / 成绩更新 / 待办截止」区分独立的声音与震动偏好配置；\n2. 托管第三方或内置插件页面的 `PluginUiActivity` 顶部栏标题、返回键确认/自定义动作和入场过渡动效较为单一。\n\n目标：在 Android 宿主内部同时补齐上述两项轻量但直接提升日常质感的能力（保持 `HITA_API_VERSION = 15` 冻结）。",
+      "entries": [
+        "docs/plans/2026-11-20-customization-gaps.md",
+        "app/src/main/java/com/stupidtree/hitax/shell/ShellTimetableAlerts.kt",
+        "app/src/main/java/com/stupidtree/hitax/uiplugin/PluginUiActivity.kt",
+        "宿主设置页对应提醒设置入口"
+      ],
+      "checklist": [
+        "在通知管理与提醒设置中拆分课程/成绩/待办通知渠道（兼容 Android 8.0+ Channel 不可变特性与系统渠道跳转），支持按类型控制音效/震动偏好并持久化",
+        "PluginUiActivity 支持读取整合包/页面元数据的标题展示、Toolbar 返回导航与转场动画预设配置，并兼容旧插件默认行为",
+        "不破坏 HITA_API_VERSION = 15 与 :verifyApiAbi",
+        "补充通知渠道配置映射或容器配置解析的单元测试"
+      ],
+      "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 界面",
+        "类型: 新功能"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:37Z",
+      "updatedAt": "2026-12-03T04:25:37Z"
+    },
+    {
+      "number": 50,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "Android AI 助手增强：校历/校巴结构化工具 + PDF/Office 附件解析增强",
+      "rawTitle": "[任务]: Android AI 助手增强：校历/校巴结构化工具 + PDF/Office 附件解析增强",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/50",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/50#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "android",
+      "trackLabel": "Android 宿主与 AI",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "Android AI Agent 工具箱与文档解析（`app/.../agent/tools/` & `app/.../agent/attachment/`）",
+      "summary": "当前 AI 助手已接入查课表、空教室、教师查询等工具，但校园最高频的**校历（寒暑假/调休/考试周节点）**与**校巴/班车时刻**仍无法通过结构化工具精准回答（极易产生大模型幻觉）。同时，课程大纲/教务通知常以较大 PDF/Office 文档发出，当前 `DocumentTextParser` 在大文件截断提示、表格保留与异常降级上还有优化空间。 目标：为...",
+      "goal": "当前 AI 助手已接入查课表、空教室、教师查询等工具，但校园最高频的**校历（寒暑假/调休/考试周节点）**与**校巴/班车时刻**仍无法通过结构化工具精准回答（极易产生大模型幻觉）。同时，课程大纲/教务通知常以较大 PDF/Office 文档发出，当前 `DocumentTextParser` 在大文件截断提示、表格保留与异常降级上还有优化空间。\n\n目标：为 AI 助手补齐结构化校历/校巴只读工具，并加固文档附件解析鲁棒性。",
+      "entries": [
+        "app/src/main/java/com/stupidtree/hitax/agent/tools/ReActToolRegistry.kt",
+        "app/src/main/java/com/stupidtree/hitax/agent/tools/ToolHelper.kt",
+        "app/src/main/java/com/stupidtree/hitax/agent/attachment/DocumentTextParser.kt",
+        "app/src/main/java/com/stupidtree/hitax/shell/agent/AgentChatScreen.kt"
+      ],
+      "checklist": [
+        "新增结构化只读工具（例如校历日期/放假调休查询与深圳校区常用班车时刻查询，数据来源可本地可配置 JSON/资产内置 + 明确版本/更新日期提示，杜绝编造答案）并注册到 ReActToolRegistry",
+        "优化 DocumentTextParser 对 PDF / DOCX / XLSX / PPTX 的解析上限、分块/截断提示、加密/损坏文件友好降级文案，确保不 OOM",
+        "为新增 Tool 的参数校验、输出格式以及 DocumentTextParser 边界用例编写单元测试（避免依赖外网运行）",
+        "保持 :verifyApiAbi 与 :verifyPluginBoundary 通过"
+      ],
+      "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 核心",
+        "模块: 插件",
+        "类型: 新功能"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:41Z",
+      "updatedAt": "2026-12-03T04:25:41Z"
+    },
+    {
+      "number": 51,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "Android CI 提速：并行拆分 Dev build Job 与 Jetifier 冗余清理",
+      "rawTitle": "[任务]: Android CI 提速：并行拆分 Dev build Job 与 Jetifier 冗余清理",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/51",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/51#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "tooling",
+      "trackLabel": "工具链与工程",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "Android Gradle 配置与 GitHub Actions CI（`.github/workflows/dev-build.yml` / `gradle.properties`）",
+      "summary": "当前 `dev-build.yml` 把源码守卫（`:verifyMarketIndex` / `:verifyPluginBoundary` / `:verifyApiAbi`）、全部单元测试与 APK 组装串在同一个大 Job 里执行，单次 PR 等待耗时较长；同时 `gradle.properties` 中仍然全局开启了 `android.enable...",
+      "goal": "当前 `dev-build.yml` 把源码守卫（`:verifyMarketIndex` / `:verifyPluginBoundary` / `:verifyApiAbi`）、全部单元测试与 APK 组装串在同一个大 Job 里执行，单次 PR 等待耗时较长；同时 `gradle.properties` 中仍然全局开启了 `android.enableJetifier=true`，导致所有第三方依赖解析都需要过一遍字节码转换检查。\n\n目标：通过拆分并行 CI Job 与治理 Jetifier 依赖，明显缩短社区 PR 的 CI 反馈耗时。",
+      "entries": [
+        ".github/workflows/dev-build.yml",
+        "gradle.properties",
+        "build.gradle / app/build.gradle"
+      ],
+      "checklist": [
+        "将 .github/workflows/dev-build.yml 拆分为并行的「快速架构守卫 + 单元测试」Job 与「Android Debug APK 构建」Job，保留全部既有门禁与 PR check 名称/语义兼容",
+        "执行 ./gradlew :app:checkJetifier 排查残留 Support 库依赖：若已无 Legacy Support 依赖则安全关闭 android.enableJetifier=false；若仍有少量残留则配置 android.jetifier.ignorelist 跳过已知无需转换的库",
+        "确保 .github/workflows/release.yml 与本地 assembleRelease 不受负面影响",
+        "在 PR 描述中附上改造前 vs 改造后的 CI 耗时对比与 checkJetifier 输出摘录"
+      ],
+      "verifyCmd": "./gradlew :app:checkJetifier\n./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest :app:assembleDebug\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 工程CI",
+        "类型: 重构"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:45Z",
+      "updatedAt": "2026-12-03T04:25:45Z"
+    },
+    {
+      "number": 52,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "Room 注解处理器由 KAPT 迁移至 KSP（消除 JDK17 兼容成本与构建瓶颈）",
+      "rawTitle": "[任务]: Room 注解处理器由 KAPT 迁移至 KSP（消除 JDK17 兼容成本与构建瓶颈）",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/52",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/52#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "tooling",
+      "trackLabel": "工具链与工程",
+      "difficulty": "advanced",
+      "difficultyLabel": "进阶任务",
+      "module": "Gradle 构建链与 Room 持久层（`build.gradle` / `gradle.properties` / `app/build.gradle` 及其他 Room 模块）",
+      "summary": "当前仓库为了兼容 JDK 17 运行 Room 的 `kotlin-kapt` 注解处理，不仅构建时每次都要生成 Java Stub、拖慢增量编译与 CI 时间，还必须在 `build.gradle` 和 `gradle.properties` 中硬编码一长串 `--add-exports=jdk.compiler/...` 参数（任何外部 JVM 参数覆盖...",
+      "goal": "当前仓库为了兼容 JDK 17 运行 Room 的 `kotlin-kapt` 注解处理，不仅构建时每次都要生成 Java Stub、拖慢增量编译与 CI 时间，还必须在 `build.gradle` 和 `gradle.properties` 中硬编码一长串 `--add-exports=jdk.compiler/...` 参数（任何外部 JVM 参数覆盖都容易导致 KAPT 崩溃）。\n\n目标：把项目中的 Room 注解处理器从 `kapt` 全面迁移到 **KSP（Kotlin Symbol Processing）**，彻底摆脱 KAPT 对构建速度与 JDK17 反射开关的拖累。",
+      "entries": [
+        "build.gradle",
+        "gradle.properties",
+        "app/build.gradle",
+        "其他使用 kotlin-kapt 或 androidx.room:room-compiler 的模块 build.gradle"
+      ],
+      "checklist": [
+        "引入与当前 Kotlin 2.2.21 完全匹配的 KSP 插件版本，将所有 room-compiler 依赖由 kapt 改为 ksp",
+        "验证项目内是否还有其他必须保留 kapt 的处理器；若无，则彻底移除 kotlin-kapt 插件与 gradle.properties / build.gradle 中仅服务 KAPT 的 --add-exports workaround",
+        "验证 Room Schema 生成、数据库迁移与 DAO 编译 100% 正常（无缺失生成类或参数重命名回归）",
+        "全模块单测、assembleDebug、:verifyApiAbi 与 :verifyPluginBoundary 全部通过，且附上构建/增量编译耗时对比"
+      ],
+      "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest :app:assembleDebug\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "状态: 可认领",
+        "模块: 核心",
+        "模块: 工程CI",
+        "类型: 重构"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:48Z",
+      "updatedAt": "2026-12-03T04:25:48Z"
+    },
+    {
+      "number": 53,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "社区门户二期：升级路线图 Stage 算法、扩展 5 赛道筛选与桌面端下载卡片",
+      "rawTitle": "[任务]: 社区门户二期：升级路线图 Stage 算法、扩展 5 赛道筛选与桌面端下载卡片",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/53",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/53#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "tooling",
+      "trackLabel": "工具链与工程",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "社区门户与数据同步脚本（`scripts/generate_community_data.py` / `portal/`）",
+      "summary": "目前 `scripts/generate_community_data.py` 里只定义了 4 个赛道（`android` / `desktop` / `tooling` / `campus`），`compute_stages()` 对 `Stage 0` / `Stage 1` / `Stage 2` 的分母仍是针对首批 16 项任务的硬编码公式；同时门户...",
+      "goal": "目前 `scripts/generate_community_data.py` 里只定义了 4 个赛道（`android` / `desktop` / `tooling` / `campus`），`compute_stages()` 对 `Stage 0` / `Stage 1` / `Stage 2` 的分母仍是针对首批 16 项任务的硬编码公式；同时门户首页的下载入口也还只展示了 Android APK，尚未醒目提供 Linux / Windows（及后续 macOS）桌面端安装包的下载引导。\n\n目标：将社区门户升级为支持 0.13.0+ 五大赛道、动态里程碑统计与跨端下载体验的二期门户。",
+      "entries": [
+        "scripts/generate_community_data.py",
+        "portal/src/types.ts",
+        "portal/src/components/HeroMetrics.tsx",
+        "portal/src/components/RoadmapSection.tsx",
+        "portal/src/components/TaskBoard.tsx"
+      ],
+      "checklist": [
+        "升级 classify_track() 与前端赛道筛选：在保留现有赛道基础上把「插件生态」「社区门户/文档」清晰划分（例如拆出独立的插件/生态或门户分类），保证全部 30+ 历史与新任务精准归类",
+        "重写 compute_stages()，避免随着新任务不断增加导致分母失真（精准区分 Stage 0、0.12.0 收官与 0.13.0+ 各赛道动态进度）",
+        "在门户首页/英雄区增加 Desktop 最新构建/Release 产物指引卡片（Linux .deb/.AppImage、Windows .msi/.zip 等），与 Android APK 并列展示",
+        "附带针对 generate_community_data.py 的 Python 单元测试（覆盖新旧标签与 Stage 计算），并通过门户前端 npm run build 验证"
+      ],
+      "verifyCmd": "python -B scripts/generate_community_data.py --input tests_fixture_or_live\ncd portal && npm ci && npm run build\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 工程CI",
+        "模块: 文档",
+        "类型: 新功能"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:51Z",
+      "updatedAt": "2026-12-03T04:25:51Z"
+    },
+    {
+      "number": 54,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "task",
+      "title": "社区门户上线「插件目录交互预览」与贡献者多维徽章墙",
+      "rawTitle": "[任务]: 社区门户上线「插件目录交互预览」与贡献者多维徽章墙",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/54",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/54#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "tooling",
+      "trackLabel": "工具链与工程",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "社区门户前端与插件目录聚合（`scripts/generate_community_data.py` / `portal/` / `market/index.json`）",
+      "summary": "很多外部用户在下载安装前，或外部开发者准备写新插件前，想直接在网页端一眼看清 OH-MY-HITA 已经有哪些插件与整合包、各自属于什么层级（T1/T2/T3）、支持 Android 还是 Desktop。此外，贡献者墙目前只展示基础提交数与合并 PR 数，缺乏鼓励持续多赛道参与的成就感激励。 目标：在社区门户上线「官方插件与整合包目录预览」板块，并升级贡献...",
+      "goal": "很多外部用户在下载安装前，或外部开发者准备写新插件前，想直接在网页端一眼看清 OH-MY-HITA 已经有哪些插件与整合包、各自属于什么层级（T1/T2/T3）、支持 Android 还是 Desktop。此外，贡献者墙目前只展示基础提交数与合并 PR 数，缺乏鼓励持续多赛道参与的成就感激励。\n\n目标：在社区门户上线「官方插件与整合包目录预览」板块，并升级贡献者多维徽章墙。",
+      "entries": [
+        "market/index.json",
+        "scripts/generate_community_data.py",
+        "portal/src/types.ts",
+        "portal/src/components/LeaderboardAndRepos.tsx",
+        "portal/src/App.tsx"
+      ],
+      "checklist": [
+        "generate_community_data.py 解析 market/index.json（并预留兼容未来 v2 清单字段）写入 community-data.json",
+        "门户新增「插件与整合包目录」交互卡片区：支持关键词搜索、按平台（Android / Desktop）或分类/整合包筛选，点击可查看插件简介、版本、提供/依赖的服务能力",
+        "升级贡献者墙：基于已合入 PR 数量、关联赛道或首次贡献等维度自动颁发可视化成就徽章（如「破冰首发」「多端先驱」「核心共建」等，不依赖外部数据库）",
+        "通过前端 TypeScript 类型检查与 Vite 生产构建，适配浅色/深色与移动端响应式布局"
+      ],
+      "verifyCmd": "python -B scripts/generate_community_data.py\ncd portal && npm ci && npm run build\npython -B scripts/verify_no_pii.py --staged",
+      "labels": [
+        "help wanted",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 插件",
+        "模块: 工程CI",
+        "模块: 文档",
+        "类型: 新功能"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T04:25:55Z",
+      "updatedAt": "2026-12-03T04:25:55Z"
+    },
+    {
+      "number": 57,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "bug",
+      "title": "玻璃艺术（apple_glass）主题背景层不透明，未呈现真实磨砂半透明效果",
+      "rawTitle": "[Bug]: 玻璃艺术（apple_glass）主题背景层不透明，未呈现真实磨砂半透明效果",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/57",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/57#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "android",
+      "trackLabel": "Android 宿主与 AI",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "`apple_glass`（玻璃艺术）主题渲染与 `HitaGlass` / `PresetShellActivity`",
+      "summary": "- 运行平台：Android - 涉及模块：`apple_glass`（玻璃艺术）主题渲染与 `HitaGlass` / `PresetShellActivity` 【复现步骤】 1. 在侧滑抽屉点击「界面风格」，切换为「玻璃艺术（`apple_glass`）」。 2. 观察底部悬浮 Dock 栏、今日页主卡片及侧滑抽屉面板的背景与磨砂通透度。 【预期 vs...",
+      "goal": "- 运行平台：Android\n- 涉及模块：`apple_glass`（玻璃艺术）主题渲染与 `HitaGlass` / `PresetShellActivity`\n\n【复现步骤】\n1. 在侧滑抽屉点击「界面风格」，切换为「玻璃艺术（`apple_glass`）」。\n2. 观察底部悬浮 Dock 栏、今日页主卡片及侧滑抽屉面板的背景与磨砂通透度。\n\n【预期 vs 实际】\n- **预期**：配合 `hazeChild` 呈现出明显的实时模糊半透明玻璃质感，能隐约透出底层内容与色彩流动。\n- **实际**：容器 `Surface` 叠加了较高不透明度的背景色（如 `0.95f` 或纯色容器背景），导致 `hazeChild` 的背景模糊效果几乎被遮挡，视觉上接近不透明白/深灰卡片。",
+      "entries": [
+        "app/",
+        "docs/dev-debugging.md"
+      ],
+      "checklist": [
+        "调整 apple_glass 模式下 Dock、卡片与抽屉的表面 alpha 与高光描边，使 hazeChild 实时模糊可清晰透出",
+        "保证深浅色模式下文字与图标对比度满足可读性",
+        "通过 ./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi :app:testDebugUnitTest 与实机/模拟器截图验证"
+      ],
+      "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest\npython scripts/verify_no_pii.py --staged",
+      "labels": [
+        "bug",
+        "help wanted",
+        "状态: 可认领",
+        "模块: 界面",
+        "类型: 修复"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T07:29:06Z",
+      "updatedAt": "2026-12-03T07:29:06Z"
+    },
+    {
+      "number": 58,
+      "repo": "kajimi16/OH-MY-HITA",
+      "repoShort": "OH-MY-HITA",
+      "kind": "bug",
+      "title": "Android 16 (API 36) 运行时 DexFile.finalize 告警与首次引导页第三行文案截断",
+      "rawTitle": "[Bug]: Android 16 (API 36) 运行时 DexFile.finalize 告警与首次引导页第三行文案截断",
+      "url": "https://github.com/kajimi16/OH-MY-HITA/issues/58",
+      "commentUrl": "https://github.com/kajimi16/OH-MY-HITA/issues/58#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "android",
+      "trackLabel": "Android 宿主与 AI",
+      "difficulty": "standard",
+      "difficultyLabel": "标准任务",
+      "module": "运行时 `DexFile.finalize` 资源生命周期 + 首次引导页（`OnboardingIntroScreen`）文案排布",
+      "summary": "- 运行平台：Android（Android 16 / API 36 重点复现） - 涉及模块：运行时 `DexFile.finalize` 资源生命周期 + 首次引导页（`OnboardingIntroScreen`）文案排布 【复现步骤】 1. 在 Android 16 (API 36) 设备或模拟器全新安装启动应用。 2. 观察首次引导介绍页底部文案及...",
+      "goal": "- 运行平台：Android（Android 16 / API 36 重点复现）\n- 涉及模块：运行时 `DexFile.finalize` 资源生命周期 + 首次引导页（`OnboardingIntroScreen`）文案排布\n\n【复现步骤】\n1. 在 Android 16 (API 36) 设备或模拟器全新安装启动应用。\n2. 观察首次引导介绍页底部文案及 Logcat 中的 `DexFile` 警告日志。\n\n【预期 vs 实际】\n- **预期**：首次引导页介绍条目与底部说明在各类字体缩放/屏幕宽度下均完整显示无截断；插件加载器正确释放或管理 `DexFile` 句柄，不在 Android 16 触发 `DexFile.finalize` 告警。\n- **实际**：Android 16 首次引导页第三行特性说明或窄屏换行处存在文案截断风险；同时运行时插件卸载/热加载阶段可能触发 Android 16 对未显式关闭的 `DexFile` 发出的 `finalize` 警告日志。",
+      "entries": [
+        "app/",
+        "docs/dev-debugging.md"
+      ],
+      "checklist": [
+        "修复引导页在常规及大字体缩放下的换行/截断问题，并补充预览或布局断言",
+        "排查并规范 DexFile / DexClassLoader 生命周期处理，消除 Android 16 finalize 相关警告",
+        "通过 ./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi :app:testDebugUnitTest 与 python scripts/verify_no_pii.py --staged"
+      ],
+      "verifyCmd": "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n./gradlew :app:testDebugUnitTest\npython scripts/verify_no_pii.py --staged",
+      "labels": [
+        "bug",
+        "help wanted",
+        "状态: 可认领",
+        "模块: 核心",
+        "类型: 修复"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T07:29:11Z",
+      "updatedAt": "2026-12-03T07:29:11Z"
+    },
+    {
+      "number": 1,
+      "repo": "oh-my-hita/official-plugins",
+      "repoShort": "official-plugins",
+      "kind": "bug",
+      "title": "ui-score 成绩单界面样式未对齐新版视觉规范（需美化适配）",
+      "rawTitle": "[Bug]: ui-score 成绩单界面样式未对齐新版视觉规范（需美化适配）",
+      "url": "https://github.com/oh-my-hita/official-plugins/issues/1",
+      "commentUrl": "https://github.com/oh-my-hita/official-plugins/issues/1#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "android",
+      "trackLabel": "Android 宿主与 AI",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "`ui/ui-score`（官方 UI 插件 `com.stupidtree.hita.ui.score`）",
+      "summary": "- 运行平台：Android - 涉及模块：`ui/ui-score`（官方 UI 插件 `com.stupidtree.hita.ui.score`） 【复现步骤】 1. 安装或使用预置整合包进入宿主「更多」->「个人成绩明细」或「成绩管理」。 2. 查看学期成绩列表与统计头部。 【预期 vs 实际】 - **预期**：页面具备清晰的学期切换、GPA/平均...",
+      "goal": "- 运行平台：Android\n- 涉及模块：`ui/ui-score`（官方 UI 插件 `com.stupidtree.hita.ui.score`）\n\n【复现步骤】\n1. 安装或使用预置整合包进入宿主「更多」->「个人成绩明细」或「成绩管理」。\n2. 查看学期成绩列表与统计头部。\n\n【预期 vs 实际】\n- **预期**：页面具备清晰的学期切换、GPA/平均分/学分统计概览卡片，成绩条目样式与新版 Material3 / 宿主视觉风格对齐，支持深浅色自适应。\n- **实际**：当前仅使用基础 Material2 `Card` + 纯文本列表渲染，视觉层次单一且与主壳层样式不统一。",
+      "entries": [
+        "ui/",
+        "core/",
+        "catalog/plugins-manifest.json"
+      ],
+      "checklist": [
+        "对齐宿主深浅色与卡片视觉规范，补充学期选择与统计概览卡片",
+        "兼容 API 15 插件契约（ScoreService.KEY），无硬编码隐私或敏感信息",
+        "通过 ./gradlew :ui-ui-score:packageUiDist、python scripts/test_scaffold.py 与 python scripts/verify_no_pii.py --staged"
+      ],
+      "verifyCmd": "python scripts/test_scaffold.py\npython scripts/verify_no_pii.py --staged",
+      "labels": [
+        "bug",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 界面",
+        "类型: 修复"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T07:29:00Z",
+      "updatedAt": "2026-12-03T07:29:00Z"
+    },
+    {
+      "number": 2,
+      "repo": "oh-my-hita/official-plugins",
+      "repoShort": "official-plugins",
+      "kind": "bug",
+      "title": "ui-appearance / 应用设置界面布局简陋（需重构与主题美化）",
+      "rawTitle": "[Bug]: ui-appearance / 应用设置界面布局简陋（需重构与主题美化）",
+      "url": "https://github.com/oh-my-hita/official-plugins/issues/2",
+      "commentUrl": "https://github.com/oh-my-hita/official-plugins/issues/2#new_comment_field",
+      "state": "open",
+      "status": "available",
+      "statusLabel": "可认领",
+      "track": "android",
+      "trackLabel": "Android 宿主与 AI",
+      "difficulty": "good-first",
+      "difficultyLabel": "新手友好",
+      "module": "`ui/ui-appearance`（官方 UI 插件 `com.stupidtree.hita.ui.appearance`）",
+      "summary": "- 运行平台：Android - 涉及模块：`ui/ui-appearance`（官方 UI 插件 `com.stupidtree.hita.ui.appearance`） 【复现步骤】 1. 在主界面「更多」滚动到底部，点击「应用设置」（`外观、字体与界面`）。 2. 观察配色、字体缩放与主题风格选项排布。 【预期 vs 实际】 - **预期**：设置项采...",
+      "goal": "- 运行平台：Android\n- 涉及模块：`ui/ui-appearance`（官方 UI 插件 `com.stupidtree.hita.ui.appearance`）\n\n【复现步骤】\n1. 在主界面「更多」滚动到底部，点击「应用设置」（`外观、字体与界面`）。\n2. 观察配色、字体缩放与主题风格选项排布。\n\n【预期 vs 实际】\n- **预期**：设置项采用分组卡片、自适应流式按钮与深浅色感知配色，整体观感与宿主「更多」设置页及外观系统一致。\n- **实际**：当前使用原始 Material2 扁平按钮横向堆叠（不同屏幕宽度易拥挤或裁切），界面较为简陋，也缺少字体/风格实时预览说明。",
+      "entries": [
+        "ui/",
+        "core/",
+        "catalog/plugins-manifest.json"
+      ],
+      "checklist": [
+        "使用分组卡片与可换行/流式布局重构配色、字体缩放、深浅色与界面风格切换控件",
+        "适配深浅色模式与系统字体缩放，不破坏 ThemeController.KEY 调用契约",
+        "通过 ./gradlew :ui-ui-appearance:packageUiDist、python scripts/test_scaffold.py 与 python scripts/verify_no_pii.py --staged"
+      ],
+      "verifyCmd": "python scripts/test_scaffold.py\npython scripts/verify_no_pii.py --staged",
+      "labels": [
+        "bug",
+        "good first issue",
+        "状态: 可认领",
+        "模块: 界面",
+        "类型: 修复"
+      ],
+      "assignees": [],
+      "comments": 0,
+      "createdAt": "2026-12-03T07:29:03Z",
+      "updatedAt": "2026-12-03T07:29:03Z"
     }
   ],
   "contributors": [
@@ -783,13 +1821,27 @@
       "login": "kajimi16",
       "avatarUrl": "https://avatars.githubusercontent.com/u/186387389?v=4",
       "url": "https://github.com/kajimi16",
-      "commits": 248,
-      "mergedPrs": 8
+      "commits": 322,
+      "mergedPrs": 20
     },
     {
       "login": "komariChikaA",
       "avatarUrl": "https://avatars.githubusercontent.com/u/189956456?v=4",
       "url": "https://github.com/komariChikaA",
+      "commits": 1,
+      "mergedPrs": 1
+    },
+    {
+      "login": "takinoboru",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/111431095?v=4",
+      "url": "https://github.com/takinoboru",
+      "commits": 1,
+      "mergedPrs": 1
+    },
+    {
+      "login": "xr233",
+      "avatarUrl": "https://avatars.githubusercontent.com/u/44487435?v=4",
+      "url": "https://github.com/xr233",
       "commits": 1,
       "mergedPrs": 1
     }
