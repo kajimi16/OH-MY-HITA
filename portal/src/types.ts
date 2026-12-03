@@ -59,12 +59,16 @@ export interface TrackSummary {
   done: number
 }
 
+export type ContributorBadge = 'first-merge' | 'cross-platform' | 'multi-track' | 'core-builder'
+
 export interface Contributor {
   login: string
   avatarUrl: string
   url: string
   commits: number
   mergedPrs: number
+  badges?: ContributorBadge[]
+  tracks?: TrackKey[]
 }
 
 export interface LatestRelease {
@@ -107,6 +111,7 @@ export interface CommunitySnapshot {
   tracks: TrackSummary[]
   tasks: CommunityTask[]
   contributors: Contributor[]
+  pluginCatalog?: PluginsSnapshot
 }
 
 export interface PluginDependency {
@@ -130,11 +135,13 @@ export interface PluginItem {
   name: string
   version: string
   description: string
-  type: 'dex' | 'ui'
-  tier: 'T1' | 'T2'
-  minHostApi: number
-  requiresApi: number
-  composeVersion?: string
+  type: 'dex' | 'ui' | 'apk' | 'jar'
+  tier: 'T1' | 'T2' | 'T3' | null
+  platform?: 'android' | 'desktop'
+  source?: 'registry' | 'sample'
+  minHostApi: number | null
+  requiresApi: number | null
+  composeVersion?: string | null
   size: number
   tags: string[]
   provides: string[]
@@ -174,11 +181,14 @@ export interface PluginsSnapshot {
     total: number
     t1Count: number
     t2Count: number
+    t3Count?: number
+    desktopCount?: number
     presetCount: number
     hostApiVersion: number
     desktopApiVersion: number
   }
   t1Plugins: PluginItem[]
   t2Plugins: PluginItem[]
+  extraPlugins?: PluginItem[]
   presets: PresetItem[]
 }

@@ -13,6 +13,7 @@ import sys
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
@@ -329,19 +330,59 @@ def compute_stages(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+
+_LINKED_TASK = re.compile(
+    r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+"
+    r"(?:(?:https://github\.com/(?P<url_repo>[\w.-]+/[\w.-]+)/issues/)"
+    r"|(?:(?P<short_repo>[\w.-]+/[\w.-]+)?#))(?P<number>\d+)\b",
+    re.IGNORECASE,
+)
+
+
+def merged_pr_tracks(
+    pr: Dict[str, Any], tasks_by_key: Dict[tuple, Dict[str, Any]],
+) -> set[str]:
+    """Only award track credit for an explicit closing link to a known task."""
+    base_repo = (((pr.get("base") or {}).get("repo") or {}).get("full_name") or REPO).lower()
+    tracks = set()
+    for match in _LINKED_TASK.finditer(pr.get("body") or ""):
+        repo = (match["url_repo"] or match["short_repo"] or base_repo).lower()
+        task = tasks_by_key.get((repo, int(match["number"])))
+        if task and task.get("track"):
+            tracks.add(task["track"])
+    return tracks
+
+
+def contribution_badges(merged: int, tracks: set[str]) -> list[str]:
+    badges = []
+    if merged >= 1:
+        badges.append("first-merge")
+    if {"desktop", "android"} <= tracks:
+        badges.append("cross-platform")
+    elif len(tracks) >= 2:
+        badges.append("multi-track")
+    if merged >= 5:
+        badges.append("core-builder")
+    return badges
+
+
 def merge_contributors(
     raw_contribs: List[Dict[str, Any]],
     closed_prs: List[Dict[str, Any]],
+    tasks: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """合并 `/contributors` 统计与已合入 PR 作者，确保新合入贡献者零延迟上墙。"""
     merged_prs_by_user: Dict[str, int] = {}
     pr_profile_by_user: Dict[str, Dict[str, str]] = {}
+    tracks_by_user: Dict[str, set[str]] = {}
+    tasks_by_key = {(t.get('repo', REPO).lower(), t['number']): t for t in tasks or []}
     for pr in closed_prs or []:
         user = pr.get("user") or {}
         login = user.get("login")
         if not pr.get("merged_at") or not login or user.get("type") == "Bot":
             continue
         merged_prs_by_user[login] = merged_prs_by_user.get(login, 0) + 1
+        tracks_by_user.setdefault(login, set()).update(merged_pr_tracks(pr, tasks_by_key))
         pr_profile_by_user.setdefault(
             login,
             {
@@ -365,6 +406,8 @@ def merge_contributors(
             "url": c.get("html_url", ""),
             "commits": c.get("contributions", 0),
             "mergedPrs": merged_prs_by_user.get(login, 0),
+            "badges": contribution_badges(merged_prs_by_user.get(login, 0), tracks_by_user.get(login, set())),
+            "tracks": sorted(tracks_by_user.get(login, set())),
         })
 
     extra_logins = sorted(
@@ -379,6 +422,8 @@ def merge_contributors(
             "url": profile.get("url", ""),
             "commits": 0,
             "mergedPrs": merged_prs_by_user[login],
+            "badges": contribution_badges(merged_prs_by_user[login], tracks_by_user.get(login, set())),
+            "tracks": sorted(tracks_by_user.get(login, set())),
         })
     return contributors
 
@@ -485,7 +530,7 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
 
     # 贡献者与已合入 PR 统计（跨仓合并并补充刚合入但尚未被 GitHub /contributors 缓存收录的作者）
     raw_contribs = sorted(contrib_by_login.values(), key=lambda c: -c.get("contributions", 0))
-    contributors = merge_contributors(raw_contribs, all_closed_prs)
+    contributors = merge_contributors(raw_contribs, all_closed_prs, tasks)
 
     # 计算路线图各赛道与阶段进度
     track_meta = [
@@ -541,59 +586,71 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
         "tracks": tracks_summary,
         "tasks": tasks,
         "contributors": contributors,
+        "pluginCatalog": build_market_catalog(),
     }
 
 
 def normalize_registry_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """将 oh-my-hita/registry 索引整理为官网与插件图鉴使用的轻量快照。"""
-    t1_list = []
-    for item in raw.get("plugins") or []:
-        t1_list.append({
-            "id": item.get("id", ""),
-            "name": item.get("name", ""),
-            "version": item.get("version", ""),
-            "description": item.get("description", ""),
-            "type": "dex",
-            "tier": "T1",
-            "minHostApi": item.get("minHostApi") or item.get("apiVersion") or 11,
-            "requiresApi": item.get("requiresApi") or item.get("apiVersion") or 11,
-            "size": item.get("size") or 0,
-            "tags": item.get("tags") or [],
-            "provides": item.get("provides") or [],
-            "dependencies": item.get("dependencies") or [],
-            "repo": item.get("repo") or "https://github.com/oh-my-hita/official-plugins",
-            "author": item.get("author") or "OH-MY-HITA",
-        })
+    """Project local/remote v1 and v2 indexes onto the same public catalog."""
+    by_key = {}
+    defaults = (("plugins", "dex"), ("uiPlugins", "ui"),
+                ("apkPlugins", "apk"), ("desktopPlugins", "jar"))
+    for section, default_type in defaults:
+        for item in raw.get(section) or []:
+            if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"]:
+                continue
+            versions = item.get("versions") or []
+            current = next(
+                (v for v in versions if isinstance(v, dict) and v.get("version") and not v.get("yanked")),
+                {},
+            )
+            # Top-level metadata takes precedence; an index containing only
+            # versions[] can still expose the first published, non-yanked candidate.
+            item = {**current, **item}
+            plugin_type = item.get("type") or default_type
+            if plugin_type not in {"dex", "ui", "apk", "jar"}:
+                continue
+            platform = "desktop" if plugin_type == "jar" else "android"
+            tier = {"dex": "T1", "ui": "T2", "apk": "T3"}.get(plugin_type)
+            artefact = item.get("artifact")
+            size = artefact.get("size") if isinstance(artefact, dict) else None
+            dependencies = item.get("dependencies") or []
+            repo = item.get("repo") or ""
+            by_key.setdefault((platform, item["id"]), {
+                "id": item["id"],
+                "name": item.get("name") or item["id"],
+                "version": str(item.get("version") or current.get("version") or ""),
+                "description": item.get("description") or "",
+                "type": plugin_type,
+                "tier": tier,
+                "platform": platform,
+                "source": "sample" if item.get("catalogSample") else "registry",
+                "minHostApi": item.get("minHostApi") or item.get("requiresApi") or item.get("apiVersion"),
+                "requiresApi": item.get("requiresApi") or item.get("apiVersion"),
+                "composeVersion": item.get("composeVersion") or None,
+                "size": size or item.get("size") or 0,
+                "tags": item.get("tags") or [],
+                "provides": item.get("provides") or item.get("capabilities") or [],
+                "dependencies": [dep for dep in dependencies if isinstance(dep, dict)],
+                "mainTabs": item.get("mainTabs") or [],
+                "repo": repo if isinstance(repo, str) and repo.startswith("https://") else "",
+                "author": item.get("author") or "OH-MY-HITA",
+            })
 
-    t2_list = []
-    for item in raw.get("uiPlugins") or []:
-        t2_list.append({
-            "id": item.get("id", ""),
-            "name": item.get("name", ""),
-            "version": item.get("version", ""),
-            "description": item.get("description", ""),
-            "type": "ui",
-            "tier": "T2",
-            "minHostApi": item.get("minHostApi") or 10,
-            "requiresApi": item.get("requiresApi") or 11,
-            "composeVersion": item.get("composeVersion") or "1.9.4",
-            "size": item.get("size") or 0,
-            "tags": item.get("tags") or [],
-            "provides": item.get("provides") or item.get("capabilities") or [],
-            "dependencies": item.get("dependencies") or [],
-            "mainTabs": item.get("mainTabs") or [],
-            "repo": item.get("repo") or "https://github.com/oh-my-hita/official-plugins",
-            "author": item.get("author") or "OH-MY-HITA",
-        })
-
+    all_plugins = list(by_key.values())
+    t1_list = [p for p in all_plugins if p["tier"] == "T1"]
+    t2_list = [p for p in all_plugins if p["tier"] == "T2"]
+    extras = [p for p in all_plugins if p["tier"] not in {"T1", "T2"}]
     presets = []
     for preset in raw.get("presets") or []:
+        if not isinstance(preset, dict) or not preset.get("id"):
+            continue
         presets.append({
-            "id": preset.get("id", ""),
-            "name": preset.get("name", ""),
-            "version": preset.get("version", ""),
-            "source": preset.get("source", ""),
-            "description": preset.get("description", ""),
+            "id": preset["id"],
+            "name": preset.get("name") or preset["id"],
+            "version": preset.get("version") or "",
+            "source": preset.get("source") or "",
+            "description": preset.get("description") or "",
             "family": preset.get("family"),
             "shell": preset.get("shell"),
             "minHostApi": preset.get("minHostApi") or 11,
@@ -602,23 +659,42 @@ def normalize_registry_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
             "plugins": preset.get("plugins") or [],
             "tabs": preset.get("tabs") or [],
         })
-
     return {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "registryRepo": "oh-my-hita/registry",
         "officialPluginsRepo": "oh-my-hita/official-plugins",
         "summary": {
-            "total": len(t1_list) + len(t2_list),
+            "total": len(all_plugins),
             "t1Count": len(t1_list),
             "t2Count": len(t2_list),
+            "t3Count": sum(p["tier"] == "T3" for p in extras),
+            "desktopCount": sum(p["platform"] == "desktop" for p in all_plugins),
             "presetCount": len(presets),
             "hostApiVersion": 15,
             "desktopApiVersion": 1,
         },
         "t1Plugins": t1_list,
         "t2Plugins": t2_list,
+        "extraPlugins": extras,
         "presets": presets,
     }
+
+
+def build_market_catalog(root: Path = Path(__file__).resolve().parents[1]) -> Dict[str, Any]:
+    raw = json.loads((root / "market/index.json").read_text(encoding="utf-8"))
+    # Desktop distribution hasn't been published in the market yet. List the
+    # checked-in example separately and never imply it is an installable release.
+    example_path = root / "sample-desktop-plugin/src/main/resources/META-INF/plugin.json"
+    if example_path.is_file():
+        example = json.loads(example_path.read_text(encoding="utf-8"))
+        example.update({
+            "description": "仓库内的纯 JVM 桌面 JAR 示例，演示服务与导航注册；需自行打包。",
+            "catalogSample": True,
+            "tags": ["示例", "JAR"],
+            "repo": f"https://github.com/{REPO}/tree/master/sample-desktop-plugin",
+        })
+        raw["desktopPlugins"] = [*(raw.get("desktopPlugins") or []), example]
+    return normalize_registry_snapshot(raw)
 
 
 def sync_plugins_snapshot(plugins_output_path: str) -> Optional[Dict[str, Any]]:
@@ -631,7 +707,9 @@ def sync_plugins_snapshot(plugins_output_path: str) -> Optional[Dict[str, Any]]:
             )
             with urllib.request.urlopen(req, timeout=20) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
-            if isinstance(raw, dict) and (raw.get("plugins") or raw.get("uiPlugins")):
+            if isinstance(raw, dict) and any(
+                raw.get(key) for key in ("plugins", "uiPlugins", "apkPlugins", "desktopPlugins")
+            ):
                 normalized = normalize_registry_snapshot(raw)
                 os.makedirs(os.path.dirname(plugins_output_path), exist_ok=True)
                 with open(plugins_output_path, "w", encoding="utf-8") as fp:

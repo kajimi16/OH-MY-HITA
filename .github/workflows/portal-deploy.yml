@@ -6,6 +6,9 @@ on:
     paths:
       - 'portal/**'
       - 'scripts/generate_community_data.py'
+      - 'scripts/tests/test_community_catalog.py'
+      - 'market/index.json'
+      - 'sample-desktop-plugin/src/main/resources/META-INF/plugin.json'
       - '.github/workflows/portal-deploy.yml'
       - '.github/workflows/_portal-publish.yml'
   pull_request:
@@ -13,6 +16,9 @@ on:
     paths:
       - 'portal/**'
       - 'scripts/generate_community_data.py'
+      - 'scripts/tests/test_community_catalog.py'
+      - 'market/index.json'
+      - 'sample-desktop-plugin/src/main/resources/META-INF/plugin.json'
       - '.github/workflows/portal-deploy.yml'
       - '.github/workflows/_portal-publish.yml'
   issues:
@@ -40,6 +46,9 @@ jobs:
       cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
+
+      - name: Test community catalog and badge generation
+        run: python3 -B -m unittest discover -s scripts/tests -p test_community_catalog.py -v
 
       - uses: actions/setup-node@v4
         with:

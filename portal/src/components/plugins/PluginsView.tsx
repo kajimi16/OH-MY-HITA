@@ -3,7 +3,11 @@ import { ArrowRight, ExternalLink, Layers, Package, Search, X } from 'lucide-rea
 import type { PluginItem, PluginsSnapshot, PresetItem } from '../../types'
 import { Reveal, SlidingPillTabs } from '../MotionPrimitives'
 
-type TierFilter = 'all' | 'T1' | 'T2'
+type TierFilter = 'all' | 'T1' | 'T2' | 'T3'
+type PlatformFilter = 'all' | 'android' | 'desktop'
+
+const pluginPlatform = (p: PluginItem) => p.platform ?? (p.type === 'jar' ? 'desktop' : 'android')
+const typeLabels: Record<PluginItem['type'], string> = { dex: 'T1 · dex', ui: 'T2 · UI', apk: 'T3 · APK', jar: 'Desktop · JAR' }
 
 interface PluginsViewProps {
   pluginsData: PluginsSnapshot | null
@@ -33,12 +37,13 @@ function humanDescription(p: PluginItem): string {
 
 export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
   const [tier, setTier] = useState<TierFilter>('all')
+  const [platform, setPlatform] = useState<PlatformFilter>('all')
   const [query, setQuery] = useState('')
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null)
 
   const allPlugins = useMemo(() => {
     if (!pluginsData) return []
-    return [...pluginsData.t1Plugins, ...pluginsData.t2Plugins]
+    return [...pluginsData.t1Plugins, ...pluginsData.t2Plugins, ...(pluginsData.extraPlugins ?? [])]
   }, [pluginsData])
 
   const selectedPreset: PresetItem | null = useMemo(() => {
@@ -54,6 +59,7 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
   const filteredPlugins = useMemo(() => {
     const q = query.trim().toLowerCase()
     return allPlugins.filter((p) => {
+      if (platform !== 'all' && pluginPlatform(p) !== platform) return false
       if (tier !== 'all' && p.tier !== tier) return false
       if (presetPluginIdSet && !presetPluginIdSet.has(p.id)) return false
       if (q) {
@@ -62,7 +68,9 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
           p.id,
           p.description,
           humanDescription(p),
+          p.version,
           ...p.provides,
+          ...p.dependencies.flatMap((dep) => [dep.capability, dep.id, dep.reason]),
           ...p.tags,
           p.monorepoDir ?? '',
         ]
@@ -72,7 +80,7 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
       }
       return true
     })
-  }, [allPlugins, tier, query, presetPluginIdSet])
+  }, [allPlugins, platform, tier, query, presetPluginIdSet])
 
   if (!pluginsData) {
     return (
@@ -97,14 +105,14 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
           >
             <Package className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
             <span>
-              {pluginsData.summary.total} 个官方插件 · {pluginsData.summary.presetCount} 套整合包 · API {pluginsData.summary.hostApiVersion}
+              {pluginsData.summary.total} 个目录条目 · {pluginsData.summary.presetCount} 套整合包 · API {pluginsData.summary.hostApiVersion}
             </span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
             官方插件生态
           </h1>
           <p className="text-base" style={{ color: 'var(--fg-muted)' }}>
-            {pluginsData.summary.t1Count} 个 T1 核心（.dex）+ {pluginsData.summary.t2Count} 个 T2 界面（.apk），支持第三方独立上架。
+            按平台浏览官方插件与整合包，展开详情查看版本、能力和依赖。桌面示例需自行打包。
           </p>
         </div>
 
@@ -173,7 +181,14 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => setSelectedPresetId((prev) => (prev === preset.id ? null : preset.id))}
+                aria-pressed={active}
+                onClick={() => {
+                  setSelectedPresetId(active ? null : preset.id)
+                  if (!active) {
+                    setPlatform('all')
+                    setTier('all')
+                  }
+                }}
                 className="text-left p-4 rounded-2xl border cursor-pointer transition-all hover:-translate-y-0.5 space-y-2.5"
                 style={
                   active
@@ -216,8 +231,9 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
       </section>
 
       {/* 插件目录筛选与网格 */}
-      <section className="space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <section className="space-y-5" aria-labelledby="plugin-catalog-heading">
+        <h2 id="plugin-catalog-heading" className="text-xl font-semibold">插件与整合包目录</h2>
+        <div className="flex flex-wrap items-center gap-3">
           <SlidingPillTabs
             layoutId="plugins-tier-filter"
             size="sm"
@@ -226,17 +242,40 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
             options={[
               { value: 'all', label: '全部插件', badge: String(pluginsData.summary.total) },
               { value: 'T1', label: 'T1 无头核心 (.dex)', badge: String(pluginsData.summary.t1Count) },
-              { value: 'T2', label: 'T2 Compose UI (.apk)', badge: String(pluginsData.summary.t2Count) },
+              { value: 'T2', label: 'T2 界面', badge: String(pluginsData.summary.t2Count) },
+              ...((pluginsData.summary.t3Count ?? 0) > 0 ? [{ value: 'T3' as const, label: 'T3 独立 APK', badge: String(pluginsData.summary.t3Count) }] : []),
             ]}
           />
 
+          <label className="flex items-center gap-2 text-xs">
+            <span>平台</span>
+            <select
+              aria-label="筛选平台"
+              value={platform}
+              onChange={(event) => {
+                const next = event.target.value as PlatformFilter
+                setPlatform(next)
+                if (next === 'desktop') {
+                  setTier('all')
+                  setSelectedPresetId(null)
+                }
+              }}
+              className="rounded-full border px-3 py-2"
+              style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-strong)', color: 'var(--fg)' }}
+            >
+              <option value="all">全部平台</option>
+              <option value="android">Android</option>
+              <option value="desktop">Desktop</option>
+            </select>
+          </label>
           <div className="relative w-full md:w-72">
             <Search
               className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
               style={{ color: 'var(--fg-muted)' }}
             />
             <input
-              type="text"
+              type="search"
+              aria-label="搜索插件"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="搜索插件名称、能力或 ID..."
@@ -250,6 +289,9 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
           </div>
         </div>
 
+        <p className="text-xs" aria-live="polite" style={{ color: 'var(--fg-muted)' }}>
+          显示 {filteredPlugins.length} / {allPlugins.length} 个条目
+        </p>
         {filteredPlugins.length === 0 ? (
           <div
             className="p-10 rounded-2xl border text-center text-sm space-y-2"
@@ -258,7 +300,9 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
             <p className="font-medium" style={{ color: 'var(--fg)' }}>
               当前条件下没有匹配的插件
             </p>
-            <p className="text-xs">可以清空搜索词或取消整合包筛选查看全部 32 个官方插件。</p>
+            <button type="button" className="underline cursor-pointer" onClick={() => {
+              setQuery(''); setPlatform('all'); setTier('all'); setSelectedPresetId(null)
+            }}>重置全部筛选</button>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -266,7 +310,7 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
               const isT1 = plugin.tier === 'T1'
               return (
                 <article
-                  key={plugin.id}
+                  key={`${pluginPlatform(plugin)}:${plugin.id}`}
                   className="p-5 rounded-2xl border flex flex-col justify-between gap-4 transition hover:-translate-y-0.5 shadow-soft"
                   style={{
                     backgroundColor: 'var(--surface)',
@@ -289,12 +333,17 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
                             : { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
                         }
                       >
-                        {isT1 ? 'T1 · dex' : 'T2 · UI'}
+                        {typeLabels[plugin.type]}
                       </span>
                     </div>
 
                     <p className="text-xs leading-relaxed" style={{ color: 'var(--fg-secondary)' }}>
                       {humanDescription(plugin)}
+                    </p>
+
+                    <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      {pluginPlatform(plugin) === 'desktop' ? 'Desktop' : 'Android'}
+                      {plugin.source === 'sample' && ' · 仓库示例（自行打包）'}
                     </p>
 
                     {plugin.provides.length > 0 && (
@@ -316,14 +365,40 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
                     )}
                   </div>
 
+                  <details className="text-xs border rounded-xl p-3" style={{ borderColor: 'var(--border)', color: 'var(--fg-secondary)' }}>
+                    <summary className="cursor-pointer font-medium" style={{ color: 'var(--accent)' }}>
+                      查看插件详情<span className="sr-only">：{plugin.name}</span>
+                    </summary>
+                    <dl className="mt-3 space-y-2 break-words">
+                      <div><dt className="font-semibold">版本</dt><dd>{plugin.version || '未标注'}</dd></div>
+                      <div><dt className="font-semibold">提供能力</dt><dd>{plugin.provides.join('、') || '清单未声明'}</dd></div>
+                      <div>
+                        <dt className="font-semibold">安装依赖</dt>
+                        <dd>{plugin.dependencies.length === 0 ? '清单未声明' : (
+                          <ul className="list-disc pl-4 space-y-1">
+                            {plugin.dependencies.map((dep, index) => (
+                              <li key={index}>
+                                {dep.capability || dep.id || '未命名依赖'}
+                                {dep.version && ` · ${dep.version}`}
+                                {dep.optional === true || dep.required === false ? ' · 可选' : ' · 必需'}
+                                {dep.reason && `：${dep.reason}`}
+                              </li>
+                            ))}
+                          </ul>
+                        )}</dd>
+                      </div>
+                    </dl>
+                  </details>
+
                   <div
-                    className="pt-3 border-t flex items-center justify-between text-[11px] font-mono"
+                    className="pt-3 border-t flex items-center justify-between gap-2 text-[11px] font-mono"
                     style={{ borderColor: 'var(--border)', color: 'var(--fg-muted)' }}
                   >
                     <span>
-                      v{plugin.version} · API ≥ {plugin.minHostApi} · {formatKb(plugin.size)}
+                      {plugin.version ? `v${plugin.version}` : '版本未标注'}
+                      {plugin.minHostApi != null && ` · API ≥ ${plugin.minHostApi}`} · {formatKb(plugin.size)}
                     </span>
-                    <a
+                    {plugin.repo && <a
                       href={plugin.repo}
                       target="_blank"
                       rel="noreferrer"
@@ -332,7 +407,7 @@ export function PluginsView({ pluginsData, onGoTasks }: PluginsViewProps) {
                     >
                       <span>源码</span>
                       <ExternalLink className="w-3 h-3" />
-                    </a>
+                    </a>}
                   </div>
                 </article>
               )
