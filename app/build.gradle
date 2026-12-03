@@ -371,6 +371,17 @@ tasks.register('verifyMarketIndex') {
         if (!errors.isEmpty()) {
             throw new GradleException("market/index.json 校验失败：\n" + errors.join("\n"))
         }
+        def debugShadow = file('src/debug/assets/market/index.json')
+        if (debugShadow.exists()) {
+            throw new GradleException("禁止保留 app/src/debug/assets/market/index.json（会覆盖 main/assets 内置市场索引）")
+        }
+        def mainAssetIndex = file('src/main/assets/market/index.json')
+        if (!mainAssetIndex.isFile()) {
+            throw new GradleException("缺少 app/src/main/assets/market/index.json")
+        }
+        if (indexFile.getText('UTF-8').replace('\r\n', '\n') != mainAssetIndex.getText('UTF-8').replace('\r\n', '\n')) {
+            throw new GradleException("app/src/main/assets/market/index.json 与根目录 market/index.json 内容不一致")
+        }
     }
 }
 
