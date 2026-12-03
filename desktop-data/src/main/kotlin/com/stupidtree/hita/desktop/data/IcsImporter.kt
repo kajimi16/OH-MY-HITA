@@ -6,6 +6,7 @@ import com.stupidtree.hita.api.dto.SubjectDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.api.dto.TimetableDto
 import com.stupidtree.hita.api.dto.TimetableSnapshotDto
+import com.stupidtree.hitax.data.model.timetable.TimetableIcsCodec
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.DateTimeException
@@ -26,21 +27,7 @@ data class IcsImportOutcome(
 )
 
 /**
- * 最小 VCALENDAR/VEVENT 导入器。
- *
- * 支持：
- * - VCALENDAR 行展开（CRLF/LF/CR，续行以空格或 tab 开头）
- * - VEVENT 的 SUMMARY、LOCATION、DTSTART、DTEND、UID
- * - DTSTART/DTEND 的 `YYYYMMDDTHHMMSS`、尾随 `Z`、`TZID=...` 基础场景
- * - 缺失 UID 时用事件内容生成稳定 id
- *
- * 不支持（明确抛 [IcsImportException]）：
- * - DATE-only、非 `YYYYMMDDTHHMMSS` 的时间格式
- * - RRULE/RECURRENCE-ID 重复事件
- * - 缺 DTSTART/DTEND、结束早于开始、重复 UID
- *
- * 课时序号按 `TimetableDefaults.periods()` 与 JVM 默认时区计算；桌面测试固定
- * `user.timezone=Asia/Shanghai`，生产环境应保证宿主时区与课表墙钟一致。
+ * 桌面侧 VCALENDAR/VEVENT 导入器（兼容标准 ICS、旧版 HITA Android 导出与 schema v2 扩展属性）。
  */
 class IcsImporter {
 
@@ -48,69 +35,135 @@ class IcsImporter {
         text: String,
         timetableId: String,
         timetableName: String? = null,
-    ): IcsImportOutcome {
-        if (timetableId.isBlank()) throw IcsImportException("timetableId 不能为空")
-        val events = parseEvents(text)
-        if (events.isEmpty()) throw IcsImportException("VCALENDAR 中没有 VEVENT")
-        return build(timetableId, timetableName, events)
-    }
+    ): IcsImportOutcome = importInternal(
+        text = text,
+        requestedTimetableId = timetableId,
+        fallbackTimetableId = null,
+        requestedTimetableName = timetableName,
+        fallbackTimetableName = null,
+    )
 
     fun import(
         path: Path,
         timetableId: String,
         timetableName: String? = null,
     ): IcsImportOutcome {
-        val text = try {
-            Files.readString(path)
-        } catch (e: Exception) {
-            throw IcsImportException("无法读取 ICS 文件：${path.toAbsolutePath()}", e)
+        val text = readIcsFile(path)
+        val fileBaseName = fileBaseName(path)
+        return importInternal(
+            text = text,
+            requestedTimetableId = timetableId,
+            fallbackTimetableId = null,
+            requestedTimetableName = timetableName,
+            fallbackTimetableName = fileBaseName,
+        )
+    }
+
+    /**
+     * 读取 ICS 文件并优先采用文件自身携带的 `X-HITA-TIMETABLE-ID` / `X-HITA-TIMETABLE-NAME` 元数据；
+     * 缺失时回退到调用方提供的 [fallbackTimetableId] 与文件名。
+     */
+    fun importWithDetectedMeta(
+        path: Path,
+        fallbackTimetableId: String,
+        timetableName: String? = null,
+    ): IcsImportOutcome {
+        val text = readIcsFile(path)
+        val fileBaseName = fileBaseName(path)
+        return importInternal(
+            text = text,
+            requestedTimetableId = null,
+            fallbackTimetableId = fallbackTimetableId,
+            requestedTimetableName = timetableName,
+            fallbackTimetableName = fileBaseName,
+        )
+    }
+
+    private fun readIcsFile(path: Path): String = try {
+        Files.readString(path)
+    } catch (e: Exception) {
+        throw IcsImportException("无法读取 ICS 文件：${path.toAbsolutePath()}", e)
+    }
+
+    private fun fileBaseName(path: Path): String? =
+        path.fileName?.toString()?.replace(Regex("\\.ics$", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    private fun importInternal(
+        text: String,
+        requestedTimetableId: String?,
+        fallbackTimetableId: String?,
+        requestedTimetableName: String?,
+        fallbackTimetableName: String?,
+    ): IcsImportOutcome {
+        if (requestedTimetableId != null && requestedTimetableId.isBlank()) {
+            throw IcsImportException("timetableId 不能为空")
         }
-        val name = timetableName?.takeIf { it.isNotBlank() }
-            ?: path.fileName?.toString()?.replace(Regex("\\.ics$", RegexOption.IGNORE_CASE), "")
+        if (requestedTimetableId == null && fallbackTimetableId.isNullOrBlank()) {
+            throw IcsImportException("timetableId 不能为空")
+        }
+        val parsed = parseCalendar(text)
+        if (parsed.events.isEmpty()) throw IcsImportException("VCALENDAR 中没有 VEVENT")
+        val resolvedId = requestedTimetableId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: parsed.calendarMeta.timetableId
+            ?: fallbackTimetableId!!
+        val resolvedName = requestedTimetableName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: parsed.calendarMeta.timetableName
+            ?: fallbackTimetableName
             ?: "ICS导入"
-        return import(text, timetableId, name)
+        return build(resolvedId, resolvedName, parsed.events)
     }
 
     private fun build(
         timetableId: String,
-        timetableName: String?,
+        timetableName: String,
         rawEvents: List<RawEvent>,
     ): IcsImportOutcome {
-        val name = timetableName?.trim()?.takeIf { it.isNotEmpty() } ?: "ICS导入"
         val sorted = rawEvents.sortedWith(compareBy<RawEvent> { it.start }.thenBy { it.end })
         val subjects = LinkedHashMap<String, SubjectDto>()
-        val usedEventIds = mutableSetOf<String>()
-        val events = sorted.mapIndexed { index, raw ->
-            val subject = subjects.getOrPut(raw.summary) {
+        val seenUids = HashSet<String>()
+        val seenCanonicalKeys = HashSet<String>()
+        val periods = TimetableDefaults.periods()
+        val events = mutableListOf<EventDto>()
+
+        for ((index, raw) in sorted.withIndex()) {
+            val uid = raw.uid?.takeIf { it.isNotBlank() }
+            val canonicalKey = TimetableIcsCodec.canonicalEventKey(
+                fromMillis = raw.start,
+                toMillis = raw.end,
+                name = raw.summary,
+                place = raw.location,
+                teacher = raw.teacher,
+            )
+            if (uid != null && !seenUids.add(uid)) continue
+            if (!seenCanonicalKeys.add(canonicalKey)) continue
+
+            val subjectKeyName = raw.subjectName?.takeIf { it.isNotBlank() } ?: raw.summary
+            val subject = subjects.getOrPut(subjectKeyName) {
                 SubjectDto(
-                    id = stableId("$timetableId|subject|${raw.summary}"),
-                    name = raw.summary,
+                    id = stableId("$timetableId|subject|$subjectKeyName"),
+                    name = subjectKeyName,
                     timetableId = timetableId,
                     type = "COM_A",
+                    teacher = raw.teacher,
                     createdAt = 0,
                     color = 0,
                 )
             }
-            val id = raw.uid?.takeIf { it.isNotBlank() }
-                ?.also {
-                    if (!usedEventIds.add(it)) {
-                        throw IcsImportException("重复的 UID：$it")
-                    }
-                }
-                ?: stableId(
-                    "$timetableId|$index|${raw.start}|${raw.end}|${raw.summary}|${raw.location.orEmpty()}",
-                ).also {
-                    if (!usedEventIds.add(it)) {
-                        throw IcsImportException("无法生成唯一事件 id")
-                    }
-                }
-            val (fromNumber, lastNumber) = periodNumbers(raw.start, raw.end)
-            EventDto(
+            val id = uid ?: stableId(
+                "$timetableId|$index|${raw.start}|${raw.end}|${raw.summary}|${raw.location.orEmpty()}",
+            )
+            val fallbackPeriods = periodNumbers(raw.start, raw.end)
+            val fromNumber = raw.fromNumber?.takeIf { it in 1..periods.size } ?: fallbackPeriods.first
+            val lastNumber = raw.lastNumber?.takeIf { it in 1..periods.size } ?: fallbackPeriods.second
+
+            events += EventDto(
                 id = id,
-                type = "CLASS",
+                type = raw.type,
                 name = raw.summary,
                 place = raw.location,
-                teacher = null,
+                teacher = raw.teacher,
                 subjectId = subject.id,
                 timetableId = timetableId,
                 from = raw.start,
@@ -121,13 +174,14 @@ class IcsImporter {
                 color = 0,
             )
         }
+
         val timetable = TimetableDto(
             id = timetableId,
-            name = name,
+            name = timetableName,
             startTime = events.minOf { it.from },
             endTime = events.maxOf { it.to },
             createdAt = 0,
-            periods = TimetableDefaults.periods(),
+            periods = periods,
             providerId = "ics",
         )
         val bundle = TimetableBundle(
@@ -142,20 +196,21 @@ class IcsImporter {
             bundle = bundle,
             result = IcsImportResultDto(
                 timetableId = timetableId,
-                timetableName = name,
+                timetableName = timetableName,
                 importedCount = events.size,
             ),
         )
     }
 
-    private fun parseEvents(text: String): List<RawEvent> {
+    private fun parseCalendar(text: String): ParsedCalendar {
         val lines = unfold(text)
         var sawCalendar = false
         var inCalendar = false
         var inEvent = false
         var inAlarm = false
         var inTimeZone = false
-        var properties = mutableListOf<Property>()
+        val calendarProperties = mutableListOf<Property>()
+        var eventProperties = mutableListOf<Property>()
         val result = mutableListOf<RawEvent>()
 
         for (rawLine in lines) {
@@ -177,11 +232,11 @@ class IcsImporter {
                     if (!inCalendar) throw IcsImportException("VEVENT 不在 VCALENDAR 内")
                     if (inEvent) throw IcsImportException("嵌套 VEVENT 不受支持")
                     inEvent = true
-                    properties = mutableListOf()
+                    eventProperties = mutableListOf()
                 }
                 line.equals("END:VEVENT", ignoreCase = true) -> {
                     if (!inEvent) throw IcsImportException("多余的 END:VEVENT")
-                    result += parseEvent(properties)
+                    result += parseEvent(eventProperties)
                     inEvent = false
                 }
                 inEvent && line.equals("BEGIN:VALARM", ignoreCase = true) -> inAlarm = true
@@ -189,16 +244,31 @@ class IcsImporter {
                 inEvent && inAlarm -> Unit
                 inEvent && line.startsWith("BEGIN:", ignoreCase = true) ->
                     throw IcsImportException("不支持的 VEVENT 子组件：$line")
-                inEvent -> properties += parseProperty(line)
+                inEvent -> eventProperties += parseProperty(line)
                 line.startsWith("BEGIN:", ignoreCase = true) &&
                     !line.equals("BEGIN:VCALENDAR", ignoreCase = true) -> {
                     throw IcsImportException("不支持的 VCALENDAR 组件：$line")
                 }
+                inCalendar && line.contains(':') -> calendarProperties += parseProperty(line)
             }
         }
         if (!sawCalendar) throw IcsImportException("缺少 BEGIN:VCALENDAR")
         if (inEvent) throw IcsImportException("VEVENT 未闭合")
-        return result
+        return ParsedCalendar(
+            calendarMeta = parseCalendarMeta(calendarProperties),
+            events = result,
+        )
+    }
+
+    private fun parseCalendarMeta(properties: List<Property>): CalendarMeta {
+        val id = TimetableIcsCodec.sanitizeField(
+            properties.firstOrNull { it.name == "X-HITA-TIMETABLE-ID" }?.value?.let(::unescape),
+        )
+        val name = TimetableIcsCodec.sanitizeField(
+            (properties.firstOrNull { it.name == "X-HITA-TIMETABLE-NAME" }
+                ?: properties.firstOrNull { it.name == "X-WR-CALNAME" })?.value?.let(::unescape),
+        )
+        return CalendarMeta(timetableId = id, timetableName = name)
     }
 
     private fun parseEvent(properties: List<Property>): RawEvent {
@@ -212,14 +282,47 @@ class IcsImporter {
         val start = parseEpoch(startProp)
         val end = parseEpoch(endProp)
         if (end < start) throw IcsImportException("VEVENT 的 DTEND 早于 DTSTART")
+
         val summary = unescape(
             properties.firstOrNull { it.name == "SUMMARY" }?.value.orEmpty(),
         ).trim().ifEmpty { "未命名事件" }
-        val location = unescape(
-            properties.firstOrNull { it.name == "LOCATION" }?.value.orEmpty(),
-        ).trim().takeIf { it.isNotEmpty() }
-        val uid = properties.firstOrNull { it.name == "UID" }?.value?.trim()
-        return RawEvent(start, end, summary, location, uid)
+
+        val rawLocation = properties.firstOrNull { it.name == "LOCATION" }?.value?.let(::unescape)
+        val explicitTeacher = properties.firstOrNull { it.name == "X-HITA-TEACHER" }?.value?.let(::unescape)
+            ?: properties.firstOrNull { it.name == "DESCRIPTION" }?.value?.let(::unescape)
+                ?.let(::extractTeacherFromDescription)
+        val (place, teacher) = TimetableIcsCodec.parseLegacyLocation(rawLocation, explicitTeacher)
+
+        val uid = TimetableIcsCodec.sanitizeField(
+            properties.firstOrNull { it.name == "UID" }?.value,
+        )
+        val type = properties.firstOrNull { it.name == "X-HITA-TYPE" }?.value?.trim()?.uppercase()
+            ?.takeIf { it in ALLOWED_EVENT_TYPES }
+            ?: "CLASS"
+        val subjectName = TimetableIcsCodec.sanitizeField(
+            properties.firstOrNull { it.name == "X-HITA-SUBJECT" }?.value?.let(::unescape),
+        )
+        val fromNumber = properties.firstOrNull { it.name == "X-HITA-FROM-NUMBER" }?.value?.trim()?.toIntOrNull()
+        val lastNumber = properties.firstOrNull { it.name == "X-HITA-LAST-NUMBER" }?.value?.trim()?.toIntOrNull()
+
+        return RawEvent(
+            start = start,
+            end = end,
+            summary = summary,
+            location = place,
+            teacher = teacher,
+            uid = uid,
+            type = type,
+            subjectName = subjectName,
+            fromNumber = fromNumber,
+            lastNumber = lastNumber,
+        )
+    }
+
+    private fun extractTeacherFromDescription(description: String): String? {
+        val trimmed = description.trim()
+        if (!trimmed.startsWith("教师：")) return null
+        return TimetableIcsCodec.sanitizeField(trimmed.removePrefix("教师："))
     }
 
     private fun parseEpoch(property: Property): Long {
@@ -306,35 +409,32 @@ class IcsImporter {
         return Property(name, params, value)
     }
 
-    private fun unescape(value: String): String {
-        val out = StringBuilder(value.length)
-        var index = 0
-        while (index < value.length) {
-            val ch = value[index]
-            if (ch == '\\' && index + 1 < value.length) {
-                when (value[index + 1]) {
-                    'n', 'N' -> out.append('\n')
-                    ',', ';', '\\' -> out.append(value[index + 1])
-                    else -> out.append(value[index + 1])
-                }
-                index += 2
-            } else {
-                out.append(ch)
-                index++
-            }
-        }
-        return out.toString()
-    }
+    private fun unescape(value: String): String = TimetableIcsCodec.unescapeText(value)
 
     private fun stableId(seed: String): String =
         UUID.nameUUIDFromBytes(seed.toByteArray(Charsets.UTF_8)).toString()
+
+    private data class CalendarMeta(
+        val timetableId: String?,
+        val timetableName: String?,
+    )
+
+    private data class ParsedCalendar(
+        val calendarMeta: CalendarMeta,
+        val events: List<RawEvent>,
+    )
 
     private data class RawEvent(
         val start: Long,
         val end: Long,
         val summary: String,
         val location: String?,
+        val teacher: String?,
         val uid: String?,
+        val type: String,
+        val subjectName: String?,
+        val fromNumber: Int?,
+        val lastNumber: Int?,
     )
 
     private data class Property(
@@ -346,5 +446,6 @@ class IcsImporter {
     private companion object {
         val DATE_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
         val DATE_ONLY = Regex("^\\d{8}$")
+        val ALLOWED_EVENT_TYPES = setOf("CLASS", "EXAM", "OTHER", "TAG")
     }
 }

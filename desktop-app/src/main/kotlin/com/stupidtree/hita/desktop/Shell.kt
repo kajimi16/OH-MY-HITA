@@ -120,7 +120,7 @@ internal fun Shell(
         importing = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { importIcsFile(store, file) }
+                runCatching { importTimetableFile(store, file) }
             }
             importing = false
             result.onSuccess { outcome ->
@@ -129,7 +129,7 @@ internal fun Shell(
                 }
                 onTimetableChanged(refreshed)
                 snackbar.showSnackbar(
-                    "已导入 ${outcome.result.importedCount} 个事件（${outcome.result.timetableName}）",
+                    "已导入 ${outcome.timetableName}：新增 ${outcome.addedEvents}、更新 ${outcome.updatedEvents}、跳过重复 ${outcome.skippedDuplicates}",
                 )
             }.onFailure {
                 snackbar.showSnackbar("导入失败：${it.message ?: it.javaClass.simpleName}")
@@ -201,7 +201,7 @@ internal fun Shell(
                     storeAvailable = store != null,
                     importing = importing,
                     shortcutEvent = shortcutEvent,
-                    onImportClick = { pickFile("选择 ICS 文件", ".ics")?.let { importIcs(it) } },
+                    onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
                 )
                 else -> PluginsPage(
                     installed = installed,
@@ -607,10 +607,12 @@ private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
     }
 }
 
-private fun pickFile(title: String, extension: String): File? {
+private fun pickFile(title: String, vararg extensions: String): File? {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
-    dialog.file = "*$extension"
-    dialog.setFilenameFilter { _, name -> name.endsWith(extension, ignoreCase = true) }
+    dialog.file = extensions.joinToString(";") { "*$it" }
+    dialog.setFilenameFilter { _, name ->
+        extensions.any { ext -> name.endsWith(ext, ignoreCase = true) }
+    }
     dialog.isVisible = true
     val name = dialog.file ?: return null
     return File(dialog.directory ?: ".", name)
