@@ -1,0 +1,185 @@
+name: 任务自愈与指令
+
+on:
+  issue_comment:
+    types: [ created ]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  actions: write
+  pages: write
+  id-token: write
+
+jobs:
+  dispatch:
+    if: ${{ startsWith(github.event.comment.body, '/heal') || startsWith(github.event.comment.body, '/自愈') || startsWith(github.event.comment.body, '/复筛') || startsWith(github.event.comment.body, '/retriage') || startsWith(github.event.comment.body, '/重跑') || startsWith(github.event.comment.body, '/rerun-ci') || startsWith(github.event.comment.body, '/同步门户') || startsWith(github.event.comment.body, '/sync-portal') || startsWith(github.event.comment.body, '/转任务') || startsWith(github.event.comment.body, '/to-task') || startsWith(github.event.comment.body, '/暂停任务') || startsWith(github.event.comment.body, '/pause-task') }}
+    runs-on: ubuntu-latest
+    outputs:
+      sync_portal: ${{ steps.exec.outputs.sync_portal }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Execute maintainer or reporter escape-hatch command
+        id: exec
+        uses: actions/github-script@v7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          HEALER_TOKEN: ${{ secrets.HEALER_TOKEN }}
+        with:
+          script: |
+            const { execFileSync } = require('child_process');
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+            const sender = context.payload.comment.user.login;
+            const firstToken = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
+            const isPr = Boolean(issue.pull_request);
+
+            const isRetriage = ['/复筛', '/retriage'].includes(firstToken);
+            const isPromote = ['/转任务', '/to-task'].includes(firstToken);
+            const isPause = ['/暂停任务', '/pause-task'].includes(firstToken);
+            const isRerunCi = ['/重跑ci', '/rerun-ci'].includes(firstToken);
+            const isSyncPortal = ['/同步门户', '/sync-portal'].includes(firstToken);
+            const isHeal = ['/heal', '/自愈'].includes(firstToken);
+
+            if (!isRetriage && !isPromote && !isPause && !isRerunCi && !isSyncPortal && !isHeal) {
+              return;
+            }
+
+            let isMaintainer = false;
+            try {
+              const perm = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner,
+                repo,
+                username: sender
+              });
+              isMaintainer = ['admin', 'maintain', 'write'].includes(perm.data.permission);
+            } catch (_) {
+              isMaintainer = false;
+            }
+
+            const isIssueAuthor = issue.user && issue.user.login === sender;
+            if (isRetriage) {
+              if (!isMaintainer && !isIssueAuthor) {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: issue.number,
+                  body: `@${sender} 仅 Issue 提交者或仓库维护者可执行 \`${firstToken}\`。`
+                });
+                return;
+              }
+            } else if (!isMaintainer) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number,
+                body: `@${sender} 仅仓库维护者或协管员可执行 \`${firstToken}\` 指令。`
+              });
+              return;
+            }
+
+            let syncPortal = isSyncPortal;
+
+            if (isPause) {
+              if (isPr) return;
+              for (const name of ['状态: 可认领', 'help wanted']) {
+                try {
+                  await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name });
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+              }
+              await github.rest.issues.addLabels({
+                owner, repo, issue_number: issue.number,
+                labels: ['状态: 待讨论']
+              });
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number,
+                body: `⏸️ 已按 @${sender} 指令将任务 #${issue.number} 暂移出社区任务池（标记为 \`状态: 待讨论\`）；需要恢复时评论 \`/转任务\` 即可。`
+              });
+              syncPortal = true;
+            } else if (isPromote || isRetriage) {
+              if (isPr || issue.state !== 'open') return;
+              const existingComments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: issue.number, per_page: 100
+              });
+              const payload = {
+                number: issue.number,
+                title: issue.title || '',
+                body: issue.body || '',
+                user: (issue.user && issue.user.login) || '',
+                labels: (issue.labels || []).map(l => l.name),
+                comments: existingComments.map(c => c.body || '')
+              };
+              const args = ['scripts/triage_bug_issue.py', isPromote ? '--force-promote' : '--recheck-bot-held'];
+              const stdout = execFileSync('python3', args, {
+                input: JSON.stringify(payload),
+                encoding: 'utf-8'
+              });
+              const decision = JSON.parse(stdout);
+              if (decision.action === 'skip') {
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: issue.number,
+                  body: `ℹ️ #${issue.number} 当前无需调整状态（原因：${decision.reason}）。`
+                });
+              } else {
+                for (const name of (decision.remove_labels || [])) {
+                  try {
+                    await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name });
+                  } catch (err) {
+                    if (err.status !== 404) throw err;
+                  }
+                }
+                if ((decision.add_labels || []).length > 0) {
+                  await github.rest.issues.addLabels({
+                    owner, repo, issue_number: issue.number,
+                    labels: decision.add_labels
+                  });
+                }
+                if (decision.comment) {
+                  let existingId = null;
+                  if (decision.update_existing && decision.marker) {
+                    const match = [...existingComments].reverse().find(c => (c.body || '').includes(decision.marker));
+                    if (match) existingId = match.id;
+                  }
+                  if (existingId) {
+                    await github.rest.issues.updateComment({
+                      owner, repo, comment_id: existingId, body: decision.comment
+                    });
+                  } else {
+                    await github.rest.issues.createComment({
+                      owner, repo, issue_number: issue.number, body: decision.comment
+                    });
+                  }
+                }
+                if (decision.action === 'promote') syncPortal = true;
+              }
+            } else if (isRerunCi || isHeal) {
+              const mode = isRerunCi ? 'pr' : (isPr ? 'pr' : 'issue');
+              const stdout = execFileSync(
+                'python3',
+                ['scripts/reconcile_tasks.py', '--apply', '--force', '--target', String(issue.number), '--mode', mode],
+                { encoding: 'utf-8' }
+              );
+              const res = JSON.parse(stdout);
+              if (res.sync_portal) syncPortal = true;
+              const summary = (res.actions || []).length > 0
+                ? res.actions.map(a => `- ${a}`).join('\n')
+                : '- 当前对象状态正常，未检测到需要补齐的触发器漂移或异常 Run。';
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number,
+                body: `🛠️ 已响应 @${sender} 的 \`${firstToken}\` 指令：\n\n${summary}`
+              });
+            } else if (isSyncPortal) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: issue.number,
+                body: `🔄 已响应 @${sender} 的 \`${firstToken}\` 指令，正在立即刷新并重新部署社区任务门户。`
+              });
+            }
+
+            core.setOutput('sync_portal', syncPortal ? 'true' : 'false');
+
+  sync-portal:
+    needs: dispatch
+    if: ${{ needs.dispatch.outputs.sync_portal == 'true' }}
+    uses: ./.github/workflows/_portal-publish.yml
+    secrets: inherit

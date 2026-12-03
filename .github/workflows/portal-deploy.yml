@@ -7,12 +7,14 @@ on:
       - 'portal/**'
       - 'scripts/generate_community_data.py'
       - '.github/workflows/portal-deploy.yml'
+      - '.github/workflows/_portal-publish.yml'
   pull_request:
     branches: [ master ]
     paths:
       - 'portal/**'
       - 'scripts/generate_community_data.py'
       - '.github/workflows/portal-deploy.yml'
+      - '.github/workflows/_portal-publish.yml'
   issues:
     types: [ opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned ]
   workflow_run:
@@ -30,22 +32,15 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: pages-portal
+  group: pages-portal-${{ github.event_name == 'pull_request' && github.ref || 'prod' }}
   cancel-in-progress: true
 
 jobs:
   build:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Refresh community snapshot from GitHub API
-        if: github.event_name != 'pull_request'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: python3 scripts/generate_community_data.py
 
       - uses: actions/setup-node@v4
         with:
@@ -61,18 +56,7 @@ jobs:
           npm ci
           npm run build
 
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
-        with:
-          path: portal/dist
-
-  deploy:
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+  publish:
+    if: ${{ github.event_name != 'pull_request' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    uses: ./.github/workflows/_portal-publish.yml
+    secrets: inherit

@@ -161,6 +161,65 @@ class BugTriageTests(unittest.TestCase):
         self.assertEqual("promote", forced["action"])
         self.assertIn("状态: 待讨论", forced["remove_labels"])
 
+    def test_recheck_bot_held_promotes_edited_needs_info_and_redacted_pii(self) -> None:
+        promoted_from_needs_info = evaluate_bug_issue(
+            title="[Bug]: 补充完毕",
+            body=make_bug_body(),
+            labels=["bug", "状态: 待讨论"],
+            existing_comments=[f"{NEEDS_INFO_MARKER}\n请补充复现步骤"],
+            issue_number=43,
+            reporter_login="student_b",
+            recheck_bot_held=True,
+        )
+        self.assertEqual("promote", promoted_from_needs_info["action"])
+        self.assertIn("状态: 待讨论", promoted_from_needs_info["remove_labels"])
+        self.assertIn("状态: 可认领", promoted_from_needs_info["add_labels"])
+
+        promoted_from_pii = evaluate_bug_issue(
+            title="[Bug]: 脱敏完毕",
+            body=make_bug_body(logs="使用脱敏样例 Cookie: CASTGC=test-tgt"),
+            labels=["bug", "状态: 阻塞"],
+            existing_comments=[f"{PII_BLOCKED_MARKER}\n包含敏感信息"],
+            issue_number=44,
+            reporter_login="student_b",
+            recheck_bot_held=True,
+        )
+        self.assertEqual("promote", promoted_from_pii["action"])
+        self.assertIn("状态: 阻塞", promoted_from_pii["remove_labels"])
+        self.assertIn("状态: 可认领", promoted_from_pii["add_labels"])
+
+        still_pii = evaluate_bug_issue(
+            title="[Bug]: 仍有敏感词",
+            body=make_bug_body(logs="手机号：" + "139" + "87654321"),
+            labels=["bug", "状态: 阻塞"],
+            existing_comments=[f"{PII_BLOCKED_MARKER}\n包含敏感信息"],
+            issue_number=45,
+            recheck_bot_held=True,
+        )
+        self.assertEqual("pii_blocked", still_pii["action"])
+        self.assertTrue(still_pii["update_existing"])
+        self.assertEqual(PII_BLOCKED_MARKER, still_pii["marker"])
+
+        manual_blocked_skipped = evaluate_bug_issue(
+            title="[Bug]: 人工阻塞",
+            body=make_bug_body(),
+            labels=["bug", "状态: 阻塞"],
+            existing_comments=["维护者人工说明：依赖上游设计未定"],
+            issue_number=46,
+            recheck_bot_held=True,
+        )
+        self.assertEqual("skip", manual_blocked_skipped["action"])
+
+        wontfix_skipped = evaluate_bug_issue(
+            title="[Bug]: 不修复",
+            body=make_bug_body(),
+            labels=["bug", "wontfix"],
+            existing_comments=[],
+            issue_number=47,
+            recheck_bot_held=True,
+        )
+        self.assertEqual("skip", wontfix_skipped["action"])
+
 
 class CommunityDataBugParsingTests(unittest.TestCase):
     def test_promoted_bug_renders_clean_task_and_isolates_roadmap_stages(self) -> None:
