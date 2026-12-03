@@ -50,8 +50,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import dev.chrisbanes.haze.haze
-import dev.chrisbanes.haze.hazeChild
-import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeState
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.stupidtree.hitax.shell.style.AppleGlassPanel
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -99,6 +100,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.contentColorFor
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -348,6 +350,8 @@ private fun loadShellTabs(context: android.content.Context): List<ShellTab> {
     }
 }
 
+private val LocalTodayGlassSource = staticCompositionLocalOf<HazeState?> { null }
+
 @Composable
 private fun HitaAndroidShell(
     service: TimetableService?,
@@ -487,29 +491,29 @@ private fun HitaAndroidShell(
             }
         },
     )
+    val overlayHaze = hazeState?.takeIf { style == "apple_glass" }
+    val todayHaze = remember(overlayHaze) { overlayHaze?.let { HazeState() } }
+    val drawerTransform = Modifier.graphicsLayer {
+        val scale = ShellMotion.drawerScale(style, drawerProgress)
+        scaleX = scale
+        scaleY = scale
+        translationX = ShellMotion.drawerOffsetPx(style, drawerProgress, drawerWidthPx, density.density)
+        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
+    }
     Box(Modifier.fillMaxSize()) {
-    Box(
-        Modifier.fillMaxSize().graphicsLayer {
-            val scale = ShellMotion.drawerScale(style, drawerProgress)
-            scaleX = scale
-            scaleY = scale
-            translationX = ShellMotion.drawerOffsetPx(
-                style, drawerProgress, drawerWidthPx, density.density,
-            )
-            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
-        },
-    ) {
-        // Haze 采集层同时包裹背景与全屏内容区，确保 Dock 与抽屉真实模糊底层课表与卡片。
+        // Dock 与抽屉采样全屏内容。玻璃模式下背景不随抽屉滑走，
+        // 右侧露出的区域仍有可采样画面，而不是只剩一层颜色。
         Box(
-            Modifier.fillMaxSize().then(
-                if (style == "apple_glass" && hazeState != null) {
-                    Modifier.haze(hazeState)
-                } else Modifier
-            ),
+            Modifier.fillMaxSize()
+                .then(if (overlayHaze != null) Modifier.haze(overlayHaze) else drawerTransform),
         ) {
-            ShellBackdrop(style, dark)
+            // Haze 0.7 在采集层绘制模糊；今日卡片只采样独立背景，避免模糊自身文字。
+            Box(Modifier.fillMaxSize().then(if (todayHaze != null) Modifier.haze(todayHaze) else Modifier)) {
+                ShellBackdrop(style, dark)
+            }
             Box(
                 Modifier.fillMaxSize()
+                    .then(if (overlayHaze != null) drawerTransform else Modifier)
                     .statusBarsPadding()
                     .then(tabSwipe.modifier)
                     .graphicsLayer {
@@ -525,18 +529,20 @@ private fun HitaAndroidShell(
                     val tab = tabs.getOrNull(index)
                     when (tab?.target) {
                         ShellTarget.TODO -> HomeworkScreen(homeworkViewModel)
-                        ShellTarget.TODAY -> TodayPage(
-                            service = service,
-                            homeworkViewModel = homeworkViewModel,
-                            motionTokens = motionTokens,
-                            style = style,
-                            refreshTick = refreshTick,
-                            onOpenEvent = { selectedEvents = it },
-                            onOpenDrawer = { drawerOpen = true },
-                            onOpenTodo = {
-                                tabs.firstOrNull { it.target == ShellTarget.TODO }?.let { selectedId = it.id }
-                            },
-                        )
+                        ShellTarget.TODAY -> CompositionLocalProvider(LocalTodayGlassSource provides todayHaze) {
+                            TodayPage(
+                                service = service,
+                                homeworkViewModel = homeworkViewModel,
+                                motionTokens = motionTokens,
+                                style = style,
+                                refreshTick = refreshTick,
+                                onOpenEvent = { selectedEvents = it },
+                                onOpenDrawer = { drawerOpen = true },
+                                onOpenTodo = {
+                                    tabs.firstOrNull { it.target == ShellTarget.TODO }?.let { selectedId = it.id }
+                                },
+                            )
+                        }
                         ShellTarget.TIMETABLE -> TimetablePage(
                             service = service,
                             motionTokens = motionTokens,
@@ -572,8 +578,11 @@ private fun HitaAndroidShell(
             }
         }
         Box(
-            Modifier.align(Alignment.BottomCenter)
-                .fillMaxWidth()
+            Modifier.fillMaxSize()
+                .then(drawerTransform)
+                // The Dock is excluded from the Haze source; fade it behind the glass drawer
+                // rather than showing its sharp labels through the drawer's footer.
+                .then(if (overlayHaze != null) Modifier.graphicsLayer { alpha = 1f - drawerProgress } else Modifier)
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp),
             contentAlignment = Alignment.BottomCenter,
@@ -604,13 +613,15 @@ private fun HitaAndroidShell(
             val dockShape = hitaStyleCardShape(28.dp, 16.dp)
             val indicatorShape = hitaStyleCardShape(22.dp, 10.dp)
             val dockBase = when {
-                isGlass -> if (dark) Color(0xFF121923).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.18f)
+                isGlass -> AppleGlassPanel.DOCK.container(dark, overlayHaze != null)
                 style == "sora_cloud" -> if (dark) Color(0xFF25221D) else SoraPaper
                 else -> MaterialTheme.colorScheme.surface
             }
+            val dockColor = if (isGlass) dockBase else hitaGlassContainerColor(dockBase)
             Surface(
                 shape = dockShape,
-                color = if (isGlass) dockBase else hitaGlassContainerColor(dockBase),
+                color = dockColor,
+                contentColor = if (isGlass) MaterialTheme.colorScheme.onSurface else contentColorFor(dockColor),
                 border = if (isGlass) null else hitaGlassCardBorder(),
                 shadowElevation = when {
                     isCutStyle -> 0.dp
@@ -669,28 +680,9 @@ private fun HitaAndroidShell(
                         }
                     }
                     .then(
-                        if (isGlass && hazeState != null) {
-                            Modifier.hazeChild(
-                                state = hazeState,
-                                shape = dockShape,
-                                style = HazeStyle(
-                                    tint = if (dark) {
-                                        Color(0xFF111820).copy(alpha = 0.24f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.18f)
-                                    },
-                                    blurRadius = 24.dp,
-                                    noiseFactor = 0.05f,
-                                ),
-                            )
-                                .border(
-                                    1.dp,
-                                    Color.White.copy(alpha = if (dark) 0.24f else 0.56f),
-                                    dockShape,
-                                )
-                        } else Modifier
-                    )
-                    .hitaGlassCardModifier(dockShape, 8.dp),
+                        if (isGlass) AppleGlassPanel.DOCK.modifier(overlayHaze, dockShape, dark)
+                        else Modifier.hitaGlassCardModifier(dockShape, 8.dp),
+                    ),
             ) {
                 Box(Modifier.fillMaxSize().padding(4.dp)) {
                     Surface(
@@ -719,7 +711,8 @@ private fun HitaAndroidShell(
                             val active = selected == index
                             val tint = if (active) {
                                 when (style) {
-                                    "apple_glass", "cyber", "deep_space" -> MaterialTheme.colorScheme.primary
+                                    "apple_glass" -> AppleGlassPanel.DOCK.selectedContent(dark)
+                                    "cyber", "deep_space" -> MaterialTheme.colorScheme.primary
                                     "p5" -> MaterialTheme.colorScheme.onPrimary
                                     "sora_cloud" -> SoraPaper
                                     "sumi" -> Color(0xFFF7F2E7)
@@ -758,43 +751,42 @@ private fun HitaAndroidShell(
                 }
             }
         }
-    }
-    ShellDrawerOverlay(
-        open = drawerOpen,
-        drawerProgress = drawerProgress,
-        style = style,
-        dark = dark,
-        hazeState = hazeState,
-        authRevision = authRevision,
-        onOpenAccount = ::openShellAccount,
-        onClose = { drawerOpen = false },
-    )
-    selectedEvents?.let { events ->
-        ShellEventDetailSheet(
-            events = events,
-            activeStyle = style,
-            service = service,
-            onDismiss = { selectedEvents = null },
-            onEventsChanged = { refreshTick++ },
+        ShellDrawerOverlay(
+            open = drawerOpen,
+            drawerProgress = drawerProgress,
+            style = style,
+            dark = dark,
+            hazeState = overlayHaze,
+            authRevision = authRevision,
+            onOpenAccount = ::openShellAccount,
+            onClose = { drawerOpen = false },
         )
-    }
-    if (showEasLogin && easAuth != null) {
-        EasLoginDialog(
-            auth = easAuth,
-            onDismiss = { showEasLogin = false },
-            onSuccess = {
-                showEasLogin = false
-                authRevision++
-                android.widget.Toast.makeText(shellContext, "教务登录成功", android.widget.Toast.LENGTH_SHORT).show()
-            },
-            onWebLogin = {
-                showEasLogin = false
-                webLoginLauncher.launch(
-                    android.content.Intent(shellContext, ShellEasWebLoginActivity::class.java),
-                )
-            },
-        )
-    }
+        selectedEvents?.let { events ->
+            ShellEventDetailSheet(
+                events = events,
+                activeStyle = style,
+                service = service,
+                onDismiss = { selectedEvents = null },
+                onEventsChanged = { refreshTick++ },
+            )
+        }
+        if (showEasLogin && easAuth != null) {
+            EasLoginDialog(
+                auth = easAuth,
+                onDismiss = { showEasLogin = false },
+                onSuccess = {
+                    showEasLogin = false
+                    authRevision++
+                    android.widget.Toast.makeText(shellContext, "教务登录成功", android.widget.Toast.LENGTH_SHORT).show()
+                },
+                onWebLogin = {
+                    showEasLogin = false
+                    webLoginLauncher.launch(
+                        android.content.Intent(shellContext, ShellEasWebLoginActivity::class.java),
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -917,7 +909,7 @@ private fun ShellDrawerOverlay(
             Box(
                 Modifier.fillMaxSize().background(
                     Color.Black.copy(
-                        alpha = (if (style == "apple_glass") 0.22f else 0.32f) * drawerProgress,
+                        alpha = (if (style == "apple_glass") 0.14f else 0.32f) * drawerProgress,
                     ),
                 )
                     .clickable(enabled = drawerProgress > 0.1f) { onClose() },
@@ -934,53 +926,41 @@ private fun ShellDrawerOverlay(
                 "sumi" -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
                 else -> RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
             }
+            val drawerColor = when {
+                isGlass -> AppleGlassPanel.DRAWER.container(
+                    dark,
+                    hasSource = hazeState != null,
+                    useLegacyVeil = android.os.Build.VERSION.SDK_INT < 32,
+                )
+                style == "sora_cloud" -> if (dark) Color(0xFF25221D) else SoraPaper
+                else -> MaterialTheme.colorScheme.surface
+            }
             Surface(
                 shape = drawerShape,
                 border = when {
-                    isGlass -> BorderStroke(0.8.dp, Color.White.copy(alpha = if (dark) 0.22f else 0.45f))
-                    isCyber -> null
+                    isGlass || isCyber -> null
                     else -> hitaGlassCardBorder()
                 },
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(260.dp)
-                    .graphicsLayer { translationX = (1f - drawerProgress) * drawerWidthPx }
                     .then(
-                        if (isGlass && hazeState != null) {
-                            Modifier.hazeChild(
-                                state = hazeState,
-                                shape = drawerShape,
-                                style = HazeStyle(
-                                    tint = if (dark) {
-                                        Color(0xFF111820).copy(alpha = 0.28f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.45f)
-                                    },
-                                    blurRadius = 22.dp,
-                                    noiseFactor = 0.03f,
-                                ),
-                            )
-                        } else Modifier
+                        if (isGlass) {
+                            // Updating layout bounds keeps the Haze region in sync with the sliding panel.
+                            Modifier.offset { IntOffset(((1f - drawerProgress) * drawerWidthPx).roundToInt(), 0) }
+                        } else {
+                            Modifier.graphicsLayer { translationX = (1f - drawerProgress) * drawerWidthPx }
+                        },
                     )
                     .then(
-                        if (isCyber) {
-                            Modifier.hitaCyberFlowEdge(drawerShape)
-                        } else if (!isGlass) {
-                            Modifier.hitaGlassCardModifier(drawerShape, 18.dp)
-                        } else {
-                            Modifier.clip(drawerShape)
-                        }
+                        when {
+                            isGlass -> AppleGlassPanel.DRAWER.modifier(hazeState, drawerShape, dark)
+                            isCyber -> Modifier.hitaCyberFlowEdge(drawerShape)
+                            else -> Modifier.hitaGlassCardModifier(drawerShape, 18.dp)
+                        },
                     ),
-                color = when {
-                    isGlass -> if (dark) {
-                        Color(0xFF121923).copy(alpha = 0.80f)
-                    } else {
-                        Color(0xFFF7FAFF).copy(alpha = 0.82f)
-                    }
-                    style == "sora_cloud" -> if (dark) Color(0xFF25221D) else SoraPaper
-                    else -> MaterialTheme.colorScheme.surface
-                },
+                color = drawerColor,
+                contentColor = if (isGlass) MaterialTheme.colorScheme.onSurface else contentColorFor(drawerColor),
                 shadowElevation = when {
-                    isCutStyle -> 0.dp
-                    isGlass -> 12.dp
+                    isCutStyle || isGlass -> 0.dp
                     style == "deep_space" -> 4.dp
                     style == "sumi" -> 2.dp
                     else -> 16.dp
@@ -1014,7 +994,7 @@ private fun ShellDrawerOverlay(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             userSubtitle ?: "未登录教务",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isGlass) 1f else 0.6f),
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
@@ -1189,14 +1169,20 @@ private fun TodayShellCard(
 ) {
     val shape = hitaStyleCardShape(24.dp, 8.dp)
     val isDark = HitaTheme.isDark
-    val colors = if (opaque && !isDark) {
-        CardDefaults.cardColors(containerColor = container.copy(alpha = 1f))
-    } else {
-        hitaGlassCardColors(containerColor = container, glassAlpha = 0.76f)
+    val glassSource = LocalTodayGlassSource.current
+    val glass = glassSource != null
+    val colors = when {
+        glass -> CardDefaults.cardColors(
+            containerColor = AppleGlassPanel.TODAY.container(isDark, hasSource = true),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        )
+        opaque && !isDark -> CardDefaults.cardColors(containerColor = container.copy(alpha = 1f))
+        else -> hitaGlassCardColors(containerColor = container, glassAlpha = 0.76f)
     }
-    val cardModifier = modifier
-        .fillMaxWidth()
-        .hitaGlassCardModifier(shape, elevation = elevation, edgeTint = edgeTint)
+    val cardModifier = modifier.fillMaxWidth().then(
+        if (glass) AppleGlassPanel.TODAY.modifier(glassSource, shape, isDark, edgeTint)
+        else Modifier.hitaGlassCardModifier(shape, elevation = elevation, edgeTint = edgeTint),
+    )
     val cardElevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     if (onClick == null) {
         Card(
@@ -1204,7 +1190,7 @@ private fun TodayShellCard(
             shape = shape,
             colors = colors,
             elevation = cardElevation,
-            border = border,
+            border = if (glass) null else border,
         ) {
             Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
         }
@@ -1215,7 +1201,7 @@ private fun TodayShellCard(
             shape = shape,
             colors = colors,
             elevation = cardElevation,
-            border = border,
+            border = if (glass) null else border,
         ) {
             Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
         }
@@ -1626,8 +1612,8 @@ private fun TodaySummaryCard(
 ) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val titleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
-    val useOpaque = style in setOf("classic", "apple_glass")
-    val border = if (style in setOf("classic", "apple_glass")) {
+    val useOpaque = style == "classic"
+    val border = if (style == "classic") {
         BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
     } else {
         hitaGlassCardBorder()
