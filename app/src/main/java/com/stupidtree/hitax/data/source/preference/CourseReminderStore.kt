@@ -6,9 +6,10 @@ import android.content.SharedPreferences
 /**
  * 课程提醒设置存储
  */
-class CourseReminderStore(private val context: Context) {
-    private val preference: SharedPreferences
-        get() = context.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE)
+class CourseReminderStore internal constructor(private val preference: SharedPreferences) {
+    constructor(context: Context) : this(
+        context.getSharedPreferences(SP_NAME, Context.MODE_PRIVATE),
+    )
 
     /**
      * 是否开启课程提醒
@@ -28,14 +29,15 @@ class CourseReminderStore(private val context: Context) {
      * 获取提前提醒时间（分钟）
      */
     fun getReminderMinutes(): Int {
-        return preference.getInt(KEY_MINUTES, DEFAULT_MINUTES)
+        val minutes = preference.getInt(KEY_MINUTES, DEFAULT_MINUTES)
+        return if (minutes in 1..60) minutes else DEFAULT_MINUTES
     }
 
     /**
      * 设置提前提醒时间（分钟）
      */
     fun setReminderMinutes(minutes: Int) {
-        preference.edit().putInt(KEY_MINUTES, minutes).apply()
+        preference.edit().putInt(KEY_MINUTES, minutes.coerceIn(1, 60)).apply()
     }
 
     /** 3.3.x 下课前提醒；旧版本默认关闭，保持原行为。 */
@@ -60,6 +62,7 @@ class CourseReminderStore(private val context: Context) {
         private const val KEY_END_ENABLED = "end_enabled"
         private const val KEY_END_MINUTES = "end_minutes"
         private const val DEFAULT_MINUTES = 10
+        val REMINDER_MINUTE_OPTIONS = listOf(5, DEFAULT_MINUTES, 15, 20, 30)
         private const val DEFAULT_END_MINUTES = 5
 
         @Volatile

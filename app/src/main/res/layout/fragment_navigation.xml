@@ -844,7 +844,6 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:singleLine="true"
-                            android:text="上课前10分钟提醒"
                             android:textColor="?attr/textColorSecondary"
                             android:textSize="12sp" />
 

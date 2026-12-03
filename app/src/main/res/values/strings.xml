@@ -333,6 +333,9 @@
     <string name="enter_name">输入名称…</string>
     <string name="give_me_that_permission">请授予HITSZ助手勿扰权限</string>
     <string name="mute_assistant">上课静音助手</string>
+    <string name="course_reminder_lead_summary">上课前 %1$d 分钟提醒</string>
+    <string name="course_reminder_lead_title">提醒提前量</string>
+    <string name="course_reminder_lead_option">%1$d 分钟</string>
     <string name="mute_assistant_tag1">上课前</string>
     <string name="mute_assistant_tag2">分钟开启静音</string>
     <string name="mute_assistant_tag3">下课时自动关闭静音模式</string>
