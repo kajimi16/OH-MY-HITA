@@ -27,11 +27,26 @@ class ActivityAbout: BaseActivity<AboutViewModel,ActivityAboutBinding>() {
         super.onCreate(savedInstanceState)
         setWindowParams(true,false,false)
         setToolbarActionBack(binding.toolbar)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(binding.appbar) { _, insets ->
+            val top = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            val lp = binding.toolbar.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+            if (lp != null && lp.topMargin != top) {
+                lp.topMargin = top
+                binding.toolbar.layoutParams = lp
+            }
+            insets
+        }
+        androidx.core.view.ViewCompat.requestApplyInsets(binding.appbar)
     }
 
     override fun initViews() {
+        val defaultAboutHtml =
+            "<p><b>OH-MY-HITA</b> 是面向哈工大一校三区与开源社区的微内核、高可扩展校园课程助手。</p>" +
+                "<p>采用「薄宿主 + T1 无头核心 + T2 可热插拔 Compose 界面」架构，支持一键切换整合包预设与独立插件热更新。</p>" +
+                "<p>开源仓库与问题反馈：https://github.com/kajimi16/OH-MY-HITA</p>"
+        binding.aboutInfo.text = Html.fromHtml(defaultAboutHtml)
         viewModel.aboutPageLiveData.observe(this){ state ->
-            state.data?.let {
+            state.data?.takeIf { it.isNotBlank() }?.let {
                 binding.aboutInfo.text = Html.fromHtml(it)
             }
         }

@@ -167,8 +167,53 @@ class HApplication : Application() {
             }
 
             override fun openImportTimetable(context: android.content.Context) {
-                (context as? androidx.fragment.app.FragmentActivity)?.let { activity ->
-                    EasContracts.ui(context)?.openImportTimetable(activity)
+                val activity = context as? androidx.fragment.app.FragmentActivity
+                val legacyUi = EasContracts.ui(context)
+                if (activity != null && legacyUi != null) {
+                    legacyUi.openImportTimetable(activity)
+                    return
+                }
+                val session = EasContracts.session(this@HApplication)
+                val auth = pluginHost.service(com.stupidtree.hita.api.EasAuthService.KEY)
+                val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                when {
+                    session == null -> {
+                        mainHandler.post {
+                            android.widget.Toast.makeText(
+                                this@HApplication,
+                                "教务核心插件未安装，请先在插件市场安装",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                    auth?.isLogin() != true -> {
+                        mainHandler.post {
+                            android.widget.Toast.makeText(
+                                this@HApplication,
+                                "请先在「更多」或侧滑抽屉完成教务登录，再导入课表",
+                                android.widget.Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                    else -> {
+                        mainHandler.post {
+                            android.widget.Toast.makeText(
+                                this@HApplication,
+                                "正在从教务导入当前学期课表…",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                        session.startAutoReimport { result ->
+                            mainHandler.post {
+                                android.widget.Toast.makeText(
+                                    this@HApplication,
+                                    if (result.success) "课表导入成功"
+                                    else "课表导入失败：${result.message ?: "请确认已使用 API 账号登录教务"}",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                    }
                 }
             }
 

@@ -30,9 +30,10 @@ class PluginUrlsTest {
 
     @Test
     fun relativeUrlResolvesAgainstLocalDirectory() {
-        val resolved = PluginUrls.resolve("hello.dex", "/data/user/0/app/files/market")
-        assertEquals("/data/user/0/app/files/market/hello.dex", resolved)
-        assertTrue(resolved.startsWith("/"))
+        val baseDir = java.io.File("/data/user/0/app/files/market")
+        val resolved = PluginUrls.resolve("hello.dex", baseDir.path)
+        assertEquals(java.io.File(baseDir, "hello.dex").absolutePath, resolved)
+        assertTrue(java.io.File(resolved).isAbsolute)
     }
 
     @Test(expected = IllegalArgumentException::class)

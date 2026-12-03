@@ -17,13 +17,15 @@ from typing import Any, Dict, List, Optional
 
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "kajimi16/OH-MY-HITA")
+_RAW_REPOS = os.environ.get("PORTAL_REPOS", f"{REPO},oh-my-hita/official-plugins")
+PORTAL_REPOS: List[str] = list(dict.fromkeys(r.strip() for r in _RAW_REPOS.split(",") if r.strip()))
 API_BASE = f"https://api.github.com/repos/{REPO}"
 DEFAULT_OUTPUT = os.path.join("portal", "public", "data", "community-data.json")
 MIRROR_LATEST_URL = "https://ani2-ext.kajimi.cc/hita/releases/oh-my-hita-latest.apk"
 
 
-def api_get(path: str, token: Optional[str]) -> Any:
-    url = path if path.startswith("http") else f"{API_BASE}{path}"
+def api_get(path: str, token: Optional[str], repo: str = REPO) -> Any:
+    url = path if path.startswith("http") else f"https://api.github.com/repos/{repo}{path}"
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "oh-my-hita-portal-sync/1.0",
@@ -162,11 +164,11 @@ TASK_ELIGIBLE_LABELS = {
 INVALID_CLOSE_LABELS = {"duplicate", "invalid", "wontfix"}
 
 
-def issue_to_task(it: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def issue_to_task(it: Dict[str, Any], repo: str = REPO) -> Optional[Dict[str, Any]]:
     if "pull_request" in it:
         return None
     title = it.get("title", "")
-    if title.startswith("[路线图]") or ("路线图" in title and it.get("number") == 18):
+    if repo == REPO and (title.startswith("[路线图]") or ("路线图" in title and it.get("number") == 18)):
         return None
 
     labels = [lbl["name"] for lbl in it.get("labels", [])]
@@ -218,11 +220,14 @@ def issue_to_task(it: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
     if is_bug:
         if not entries:
-            entries = (
-                ["desktop-app/", "desktop-data/", "desktop-host/"]
-                if track["key"] == "desktop"
-                else ["app/", "docs/dev-debugging.md"]
-            )
+            if repo.endswith("/official-plugins"):
+                entries = ["ui/", "core/", "catalog/plugins-manifest.json"]
+            else:
+                entries = (
+                    ["desktop-app/", "desktop-data/", "desktop-host/"]
+                    if track["key"] == "desktop"
+                    else ["app/", "docs/dev-debugging.md"]
+                )
         if not checklist:
             checklist = [
                 "复现问题并定位根因，确认修复后按复现步骤不再触发异常",
@@ -230,18 +235,26 @@ def issue_to_task(it: Dict[str, Any]) -> Optional[Dict[str, Any]]:
                 "通过架构边界守卫与隐私防泄露检查（python scripts/verify_no_pii.py --staged）",
             ]
         if not verify_cmd:
-            verify_cmd = (
-                "./gradlew :desktop-data:test :desktop-host:test :desktop-app:test\n"
-                "python scripts/verify_no_pii.py --staged"
-                if track["key"] == "desktop"
-                else "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n"
-                "./gradlew :app:testDebugUnitTest\n"
-                "python scripts/verify_no_pii.py --staged"
-            )
+            if repo.endswith("/official-plugins"):
+                verify_cmd = (
+                    "python scripts/test_scaffold.py\n"
+                    "python scripts/verify_no_pii.py --staged"
+                )
+            else:
+                verify_cmd = (
+                    "./gradlew :desktop-data:test :desktop-host:test :desktop-app:test\n"
+                    "python scripts/verify_no_pii.py --staged"
+                    if track["key"] == "desktop"
+                    else "./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi\n"
+                    "./gradlew :app:testDebugUnitTest\n"
+                    "python scripts/verify_no_pii.py --staged"
+                )
 
     clean_title = re.sub(r"^\[(?:任务|Bug)\]:\s*", "", title).strip()
     return {
         "number": it["number"],
+        "repo": repo,
+        "repoShort": repo.split("/")[-1],
         "kind": "bug" if is_bug else "task",
         "title": clean_title,
         "rawTitle": title,
@@ -366,39 +379,66 @@ def merge_contributors(
 
 
 def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
-    raw_issues: List[Dict[str, Any]] = []
-    page = 1
-    while True:
-        batch = api_get(f"/issues?state=all&per_page=100&page={page}", token)
-        if not batch:
-            break
-        raw_issues.extend(batch)
-        if len(batch) < 100:
-            break
-        page += 1
-
     roadmap_issue: Optional[Dict[str, Any]] = None
     tasks: List[Dict[str, Any]] = []
+    all_closed_prs: List[Dict[str, Any]] = []
+    contrib_by_login: Dict[str, Dict[str, Any]] = {}
 
-    for it in raw_issues:
-        if "pull_request" in it:
+    for target_repo in PORTAL_REPOS:
+        raw_issues: List[Dict[str, Any]] = []
+        page = 1
+        try:
+            while True:
+                batch = api_get(f"/issues?state=all&per_page=100&page={page}", token, repo=target_repo)
+                if not batch:
+                    break
+                raw_issues.extend(batch)
+                if len(batch) < 100:
+                    break
+                page += 1
+        except Exception as exc:
+            if target_repo == REPO:
+                raise
+            print(f"WARN: skip repo {target_repo} issues: {exc}", file=sys.stderr)
             continue
-        title = it.get("title", "")
-        if title.startswith("[路线图]") or ("路线图" in title and it.get("number") == 18):
-            roadmap_issue = {
-                "number": it["number"],
-                "title": title,
-                "url": it["html_url"],
-                "state": it["state"],
-                "updatedAt": it.get("updated_at"),
-            }
-            continue
 
-        task = issue_to_task(it)
-        if task is not None:
-            tasks.append(task)
+        for it in raw_issues:
+            if "pull_request" in it:
+                continue
+            title = it.get("title", "")
+            if target_repo == REPO and (title.startswith("[路线图]") or ("路线图" in title and it.get("number") == 18)):
+                roadmap_issue = {
+                    "number": it["number"],
+                    "title": title,
+                    "url": it["html_url"],
+                    "state": it["state"],
+                    "updatedAt": it.get("updated_at"),
+                }
+                continue
 
-    tasks.sort(key=lambda x: x["number"])
+            task = issue_to_task(it, repo=target_repo)
+            if task is not None:
+                tasks.append(task)
+
+        try:
+            all_closed_prs.extend(api_get("/pulls?state=closed&per_page=100", token, repo=target_repo))
+        except Exception:
+            pass
+        try:
+            for c in api_get("/contributors?per_page=30", token, repo=target_repo) or []:
+                login = c.get("login")
+                if not login or c.get("type") == "Bot":
+                    continue
+                if login not in contrib_by_login:
+                    contrib_by_login[login] = dict(c)
+                else:
+                    contrib_by_login[login]["contributions"] = (
+                        contrib_by_login[login].get("contributions", 0) + c.get("contributions", 0)
+                    )
+        except Exception:
+            pass
+
+    tasks.sort(key=lambda x: (0 if x.get("repo") == REPO else 1, x["number"]))
 
     # 获取最新发布版本
     latest_release = {
@@ -409,7 +449,7 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
         "publishedAt": None,
     }
     try:
-        rel = api_get("/releases/latest", token)
+        rel = api_get("/releases/latest", token, repo=REPO)
         tag = rel.get("tag_name", "v0.11.0")
         latest_release = {
             "version": tag.lstrip("v"),
@@ -421,20 +461,9 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     except Exception:
         pass
 
-    # 贡献者与已合入 PR 统计（同时补充刚合入但尚未被 GitHub /contributors 缓存收录的作者）
-    closed_prs: List[Dict[str, Any]] = []
-    try:
-        closed_prs = api_get("/pulls?state=closed&per_page=100", token)
-    except Exception:
-        closed_prs = []
-
-    raw_contribs: List[Dict[str, Any]] = []
-    try:
-        raw_contribs = api_get("/contributors?per_page=30", token)
-    except Exception:
-        raw_contribs = []
-
-    contributors = merge_contributors(raw_contribs, closed_prs)
+    # 贡献者与已合入 PR 统计（跨仓合并并补充刚合入但尚未被 GitHub /contributors 缓存收录的作者）
+    raw_contribs = sorted(contrib_by_login.values(), key=lambda c: -c.get("contributions", 0))
+    contributors = merge_contributors(raw_contribs, all_closed_prs)
 
     # 计算路线图各赛道与阶段进度
     track_meta = [

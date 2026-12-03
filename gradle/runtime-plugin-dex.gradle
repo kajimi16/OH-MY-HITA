@@ -26,7 +26,9 @@ tasks.register('buildRuntimeDex') {
         def sdk = sdkDirForDex()
         if (!sdk) throw new GradleException('找不到 Android SDK')
         def outDir = layout.buildDirectory.dir('runtime-dex').get().asFile
-        def d8 = new File(sdk, 'build-tools/35.0.0/d8')
+        def isWin = System.getProperty('os.name', '').toLowerCase().contains('win')
+        def d8 = new File(sdk, "build-tools/35.0.0/${isWin ? 'd8.bat' : 'd8'}")
+        if (!d8.isFile()) d8 = new File(sdk, "build-tools/36.0.0/${isWin ? 'd8.bat' : 'd8'}")
         def androidJar = new File(sdk, 'platforms/android-35/android.jar')
         def rJar = layout.buildDirectory.file(
             'intermediates/compile_r_class_jar/debug/generateDebugRFile/R.jar'

@@ -28,7 +28,11 @@ export function TaskDrawer({
 
   if (!task) return null
 
-  const cliCmd = `python scripts/hita_tasks.py claim ${task.number}`
+  const repoSlug = task.repo || 'kajimi16/OH-MY-HITA'
+  const cliCmd =
+    repoSlug === 'kajimi16/OH-MY-HITA'
+      ? `python scripts/hita_tasks.py claim ${task.number}`
+      : `gh issue comment ${task.number} --repo ${repoSlug} --body "/认领"`
 
   return (
     <div
@@ -52,6 +56,17 @@ export function TaskDrawer({
                 <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>
                   #{task.number}
                 </span>
+                {task.repoShort && task.repo !== 'kajimi16/OH-MY-HITA' && (
+                  <span
+                    className="px-2 py-0.5 rounded-full border text-xs font-mono"
+                    style={{
+                      backgroundColor: 'var(--surface-sub)',
+                      borderColor: 'var(--border-strong)',
+                    }}
+                  >
+                    {task.repoShort}
+                  </span>
+                )}
                 {(task.kind === 'bug' || task.labels.includes('bug')) && (
                   <span
                     className="px-2 py-0.5 rounded-full border text-xs font-medium"

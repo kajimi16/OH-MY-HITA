@@ -10,6 +10,8 @@ export interface Assignee {
 
 export interface CommunityTask {
   number: number
+  repo?: string
+  repoShort?: string
   kind?: 'task' | 'bug'
   title: string
   rawTitle: string
