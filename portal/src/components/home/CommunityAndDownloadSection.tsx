@@ -15,6 +15,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react'
 import { QRCodeSVG } from 'qrcode.react'
 import type { CommunitySnapshot, Contributor, PluginsSnapshot } from '../../types'
+import { DesktopDownloadCard } from '../DesktopDownloadCard'
 import { Reveal, SlidingPillTabs } from '../MotionPrimitives'
 
 type DownloadPlatform = 'android' | 'desktop'
@@ -537,32 +538,15 @@ export function CommunityAndDownloadSection({
                   transition={{ duration: 0.25 }}
                   className="max-w-2xl mx-auto text-center space-y-5"
                 >
-                  <div className="space-y-2">
-                    <h3 className="text-2xl font-bold tracking-tight">Compose Desktop（开发中预览）</h3>
-                    <p className="text-sm sm:text-base" style={{ color: 'var(--fg-muted)' }}>
-                      纯 JVM 桌面端（DESKTOP_API_VERSION = 1），已跑通 Ubuntu .deb / AppImage、ICS 课表导入与本地 JAR 插件。
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
-                    <a
-                      href={`${community?.repoUrl ?? 'https://github.com/kajimi16/OH-MY-HITA'}/releases`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-full text-sm font-medium text-white transition hover:opacity-90"
-                      style={{ backgroundColor: 'var(--accent)' }}
-                    >
-                      <Github className="w-4 h-4" />
-                      <span>查看 Releases 与构建产物</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={onGoTasks}
-                      className="inline-flex items-center gap-1.5 text-sm font-medium cursor-pointer hover:underline"
-                      style={{ color: 'var(--fg-muted)' }}
-                    >
-                      <span>查看桌面端开发进度 →</span>
-                    </button>
-                  </div>
+                  <DesktopDownloadCard data={community} />
+                  <button
+                    type="button"
+                    onClick={onGoTasks}
+                    className="text-sm font-medium cursor-pointer hover:underline"
+                    style={{ color: 'var(--fg-muted)' }}
+                  >
+                    查看桌面端开发进度 →
+                  </button>
                 </motion.div>
               )}
             </AnimatePresence>

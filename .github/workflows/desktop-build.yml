@@ -20,6 +20,22 @@ on:
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
       - 'build.gradle'
+  # Publish first-party preview artifacts from merged desktop changes.
+  push:
+    branches: [ master ]
+    paths:
+      - 'core-domain/**'
+      - 'core-api/**'
+      - 'desktop-api/**'
+      - 'desktop-host/**'
+      - 'desktop-data/**'
+      - 'desktop-app/**'
+      - 'plugin-resolver/**'
+      - 'sample-desktop-plugin/**'
+      - 'desktop-focus-timer/**'
+      - '.github/workflows/desktop-build.yml'
+      - 'settings.gradle'
+      - 'build.gradle'
   workflow_dispatch:
 
 permissions:

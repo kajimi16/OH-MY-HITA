@@ -1,5 +1,6 @@
 import { Bot, BookOpen, ExternalLink, ShieldCheck, Sparkles } from 'lucide-react'
 import type { CommunitySnapshot } from '../types'
+import { DesktopDownloadCard } from './DesktopDownloadCard'
 import { Reveal } from './MotionPrimitives'
 
 interface HeroMetricsProps {
@@ -79,6 +80,16 @@ export function HeroMetrics({ data }: HeroMetricsProps) {
             <ExternalLink className="w-3 h-3 opacity-60" />
           </a>
         </div>
+      </Reveal>
+
+      <Reveal className="grid sm:grid-cols-2 items-start gap-3.5">
+        <div className="rounded-2xl border p-4 space-y-2" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
+          <h2 className="text-sm font-semibold">Android 下载</h2>
+          <a href={data.latestRelease.mirrorUrl} className="text-xs hover:underline" style={{ color: 'var(--accent)' }}>
+            下载 APK ↗
+          </a>
+        </div>
+        <DesktopDownloadCard data={data} />
       </Reveal>
 
       {/* 4 枚干净的 rounded-2xl 核心指标卡 */}
