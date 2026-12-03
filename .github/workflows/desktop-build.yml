@@ -1,0 +1,151 @@
+name: Desktop build
+
+# 桌面端纯 JVM 独立流水线：无需 Android SDK 与仓库 Secrets（外部 Fork PR 亦可直接跑绿）。
+# - Ubuntu Runner：执行核心与桌面单元测试、Xvfb 图形 Smoke 回归截图、打 .deb 与 .AppImage 包。
+# - Windows Runner：执行纯 JVM 单测、打 .msi 安装包与便携版 .zip 压缩包。
+
+on:
+  pull_request:
+    branches: [ master ]
+    paths:
+      - 'core-domain/**'
+      - 'core-api/**'
+      - 'desktop-api/**'
+      - 'desktop-host/**'
+      - 'desktop-data/**'
+      - 'desktop-app/**'
+      - 'plugin-resolver/**'
+      - 'sample-desktop-plugin/**'
+      - '.github/workflows/desktop-build.yml'
+      - 'settings.gradle'
+      - 'build.gradle'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Ubuntu (Tests, Xvfb Smoke, Deb & AppImage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Xvfb and Linux packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fakeroot binutils
+
+      - name: Run pure-JVM and desktop unit tests
+        run: >
+          ./gradlew --parallel --build-cache
+          :core-domain:test :core-api:test
+          :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test
+          :plugin-resolver:test
+
+      - name: Run Xvfb desktop smoke regression
+        run: >
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24"
+          ./gradlew :desktop-app:smoke -PdesktopScreenshot=desktop-app/build/smoke/default.png
+          :desktop-app:smokePlugins :desktop-app:smokeTimetable
+
+      - name: Verify smoke screenshots exist and are non-empty
+        run: |
+          for img in \
+            desktop-app/build/smoke/default.png \
+            desktop-app/build/smoke/plugins-installed.png \
+            desktop-app/build/smoke/plugins-uninstalled.png \
+            desktop-app/build/smoke/timetable.png; do
+            test -s "$img" || { echo "Missing or empty screenshot: $img" >&2; exit 1; }
+          done
+          ls -lh desktop-app/build/smoke/
+
+      - name: Package Linux .deb and .AppImage
+        run: |
+          ./gradlew --build-cache :desktop-app:packageDeb :desktop-app:packageAppImageBundle
+          ls -lh desktop-app/build/compose/binaries/main/deb/ desktop-app/build/appimage/
+
+      - name: Upload smoke screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-smoke-screenshots
+          path: desktop-app/build/smoke/*.png
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Linux Deb package
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux-deb
+          path: desktop-app/build/compose/binaries/main/deb/*.deb
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Linux AppImage bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux-appimage
+          path: desktop-app/build/appimage/*.AppImage
+          retention-days: 14
+          if-no-files-found: error
+
+  windows:
+    name: Windows (Tests, MSI & Portable Zip)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Run pure-JVM and desktop unit tests
+        shell: pwsh
+        run: |
+          .\gradlew.bat --parallel --build-cache `
+            :core-domain:test :core-api:test `
+            :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test `
+            :plugin-resolver:test
+
+      - name: Package Windows MSI and portable archive
+        shell: pwsh
+        run: |
+          .\gradlew.bat --build-cache :desktop-app:packageMsi :desktop-app:createDistributable
+          $distRoot = "desktop-app/build/compose/binaries/main/app/ohmyhita-desktop"
+          if (-not (Test-Path $distRoot)) { throw "Missing distributable directory: $distRoot" }
+          New-Item -ItemType Directory -Force -Path "desktop-app/build/distributions" | Out-Null
+          $zipPath = "desktop-app/build/distributions/ohmyhita-desktop-0.1.0-windows-x64-portable.zip"
+          Compress-Archive -Path $distRoot -DestinationPath $zipPath -Force
+          Get-ChildItem "desktop-app/build/compose/binaries/main/msi/*.msi", $zipPath
+
+      - name: Upload Windows MSI installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-msi
+          path: desktop-app/build/compose/binaries/main/msi/*.msi
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload Windows portable archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-portable
+          path: desktop-app/build/distributions/*-windows-x64-portable.zip
+          retention-days: 14
+          if-no-files-found: error

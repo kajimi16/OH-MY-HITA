@@ -9,6 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.Window
@@ -102,6 +109,8 @@ fun main(args: Array<String>) {
 
     val timetableState = mutableStateOf(loadedBundle)
     val pluginRevision = mutableStateOf(0)
+    val shortcutSignal = mutableStateOf<Pair<Int, TimetableShortcutAction>?>(null)
+    var shortcutSeq = 0
 
     println("PLUGIN_DIR ${pluginsDir.absolutePath}")
     println(
@@ -238,6 +247,38 @@ fun main(args: Array<String>) {
             title = APP_NAME,
             icon = windowIcon,
             state = windowState,
+            onPreviewKeyEvent = { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    val action = resolveShortcutAction(
+                        key = event.key,
+                        isCtrlPressed = event.isCtrlPressed,
+                        isMetaPressed = event.isMetaPressed,
+                        isAltPressed = event.isAltPressed,
+                        isShiftPressed = event.isShiftPressed,
+                        activeTab = activeTabState.value,
+                    )
+                    when (action) {
+                        TimetableShortcutAction.SWITCH_TAB_TIMETABLE -> {
+                            activeTabState.value = DesktopConfig.TAB_TIMETABLE
+                            persistedTabState.value = DesktopConfig.TAB_TIMETABLE
+                            true
+                        }
+                        TimetableShortcutAction.SWITCH_TAB_PLUGINS -> {
+                            activeTabState.value = DesktopConfig.TAB_PLUGINS
+                            persistedTabState.value = DesktopConfig.TAB_PLUGINS
+                            true
+                        }
+                        null -> false
+                        else -> {
+                            shortcutSeq += 1
+                            shortcutSignal.value = shortcutSeq to action
+                            true
+                        }
+                    }
+                } else {
+                    false
+                }
+            },
         ) {
             LaunchedEffect(window) {
                 window.minimumSize = java.awt.Dimension(
@@ -270,6 +311,7 @@ fun main(args: Array<String>) {
                         },
                         onPluginsChanged = { pluginRevision.value++ },
                         onTimetableChanged = { timetableState.value = it },
+                        shortcutEvent = shortcutSignal.value,
                         modifier = Modifier.padding(innerPadding),
                     )
                 }
