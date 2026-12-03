@@ -1,6 +1,22 @@
-import { ExternalLink, Layers, Users } from 'lucide-react'
-import type { CommunitySnapshot } from '../types'
+import { Award, ExternalLink, Layers, Users } from 'lucide-react'
+import type { CommunitySnapshot, Contributor, ContributorBadge } from '../types'
 import { Reveal } from './MotionPrimitives'
+
+const badgeNames: Record<ContributorBadge, [string, string]> = {
+  'first-merge': ['破冰首发', '至少 1 个 PR 已合入'],
+  'cross-platform': ['多端先驱', '已合入 PR 关联 Android 与 Desktop 两条赛道'],
+  'multi-track': ['跨赛道共建', '已合入 PR 关联至少两条赛道'],
+  'core-builder': ['核心共建', '至少 5 个 PR 已合入'],
+}
+
+function contributorBadges(contributor: Contributor): ContributorBadge[] {
+  if (contributor.badges) return contributor.badges
+  // Older deployed snapshots have counts but no linked track metadata.
+  return [
+    ...(contributor.mergedPrs >= 1 ? ['first-merge' as const] : []),
+    ...(contributor.mergedPrs >= 5 ? ['core-builder' as const] : []),
+  ]
+}
 
 interface LeaderboardAndReposProps {
   data: CommunitySnapshot
@@ -17,23 +33,24 @@ export function LeaderboardAndRepos({ data }: LeaderboardAndReposProps) {
         >
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-            <h2 className="text-base font-semibold">社区贡献者</h2>
+            <h2 className="text-base font-semibold">社区贡献者徽章墙</h2>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
+          <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>徽章按已合入 PR 与明确关联的任务赛道自动计算。</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {data.contributors.map((c) => (
               <a
                 key={c.login}
                 href={c.url}
                 target="_blank"
                 rel="noreferrer"
-                className="pl-1.5 pr-3.5 py-1.5 rounded-full border inline-flex items-center gap-2.5 transition hover:opacity-85"
+                className="min-w-0 p-3 rounded-xl border flex items-start gap-2.5 transition hover:opacity-85"
                 style={{ backgroundColor: 'var(--surface-sub)', borderColor: 'var(--border)' }}
               >
                 {c.avatarUrl ? (
                   <img
                     src={c.avatarUrl}
-                    alt={c.login}
+                    alt=""
                     className="w-7 h-7 rounded-full border shrink-0 object-cover"
                     style={{ borderColor: 'var(--border)' }}
                   />
@@ -45,7 +62,23 @@ export function LeaderboardAndRepos({ data }: LeaderboardAndReposProps) {
                     {c.login.slice(0, 2).toUpperCase()}
                   </div>
                 )}
-                <span className="font-medium text-xs sm:text-sm">@{c.login}</span>
+                <div className="min-w-0 space-y-1.5">
+                  <p className="font-medium text-xs sm:text-sm break-all">@{c.login}</p>
+                  <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>{c.mergedPrs} 个合入 PR · {c.commits} 次提交</p>
+                  {c.tracks && c.tracks.length > 0 && (
+                    <p className="text-xs" style={{ color: 'var(--fg-muted)' }}>
+                      {c.tracks.map((key) => data.tracks.find((track) => track.key === key)?.name.split(' · ').at(-1) ?? key).join(' · ')}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {contributorBadges(c).map((badge) => (
+                      <span key={badge} title={badgeNames[badge][1]} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]"
+                        style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)', borderColor: 'var(--border)' }}>
+                        <Award aria-hidden="true" className="w-3 h-3" />{badgeNames[badge][0]}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </a>
             ))}
           </div>

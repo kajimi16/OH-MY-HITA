@@ -184,7 +184,7 @@ export function App() {
         )}
 
         {view === 'plugins' && (
-          <PluginsView pluginsData={plugins} onGoTasks={() => navigate('tasks')} />
+          <PluginsView pluginsData={community?.pluginCatalog ?? plugins} onGoTasks={() => navigate('tasks')} />
         )}
 
         {view === 'tasks' && (
