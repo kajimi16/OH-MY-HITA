@@ -43,13 +43,22 @@ class PopUpUpdate : TransparentBottomSheetDialog<DialogBottomUpdateBinding>() {
 
     override fun onStart() {
         super.onStart()
-        // 更新日志可能很长：让弹窗展开到可用高度，正文区域内部滚动，
+        // 更新日志可能很长：让弹窗展开到 85% 高度，正文区域支持双向嵌套滚动，
         // 保证底部三个按钮始终在屏幕内。
-        (dialog as? com.google.android.material.bottomsheet.BottomSheetDialog)?.behavior?.apply {
-            isFitToContents = true
-            skipCollapsed = true
-            state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        val bottomSheet = (dialog as? com.google.android.material.bottomsheet.BottomSheetDialog)
+            ?.findViewById<android.widget.FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
+        if (bottomSheet != null) {
+            val maxHeight = (resources.displayMetrics.heightPixels * 0.85f).toInt()
+            bottomSheet.layoutParams = bottomSheet.layoutParams.apply { height = maxHeight }
+            bottomSheet.requestLayout()
+            com.google.android.material.bottomsheet.BottomSheetBehavior.from(bottomSheet).apply {
+                peekHeight = maxHeight
+                isFitToContents = true
+                skipCollapsed = true
+                state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+            }
         }
+        binding.textContainer.isNestedScrollingEnabled = true
         binding.text.requestFocus()
     }
 
@@ -82,8 +91,10 @@ class PopUpUpdate : TransparentBottomSheetDialog<DialogBottomUpdateBinding>() {
         if (!markdown.isNullOrEmpty()) {
             // 更新日志来自 GitHub Release 正文，按 Markdown 渲染
             io.noties.markwon.Markwon.create(requireContext()).setMarkdown(binding.text, markdown)
+            binding.text.movementMethod = android.text.method.LinkMovementMethod.getInstance()
             binding.text.visibility = View.VISIBLE
         } else {
+            binding.text.movementMethod = null
             binding.text.visibility = View.GONE
         }
         if (isCancelable) {

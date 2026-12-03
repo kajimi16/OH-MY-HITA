@@ -13,6 +13,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,18 +23,33 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import dev.chrisbanes.haze.haze
 import dev.chrisbanes.haze.hazeChild
 import dev.chrisbanes.haze.HazeStyle
@@ -46,7 +63,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,6 +70,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
@@ -140,6 +157,7 @@ import kotlin.math.abs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -199,11 +217,23 @@ class PresetShellActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        @Suppress("DEPRECATION")
+        window.apply {
+            statusBarColor = android.graphics.Color.TRANSPARENT
+            navigationBarColor = android.graphics.Color.TRANSPARENT
+        }
         val service = (application as HApplication).pluginHost.service(TimetableService.KEY)
         val homeworkViewModel = HomeworkViewModel(HomeworkRepository(application))
         val agentViewModel = AgentChatViewModel(application)
         setContent {
             val dark = isSystemInDarkTheme()
+            LaunchedEffect(dark) {
+                WindowInsetsControllerCompat(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
             val style = (application as HApplication).pluginHost
                 .service(com.stupidtree.hita.api.ThemeController.KEY)?.themeStyle() ?: "classic"
             val hazeState = remember { dev.chrisbanes.haze.HazeState() }
@@ -215,14 +245,7 @@ class PresetShellActivity : AppCompatActivity() {
                     shapes = shellStyleShapes(style),
                 ) {
                     Box(Modifier.fillMaxSize().background(scheme.background)) {
-                        Box(
-                            Modifier.fillMaxSize().then(
-                                if (style == "apple_glass") {
-                                    Modifier.haze(hazeState)
-                                } else Modifier
-                            )
-                        ) { ShellBackdrop(style, dark) }
-                        HitaAndroidShell(service, homeworkViewModel, agentViewModel, style, hazeState)
+                        HitaAndroidShell(service, homeworkViewModel, agentViewModel, style, dark, hazeState)
                     }
                 }
             }
@@ -326,6 +349,7 @@ private fun HitaAndroidShell(
     homeworkViewModel: HomeworkViewModel,
     agentViewModel: AgentChatViewModel,
     style: String,
+    dark: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState?,
 ) {
     val shellContext = androidx.compose.ui.platform.LocalContext.current
@@ -335,6 +359,8 @@ private fun HitaAndroidShell(
     }
     var authRevision by remember { mutableIntStateOf(0) }
     var showEasLogin by remember { mutableStateOf(false) }
+    var selectedEvents by remember { mutableStateOf<List<EventItem>?>(null) }
+    var refreshTick by remember { mutableIntStateOf(0) }
     val easAuth = remember(shellContext) {
         (shellContext.applicationContext as? HApplication)?.pluginHost
             ?.service(com.stupidtree.hita.api.EasAuthService.KEY)
@@ -457,7 +483,7 @@ private fun HitaAndroidShell(
         },
     )
     Box(Modifier.fillMaxSize()) {
-    Column(
+    Box(
         Modifier.fillMaxSize().graphicsLayer {
             val scale = ShellMotion.drawerScale(style, drawerProgress)
             scaleX = scale
@@ -468,44 +494,84 @@ private fun HitaAndroidShell(
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
         },
     ) {
+        // Haze 采集层同时包裹背景与全屏内容区，确保 Dock 与抽屉真实模糊底层课表与卡片。
         Box(
-            Modifier.weight(1f).then(tabSwipe.modifier).graphicsLayer {
-                translationX = tabSwipe.offset.value
-                alpha = tabSwipe.alpha.value
-            },
+            Modifier.fillMaxSize().then(
+                if (style == "apple_glass" && hazeState != null) {
+                    Modifier.haze(hazeState)
+                } else Modifier
+            ),
         ) {
-            AnimatedContent(
-                targetState = selected,
-                transitionSpec = { fadeIn(tabSpec) togetherWith fadeOut(tabSpec) },
-                label = "shell_tab",
-            ) { index ->
-                val tab = tabs.getOrNull(index)
-                when (tab?.target) {
-                    ShellTarget.TODO -> HomeworkScreen(homeworkViewModel)
-                    ShellTarget.TODAY -> TodayPage(service, motionTokens, style, hazeState)
-                    ShellTarget.TIMETABLE -> TimetablePage(service, motionTokens)
-                    ShellTarget.ASSISTANT -> AgentChatScreen(
-                        agentViewModel,
-                        remember(service) {
-                            runCatching { service?.getRecentTimetable()?.value?.id }.getOrNull()
-                        },
-                    )
-                    ShellTarget.NEWS -> ShellNewsPage()
-                    ShellTarget.MORE -> MorePage(
-                        service,
-                        authRevision = authRevision,
-                        onOpenAccount = ::openShellAccount,
-                        onOpenDrawer = { drawerOpen = true },
-                    )
-                    ShellTarget.PLUGIN -> tab.pluginTab?.let {
-                        RuntimeUiTabPage(tab.pluginId ?: tab.id, it, tab.title)
-                    } ?: UnavailableShellPage(tab.title)
-                    ShellTarget.UNAVAILABLE -> UnavailableShellPage(tab.title)
-                    null -> Unit
+            ShellBackdrop(style, dark)
+            Box(
+                Modifier.fillMaxSize()
+                    .statusBarsPadding()
+                    .then(tabSwipe.modifier)
+                    .graphicsLayer {
+                        translationX = tabSwipe.offset.value
+                        alpha = tabSwipe.alpha.value
+                    },
+            ) {
+                AnimatedContent(
+                    targetState = selected,
+                    transitionSpec = { fadeIn(tabSpec) togetherWith fadeOut(tabSpec) },
+                    label = "shell_tab",
+                ) { index ->
+                    val tab = tabs.getOrNull(index)
+                    when (tab?.target) {
+                        ShellTarget.TODO -> HomeworkScreen(homeworkViewModel)
+                        ShellTarget.TODAY -> TodayPage(
+                            service = service,
+                            homeworkViewModel = homeworkViewModel,
+                            motionTokens = motionTokens,
+                            style = style,
+                            refreshTick = refreshTick,
+                            onOpenEvent = { selectedEvents = it },
+                            onOpenDrawer = { drawerOpen = true },
+                            onOpenTodo = {
+                                tabs.firstOrNull { it.target == ShellTarget.TODO }?.let { selectedId = it.id }
+                            },
+                        )
+                        ShellTarget.TIMETABLE -> TimetablePage(
+                            service = service,
+                            motionTokens = motionTokens,
+                            style = style,
+                            refreshTick = refreshTick,
+                            onOpenEvent = { selectedEvents = it },
+                        )
+                        ShellTarget.ASSISTANT -> Box(
+                            Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 74.dp),
+                        ) {
+                            AgentChatScreen(
+                                agentViewModel,
+                                remember(service) {
+                                    runCatching { service?.getRecentTimetable()?.value?.id }.getOrNull()
+                                },
+                            )
+                        }
+                        ShellTarget.NEWS -> ShellNewsPage()
+                        ShellTarget.MORE -> MorePage(
+                            service,
+                            authRevision = authRevision,
+                            onOpenAccount = ::openShellAccount,
+                            onOpenDrawer = { drawerOpen = true },
+                        )
+                        ShellTarget.PLUGIN -> tab.pluginTab?.let {
+                            RuntimeUiTabPage(tab.pluginId ?: tab.id, it, tab.title)
+                        } ?: UnavailableShellPage(tab.title)
+                        ShellTarget.UNAVAILABLE -> UnavailableShellPage(tab.title)
+                        null -> Unit
+                    }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(bottom = 0.dp), contentAlignment = Alignment.BottomCenter) {
+        Box(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             val availableWidth = LocalConfiguration.current.screenWidthDp.dp - 32.dp
             val tabWidth = minOf(60.dp, availableWidth / tabs.size.coerceAtLeast(1))
             val barWidth = tabWidth * tabs.size + 8.dp
@@ -528,20 +594,27 @@ private fun HitaAndroidShell(
             val lensHeight = 44.dp * (1f + dock.lift.value * 0.12f)
             val indicatorOffset = tabWidth * dock.lens.value - lensExtra / 2f
             val selectedNow = androidx.compose.runtime.rememberUpdatedState(selected)
-            val glassDockBase = if (isSystemInDarkTheme()) Color(0xFF121923) else Color.White
+            val isGlass = style == "apple_glass"
+            val isCutStyle = style in setOf("cyber", "p5", "sora_cloud")
             val dockShape = hitaStyleCardShape(28.dp, 16.dp)
+            val indicatorShape = hitaStyleCardShape(22.dp, 10.dp)
             val dockBase = when {
-                style == "apple_glass" -> glassDockBase.copy(alpha = 0.95f)
-                style == "sora_cloud" -> if (isSystemInDarkTheme()) Color(0xFF25221D) else SoraPaper
+                isGlass -> if (dark) Color(0xFF121923).copy(alpha = 0.24f) else Color.White.copy(alpha = 0.18f)
+                style == "sora_cloud" -> if (dark) Color(0xFF25221D) else SoraPaper
                 else -> MaterialTheme.colorScheme.surface
             }
             Surface(
                 shape = dockShape,
-                color = if (style == "apple_glass") dockBase else hitaGlassContainerColor(dockBase),
-                border = hitaGlassCardBorder(),
-                shadowElevation = 6.dp,
+                color = if (isGlass) dockBase else hitaGlassContainerColor(dockBase),
+                border = if (isGlass) null else hitaGlassCardBorder(),
+                shadowElevation = when {
+                    isCutStyle -> 0.dp
+                    isGlass -> 12.dp
+                    style == "deep_space" -> 4.dp
+                    style == "sumi" -> 2.dp
+                    else -> 6.dp
+                },
                 modifier = Modifier.width(barWidth).height(54.dp)
-                    .hitaGlassCardModifier(dockShape, 8.dp)
                     .graphicsLayer {
                         val s = ShellMotion.pressScale(
                             dock.swell.value,
@@ -591,19 +664,28 @@ private fun HitaAndroidShell(
                         }
                     }
                     .then(
-                    if (style == "apple_glass" && hazeState != null) {
-                        Modifier.hazeChild(
-                            state = hazeState,
-                            shape = RoundedCornerShape(28.dp),
-                            style = HazeStyle(
-                                tint = Color.White.copy(alpha = 0.16f),
-                                blurRadius = 24.dp,
-                                noiseFactor = 0.05f,
-                            ),
-                        )
-                            .border(0.8.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(28.dp))
-                    } else Modifier
-                ),
+                        if (isGlass && hazeState != null) {
+                            Modifier.hazeChild(
+                                state = hazeState,
+                                shape = dockShape,
+                                style = HazeStyle(
+                                    tint = if (dark) {
+                                        Color(0xFF111820).copy(alpha = 0.24f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.18f)
+                                    },
+                                    blurRadius = 24.dp,
+                                    noiseFactor = 0.05f,
+                                ),
+                            )
+                                .border(
+                                    1.dp,
+                                    Color.White.copy(alpha = if (dark) 0.24f else 0.56f),
+                                    dockShape,
+                                )
+                        } else Modifier
+                    )
+                    .hitaGlassCardModifier(dockShape, 8.dp),
             ) {
                 Box(Modifier.fillMaxSize().padding(4.dp)) {
                     Surface(
@@ -611,13 +693,17 @@ private fun HitaAndroidShell(
                             .offset(x = indicatorOffset, y = -(lensHeight - 44.dp) / 2f)
                             .width(tabWidth + lensExtra)
                             .height(lensHeight),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = indicatorShape,
+                        border = if (isGlass) {
+                            BorderStroke(0.5.dp, Color.White.copy(alpha = if (dark) 0.22f else 0.45f))
+                        } else null,
                         color = when (style) {
                             "p5" -> MaterialTheme.colorScheme.primary
                             "sora_cloud" -> Color(0xFFC94B38)
                             "sumi" -> MaterialTheme.colorScheme.secondary
-                            "cyber", "apple_glass", "deep_space" ->
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                            "cyber" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
+                            "apple_glass" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            "deep_space" -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
                             else -> Color(0xFF3390EC).copy(alpha = 0.12f)
                         },
                     ) {}
@@ -628,7 +714,7 @@ private fun HitaAndroidShell(
                             val active = selected == index
                             val tint = if (active) {
                                 when (style) {
-                                    "apple_glass", "deep_space" -> MaterialTheme.colorScheme.primary
+                                    "apple_glass", "cyber", "deep_space" -> MaterialTheme.colorScheme.primary
                                     "p5" -> MaterialTheme.colorScheme.onPrimary
                                     "sora_cloud" -> SoraPaper
                                     "sumi" -> Color(0xFFF7F2E7)
@@ -641,7 +727,7 @@ private fun HitaAndroidShell(
                                 Modifier
                                     .width(tabWidth)
                                     .fillMaxHeight()
-                                    .clip(RoundedCornerShape(22.dp))
+                                    .clip(indicatorShape)
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
@@ -672,11 +758,21 @@ private fun HitaAndroidShell(
         open = drawerOpen,
         drawerProgress = drawerProgress,
         style = style,
+        dark = dark,
         hazeState = hazeState,
         authRevision = authRevision,
         onOpenAccount = ::openShellAccount,
         onClose = { drawerOpen = false },
     )
+    selectedEvents?.let { events ->
+        ShellEventDetailSheet(
+            events = events,
+            activeStyle = style,
+            service = service,
+            onDismiss = { selectedEvents = null },
+            onEventsChanged = { refreshTick++ },
+        )
+    }
     if (showEasLogin && easAuth != null) {
         EasLoginDialog(
             auth = easAuth,
@@ -702,6 +798,7 @@ private fun ShellDrawerOverlay(
     open: Boolean,
     drawerProgress: Float,
     style: String,
+    dark: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState?,
     authRevision: Int,
     onOpenAccount: () -> Unit,
@@ -820,36 +917,72 @@ private fun ShellDrawerOverlay(
                 )
                     .clickable(enabled = drawerProgress > 0.1f) { onClose() },
             )
-            val drawerShape = hitaStyleCardShape(0.dp, 18.dp)
+            val isGlass = style == "apple_glass"
+            val isCyber = style == "cyber"
+            val isCutStyle = isCyber || style == "p5" || style == "sora_cloud"
+            val drawerShape = when (style) {
+                "cyber" -> CutCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+                "p5" -> CutCornerShape(topStart = 30.dp, bottomStart = 14.dp)
+                "apple_glass" -> RoundedCornerShape(topStart = 32.dp, bottomStart = 32.dp)
+                "sora_cloud" -> CutCornerShape(topStart = 42.dp, bottomStart = 14.dp)
+                "deep_space" -> RoundedCornerShape(topStart = 30.dp, bottomStart = 30.dp)
+                "sumi" -> RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
+                else -> RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
+            }
             Surface(
                 shape = drawerShape,
-                border = hitaGlassCardBorder(),
+                border = when {
+                    isGlass -> BorderStroke(0.8.dp, Color.White.copy(alpha = if (dark) 0.22f else 0.45f))
+                    isCyber -> null
+                    else -> hitaGlassCardBorder()
+                },
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(260.dp)
                     .graphicsLayer { translationX = (1f - drawerProgress) * drawerWidthPx }
-                    .hitaGlassCardModifier(drawerShape, 18.dp)
                     .then(
-                        if (style == "apple_glass" && hazeState != null) {
+                        if (isGlass && hazeState != null) {
                             Modifier.hazeChild(
                                 state = hazeState,
-                                shape = RoundedCornerShape(0.dp),
+                                shape = drawerShape,
                                 style = HazeStyle(
-                                    tint = Color.White.copy(alpha = 0.60f),
-                                    blurRadius = 20.dp,
+                                    tint = if (dark) {
+                                        Color(0xFF111820).copy(alpha = 0.28f)
+                                    } else {
+                                        Color.White.copy(alpha = 0.45f)
+                                    },
+                                    blurRadius = 22.dp,
                                     noiseFactor = 0.03f,
                                 ),
                             )
-                                .border(0.8.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(0.dp))
                         } else Modifier
+                    )
+                    .then(
+                        if (isCyber) {
+                            Modifier.hitaCyberFlowEdge(drawerShape)
+                        } else if (!isGlass) {
+                            Modifier.hitaGlassCardModifier(drawerShape, 18.dp)
+                        } else {
+                            Modifier.clip(drawerShape)
+                        }
                     ),
-                color = if (style == "apple_glass") {
-                    if (isSystemInDarkTheme()) Color(0xFF121923) else Color(0xFFEEF1F6)
-                } else {
-                    MaterialTheme.colorScheme.surface
+                color = when {
+                    isGlass -> if (dark) {
+                        Color(0xFF121923).copy(alpha = 0.80f)
+                    } else {
+                        Color(0xFFF7FAFF).copy(alpha = 0.82f)
+                    }
+                    style == "sora_cloud" -> if (dark) Color(0xFF25221D) else SoraPaper
+                    else -> MaterialTheme.colorScheme.surface
                 },
-                shadowElevation = 12.dp,
+                shadowElevation = when {
+                    isCutStyle -> 0.dp
+                    isGlass -> 12.dp
+                    style == "deep_space" -> 4.dp
+                    style == "sumi" -> 2.dp
+                    else -> 16.dp
+                },
             ) {
                 Column(
-                    Modifier.fillMaxSize().statusBarsPadding()
+                    Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                         .padding(horizontal = 16.dp),
                 ) {
                     Column(
@@ -886,7 +1019,7 @@ private fun ShellDrawerOverlay(
                     }
                     Box(
                         Modifier.fillMaxWidth().height(1.dp)
-                            .background(Color(0xFFE5E7EB)),
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isGlass) 0.45f else 0.8f)),
                     )
                     DrawerRow(
                         title = "界面风格 · $styleLabel",
@@ -928,7 +1061,7 @@ private fun ShellDrawerOverlay(
                     Spacer(Modifier.weight(1f))
                     Box(
                         Modifier.fillMaxWidth().height(1.dp)
-                            .background(Color(0xFFE5E7EB)),
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isGlass) 0.45f else 0.8f)),
                     )
                     Spacer(Modifier.height(18.dp))
                     Text(
@@ -1018,253 +1151,535 @@ private fun UnavailableShellPage(title: String) {
     }
 }
 
+private fun contrastTextColor(background: Color): Color {
+    val argb = background.toArgb()
+    fun channel(value: Int): Double {
+        val normalized = value / 255.0
+        return if (normalized <= 0.04045) {
+            normalized / 12.92
+        } else {
+            Math.pow((normalized + 0.055) / 1.055, 2.4)
+        }
+    }
+    val lum = 0.2126 * channel(android.graphics.Color.red(argb)) +
+        0.7152 * channel(android.graphics.Color.green(argb)) +
+        0.0722 * channel(android.graphics.Color.blue(argb))
+    val contrastWhite = 1.05 / (lum + 0.05)
+    val contrastBlack = (lum + 0.05) / 0.05
+    return if (contrastBlack >= contrastWhite) Color.Black else Color.White
+}
+
+@Composable
+private fun TodayShellCard(
+    modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.surface,
+    padding: PaddingValues = PaddingValues(18.dp),
+    onClick: (() -> Unit)? = null,
+    spacing: androidx.compose.ui.unit.Dp = 8.dp,
+    edgeTint: Color? = null,
+    elevation: androidx.compose.ui.unit.Dp = 0.dp,
+    opaque: Boolean = false,
+    border: BorderStroke? = hitaGlassCardBorder(),
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val shape = hitaStyleCardShape(24.dp, 8.dp)
+    val isDark = HitaTheme.isDark
+    val colors = if (opaque && !isDark) {
+        CardDefaults.cardColors(containerColor = container.copy(alpha = 1f))
+    } else {
+        hitaGlassCardColors(containerColor = container, glassAlpha = 0.76f)
+    }
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .hitaGlassCardModifier(shape, elevation = elevation, edgeTint = edgeTint)
+    val cardElevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    if (onClick == null) {
+        Card(
+            modifier = cardModifier,
+            shape = shape,
+            colors = colors,
+            elevation = cardElevation,
+            border = border,
+        ) {
+            Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
+        }
+    } else {
+        Card(
+            onClick = onClick,
+            modifier = cardModifier,
+            shape = shape,
+            colors = colors,
+            elevation = cardElevation,
+            border = border,
+        ) {
+            Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(spacing), content = content)
+        }
+    }
+}
+
 @Composable
 private fun TodayPage(
     service: TimetableService?,
+    homeworkViewModel: HomeworkViewModel,
     motionTokens: MotionTokens,
     style: String,
-    hazeState: dev.chrisbanes.haze.HazeState?,
+    refreshTick: Int,
+    onOpenEvent: (List<EventItem>) -> Unit,
+    onOpenDrawer: () -> Unit,
+    onOpenTodo: () -> Unit,
 ) {
-    val dateText = remember { SimpleDateFormat("M月d日 EEE", Locale.CHINA).format(Date()) }
-    var events by remember(service) {
-        mutableStateOf<List<com.stupidtree.hitax.data.model.timetable.EventItem>>(emptyList())
+    val context = LocalContext.current
+    val timetableLive = remember(service) {
+        service?.getRecentTimetable()
+            ?: androidx.lifecycle.MutableLiveData<com.stupidtree.hitax.data.model.timetable.Timetable?>(null)
     }
-    LaunchedEffect(service) {
-        events = withContext(Dispatchers.IO) {
-            runCatching { service?.getTodayEventsSync().orEmpty() }.getOrDefault(emptyList())
-        }
-    }
-    val finished = events.isNotEmpty() && events.all { it.to.time <= System.currentTimeMillis() }
-    var expanded by remember { mutableStateOf(false) }
+    val timetable by timetableLive.observeAsState(null)
     val now = System.currentTimeMillis()
-    val nextEvent = events.filter { it.to.time > now }.minByOrNull { it.from.time }
-    val countdown = nextEvent?.let {
-        val minutes = ((it.from.time - now) / 60_000L).coerceAtLeast(0L)
-        when {
-            it.from.time <= now -> "正在进行"
-            minutes >= 60 -> "${minutes / 60}小时${minutes % 60}分钟后进行"
-            else -> "${minutes}分钟后进行"
-        }
+    val currentWeek = remember(timetable) {
+        timetable?.getWeekNumber(System.currentTimeMillis())?.takeIf { it > 0 }
     }
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween<Float>(
-            durationMillis = if (motionTokens.enabled) motionTokens.durationShortMs else 0,
-            easing = motionTokens.easing.toComposeEasing(),
-        ),
-        label = "todayArrow",
-    )
-    Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 20.4.dp)) {
-        Text(
-            dateText,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
-        )
-        Spacer(Modifier.height(39.dp))
-        val style = (androidx.compose.ui.platform.LocalContext.current.applicationContext as? HApplication)
-            ?.pluginHost?.service(com.stupidtree.hita.api.ThemeController.KEY)?.themeStyle() ?: "classic"
-        val cardGradient = when (style) {
-            "apple_glass" -> listOf(Color(0xFF3F8BCF), Color(0xFF408DCE))
-            "cyber" -> listOf(Color(0xFF0C4457), Color(0xFF04050C))
-            "sora_cloud" -> listOf(Color(0xFFC94B38), Color(0xFF7C2A20))
-            "p5" -> listOf(Color(0xFFE60012), Color(0xFF101010))
-            "deep_space" -> listOf(Color(0xFF1A2340), Color(0xFF0B1020))
-            "sumi" -> listOf(Color(0xFF33322F), Color(0xFF1C1A16))
-            else -> listOf(Color(0xFF1C5E9D), Color(0xFF0C5C91))
-        }
-        val glass = style == "apple_glass"
-        val styled = style in setOf("cyber", "sora_cloud", "p5", "deep_space", "sumi")
-        val cardShape = hitaStyleCardShape(16.dp, 14.dp)
-        val cardText = if (styled) MaterialTheme.colorScheme.onSurface else Color.White
-        val cardTextMuted = if (styled) MaterialTheme.colorScheme.onSurfaceVariant else Color.White.copy(alpha = 0.8f)
-        val cardIconBack = if (styled) MaterialTheme.colorScheme.primaryContainer else Color.White.copy(alpha = 0.16f)
-        val cardPanelBack = if (styled) MaterialTheme.colorScheme.surfaceVariant else Color.White.copy(alpha = 0.16f)
-        Card(
-            shape = cardShape,
-            colors = hitaGlassCardColors(
-                containerColor = when {
-                    glass -> Color.Transparent
-                    styled -> MaterialTheme.colorScheme.surface
-                    else -> cardGradient.first()
-                },
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = hitaGlassCardBorder(),
-            modifier = Modifier.fillMaxWidth()
-                .hitaGlassCardModifier(cardShape, 14.dp)
-                .clickable { expanded = !expanded },
-        ) {
-            Column(
-                Modifier.fillMaxWidth().then(
-                    if (styled) Modifier else Modifier.background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(cardGradient),
-                    )
-                ),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        when {
-                            events.isEmpty() -> "今日空闲"
-                            finished -> "全部结束"
-                            else -> "今日课程"
-                        },
-                        color = cardText,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        when {
-                            events.isEmpty() -> "享受当下！"
-                            finished -> "享受生活吧！"
-                            else -> "继续加油！"
-                        },
-                        color = cardTextMuted,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-                Box(
-                    Modifier.fillMaxWidth().height(110.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.size(110.dp).clip(CircleShape)
-                            .background(cardIconBack)
-                            .padding(20.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        androidx.compose.foundation.Image(
-                            painter = painterResource(if (finished) R.drawable.ic_finish else R.drawable.ic_timeline_head_free),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-                androidx.compose.material3.Icon(
-                    painter = painterResource(R.drawable.ic_baseline_arrow_drop_down_24),
-                    contentDescription = if (expanded) "收起今日课程" else "展开今日课程",
-                    tint = cardText,
-                    modifier = Modifier.align(Alignment.End).padding(end = 16.dp).size(44.dp)
-                        .rotate(arrowRotation),
-                )
-                val panelDuration = if (motionTokens.enabled) motionTokens.durationMediumMs else 0
-                val panelEasing = motionTokens.easing.toComposeEasing()
-                AnimatedVisibility(
-                    visible = expanded,
-                    enter = expandVertically(
-                        animationSpec = tween<IntSize>(durationMillis = panelDuration, easing = panelEasing),
-                    ) + fadeIn(tween<Float>(durationMillis = panelDuration, easing = panelEasing)),
-                    exit = shrinkVertically(
-                        animationSpec = tween<IntSize>(durationMillis = panelDuration, easing = panelEasing),
-                    ) + fadeOut(tween<Float>(durationMillis = panelDuration, easing = panelEasing)),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(cardPanelBack)
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                countdown ?: "接下来没事了",
-                                color = cardText,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                nextEvent?.name ?: "see you",
-                                color = cardTextMuted,
-                                fontSize = 14.sp,
-                            )
-                        }
-                        androidx.compose.material3.Icon(
-                            painter = painterResource(
-                                if (nextEvent != null) R.drawable.ic_baseline_access_alarm_24 else R.drawable.ic_empty,
-                            ),
-                            contentDescription = null,
-                            tint = cardText,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-                }
+    val dowText = remember { SimpleDateFormat("EEE", Locale.CHINA).format(Date()) }
+    val monthDayText = remember { SimpleDateFormat("M月d日", Locale.CHINA).format(Date()) }
+    val heading = if (currentWeek != null) "第${currentWeek}周 $dowText" else "$monthDayText $dowText"
+    val subheading = if (currentWeek != null) monthDayText else ""
+    var events by remember(service) { mutableStateOf<List<EventItem>>(emptyList()) }
+    var tomorrowEvents by remember(service) { mutableStateOf<List<EventItem>>(emptyList()) }
+    var upcomingExams by remember(service) { mutableStateOf<List<EventItem>>(emptyList()) }
+    LaunchedEffect(service, refreshTick) {
+        val loaded = withContext(Dispatchers.IO) {
+            val nowMillis = System.currentTimeMillis()
+            val today = runCatching { service?.getTodayEventsSync().orEmpty() }.getOrDefault(emptyList())
+            val cal = java.util.Calendar.getInstance().apply {
+                add(java.util.Calendar.DATE, 1)
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
             }
+            val tStart = cal.timeInMillis
+            val tEnd = tStart + 24L * 3600 * 1000
+            val tomorrow = runCatching {
+                service?.getEventsDuringSync(tStart, tEnd).orEmpty()
+            }.getOrDefault(emptyList())
+            val exams = runCatching {
+                service?.getEventsDuringSync(nowMillis, nowMillis + 60L * 24 * 3600 * 1000)
+                    .orEmpty()
+                    .filter { it.type == EventItem.TYPE.EXAM }
+                    .sortedBy { it.from.time }
+            }.getOrDefault(emptyList())
+            Triple(today, tomorrow, exams)
         }
-        if (events.isNotEmpty()) {
-            val context = LocalContext.current
-            Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp)) {
-                events.sortedBy { it.from.time }.forEach { event ->
-                    TodayEventRow(event) {
-                        val activity = context as? androidx.fragment.app.FragmentActivity
-                        val uiService = (context.applicationContext as? HApplication)
-                            ?.pluginHost?.service(com.stupidtree.hita.api.TimetableUiService.KEY)
-                        if (activity != null && uiService != null) {
-                            uiService.showEventInfo(activity, listOf(event))
-                        } else {
-                            android.widget.Toast.makeText(context, "该日程没有课程详情", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-        }
-        if (events.isEmpty()) {
-            Spacer(Modifier.height(24.dp))
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = 200.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    androidx.compose.material3.Icon(
-                        painter = painterResource(R.drawable.ic_timeline),
-                        contentDescription = null,
-                        tint = Color(0xFF3390EC).copy(alpha = 0.35f),
-                        modifier = Modifier.size(96.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text("今天暂无课程或日程安排", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
-                }
-            }
-        }
+        events = loaded.first
+        tomorrowEvents = loaded.second
+        upcomingExams = loaded.third
     }
-}
+    val homeworkState by homeworkViewModel.state.observeAsState()
+    val pendingTodos = remember(homeworkState) {
+        homeworkState?.items.orEmpty()
+            .filter { !it.completed }
+            .sortedWith(compareBy<com.stupidtree.hitax.shell.homework.HomeworkItem> { it.plannedDate ?: "9999-99-99" }.thenBy { it.createdAt })
+    }
+    val sortedToday = remember(events) { events.sortedBy { it.from.time } }
+    val ended = remember(sortedToday, now) { sortedToday.filter { it.to.time <= now } }
+    val remaining = remember(sortedToday, now) { sortedToday.filter { it.to.time > now } }
+    val allFinished = remaining.isEmpty()
+    var expanded by remember { mutableStateOf(false) }
+    val tomorrowLabel = remember {
+        val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DATE, 1) }
+        val md = SimpleDateFormat("M月d日", Locale.CHINA).format(cal.time)
+        val dow = SimpleDateFormat("EEE", Locale.CHINA).format(cal.time)
+        "明天 · $md $dow"
+    }
 
-@Composable
-private fun TodayEventRow(event: EventItem, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp),
     ) {
-        Box(Modifier.width(32.dp).height(64.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.width(2.dp).fillMaxHeight().background(Color(0xFFE5E7EB)))
-            androidx.compose.material3.Icon(
-                painter = painterResource(R.drawable.ic_circle_done),
-                contentDescription = null,
-                tint = shellTertiary(),
-                modifier = Modifier.size(22.dp),
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    heading,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 22.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subheading.isNotBlank()) {
+                    Text(
+                        subheading,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+            IconButton(onClick = onOpenDrawer) {
+                Image(
+                    painter = painterResource(R.drawable.place_holder_avatar),
+                    contentDescription = "个人菜单",
+                    modifier = Modifier.size(30.dp).clip(CircleShape),
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (allFinished) {
+                item("complete") {
+                    TodayShellCard(
+                        onClick = if (sortedToday.isNotEmpty()) {
+                            { expanded = !expanded }
+                        } else null,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_circle_done),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                if (sortedToday.isEmpty()) "今天暂无课程或日程安排" else "已结束 ${ended.size} 项安排",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (sortedToday.isNotEmpty()) {
+                                Text(
+                                    if (expanded) "收起" else "展开",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 13.sp,
+                                )
+                                Icon(
+                                    painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp).rotate(if (expanded) -90f else 90f),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (expanded && ended.isNotEmpty()) {
+                    items(ended, key = { "today_${it.id}_${it.from.time}" }) { event ->
+                        TodayAgendaEventCard(event = event, now = now, isTomorrow = false) {
+                            onOpenEvent(listOf(event))
+                        }
+                    }
+                } else if (tomorrowEvents.isEmpty()) {
+                    item("tomorrow_empty") {
+                        TodayShellCard(spacing = 0.dp) {
+                            Text(
+                                "明天暂无课程或日程安排",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
+                } else {
+                    item("tomorrow_header") {
+                        Text(
+                            tomorrowLabel,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        )
+                    }
+                    items(tomorrowEvents.sortedBy { it.from.time }, key = { "tmr_${it.id}_${it.from.time}" }) { event ->
+                        TodayAgendaEventCard(event = event, now = now, isTomorrow = true) {
+                            onOpenEvent(listOf(event))
+                        }
+                    }
+                }
+            } else {
+                if (ended.isNotEmpty()) {
+                    item("ended_toggle") {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { expanded = !expanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                "已结束 ${ended.size} 项安排",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                if (expanded) "收起" else "展开",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 13.sp,
+                            )
+                            Icon(
+                                painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp).rotate(if (expanded) -90f else 90f),
+                            )
+                        }
+                    }
+                }
+                val shown = if (expanded) sortedToday else remaining
+                items(shown, key = { "agenda_${it.id}_${it.from.time}" }) { event ->
+                    TodayAgendaEventCard(event = event, now = now, isTomorrow = false) {
+                        onOpenEvent(listOf(event))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Column(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 86.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val examLines = upcomingExams.take(3).map { exam ->
+                val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
+                val title = exam.name.replace(Regex("""^\s*[\[【]考试[\]】]\s*"""), "").trim()
+                listOfNotNull(fmt.format(exam.from), title.ifBlank { exam.name }, exam.place?.takeIf { it.isNotBlank() })
+                    .joinToString(" ")
+            }
+            TodaySummaryCard(
+                label = "课表考试",
+                icon = R.drawable.ic_baseline_edit_24,
+                lines = examLines,
+                empty = "暂无考试通知",
+                style = style,
+            ) {
+                val activity = context as? androidx.fragment.app.FragmentActivity
+                val eas = EasContracts.ui(context)
+                if (activity != null && eas != null) {
+                    eas.openExam(activity)
+                } else {
+                    android.widget.Toast.makeText(context, "暂无考试详情页", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            val todoLines = pendingTodos.take(3).map { item ->
+                listOfNotNull(item.plannedDate?.takeIf { it.isNotBlank() }, item.title).joinToString(" ")
+            }
+            TodaySummaryCard(
+                label = "待办",
+                icon = R.drawable.ic_baseline_check_24,
+                lines = todoLines,
+                empty = "暂无待办",
+                style = style,
+                onClick = onOpenTodo,
             )
         }
-        androidx.compose.material3.Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.weight(1f).padding(vertical = 4.dp)
-                .clip(RoundedCornerShape(24.dp)),
+    }
+}
+
+@Composable
+private fun TodayAgendaEventCard(
+    event: EventItem,
+    now: Long,
+    isTomorrow: Boolean,
+    onClick: () -> Unit,
+) {
+    val ended = !isTomorrow && event.to.time <= now
+    val active = !isTomorrow && event.from.time <= now && now < event.to.time
+    val accent = if (event.color != 0) Color(event.color) else MaterialTheme.colorScheme.primary
+    val isDark = HitaTheme.isDark
+    val container = lerp(
+        MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+        accent,
+        if (isDark) {
+            if (ended) 0.16f else 0.24f
+        } else {
+            if (ended) 0.12f else 0.18f
+        },
+    )
+    val strip = if (ended) accent.copy(alpha = 0.8f) else accent
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.CHINA) }
+    val timeText = "${timeFmt.format(event.from)}–${timeFmt.format(event.to)}"
+    val periods = if (event.type == EventItem.TYPE.CLASS && event.fromNumber > 0 && event.lastNumber >= event.fromNumber) {
+        "第${event.fromNumber}-${event.lastNumber}节"
+    } else null
+    TodayShellCard(
+        container = container,
+        padding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+        onClick = onClick,
+        edgeTint = accent,
+        elevation = if (active) 10.dp else 0.dp,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().drawBehind {
+                drawRoundRect(
+                    strip,
+                    Offset(0f, 6.dp.toPx()),
+                    Size(4.dp.toPx(), (size.height - 12.dp.toPx()).coerceAtLeast(0f)),
+                    CornerRadius(4.dp.toPx()),
+                )
+            }.padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Text(event.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (active) {
+                    Row(
+                        Modifier.background(
+                            if (isDark) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                            else MaterialTheme.colorScheme.surface.copy(alpha = 1f),
+                            RoundedCornerShape(50),
+                        ).padding(horizontal = 7.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                        Text(
+                            "进行中",
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                Text(
+                    event.name,
+                    fontSize = if (ended) 16.sp else 19.sp,
+                    lineHeight = if (ended) 22.sp else 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (ended) secondary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (periods != null) "$timeText · $periods" else timeText,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = secondary,
+                )
+                if (ended) {
+                    Text("已结束", fontSize = 12.sp, lineHeight = 16.sp, color = secondary)
+                } else {
+                    event.teacher?.takeIf { it.isNotBlank() }?.let {
+                        Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (active) {
+                    val progress = ((now - event.from.time).toFloat() / (event.to.time - event.from.time).coerceAtLeast(1L)).coerceIn(0f, 1f)
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().padding(top = 3.dp).height(3.dp).clip(CircleShape),
+                        color = accent,
+                        trackColor = accent.copy(alpha = 0.12f),
+                    )
+                }
+            }
+            Row(
+                Modifier.widthIn(min = 72.dp, max = 104.dp)
+                    .background(accent.copy(alpha = 0.12f), RoundedCornerShape(50))
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_baseline_location_24),
+                    contentDescription = null,
+                    tint = secondary,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    event.place?.takeIf { it.isNotBlank() } ?: "待定",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens) {
+private fun TodaySummaryCard(
+    label: String,
+    icon: Int,
+    lines: List<String>,
+    empty: String,
+    style: String,
+    onClick: () -> Unit,
+) {
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val titleColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f)
+    val useOpaque = style in setOf("classic", "apple_glass")
+    val border = if (style in setOf("classic", "apple_glass")) {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+    } else {
+        hitaGlassCardBorder()
+    }
+    TodayShellCard(
+        padding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+        spacing = 4.dp,
+        onClick = onClick,
+        elevation = 10.dp,
+        opaque = useOpaque,
+        border = border,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(15.dp), tint = secondary)
+            Text(
+                label,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = titleColor,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = secondary.copy(alpha = 0.72f),
+            )
+        }
+        if (lines.isEmpty()) {
+            Text(empty, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = secondary)
+        } else {
+            lines.forEach { line ->
+                Text(
+                    line,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = secondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimetablePage(
+    service: TimetableService?,
+    motionTokens: MotionTokens,
+    style: String,
+    refreshTick: Int,
+    onOpenEvent: (List<EventItem>) -> Unit,
+) {
     val timetableLive = remember(service) {
         service?.getRecentTimetable()
             ?: androidx.lifecycle.MutableLiveData<com.stupidtree.hitax.data.model.timetable.Timetable?>(null)
@@ -1279,7 +1694,7 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
         (timetable?.startTime?.time ?: currentWeekMondayMillis()) +
             (week - 1).toLong() * 7 * 24 * 3600 * 1000
     }
-    val eventsLive = remember(service, start) {
+    val eventsLive = remember(service, start, refreshTick) {
         service?.getEventsDuringWithColor(start, start + 7L * 24 * 3600 * 1000)
             ?: androidx.lifecycle.MutableLiveData(null)
     }
@@ -1349,18 +1764,22 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 13.5.dp), verticalAlignment = Alignment.CenterVertically) {
+        val isAppleGlass = style == "apple_glass" || hitaIsAppleGlassSurface()
+        val isDark = HitaTheme.isDark
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 13.5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "第${week}周",
                 fontWeight = FontWeight.Bold,
                 fontSize = 24.sp,
                 fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
                 timetable?.name ?: "还没有课表",
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                 fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
@@ -1378,7 +1797,7 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
                             }
                         }
                     },
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier.size(44.dp),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_history_24),
@@ -1405,7 +1824,7 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
                         )
                     )
                 },
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(44.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_baseline_share_24),
@@ -1420,7 +1839,7 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
                         ?.pluginHost?.service(com.stupidtree.hita.api.TimetableUiService.KEY)
                     if (activity != null && uiService != null) uiService.openStylePanel(activity)
                 },
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(44.dp),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_theme),
@@ -1429,42 +1848,86 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
                     modifier = Modifier.size(24.dp),
                 )
             }
+            IconButton(
+                onClick = {
+                    val activity = context as? android.app.Activity
+                    val hostUi = (context.applicationContext as? HApplication)
+                        ?.pluginHost?.service(com.stupidtree.hita.api.HostUiService.KEY)
+                    if (activity != null && hostUi != null) {
+                        hostUi.openAddEvent(activity, timetable, week = week)
+                    }
+                },
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_baseline_add_24),
+                    contentDescription = "新增日程",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
         }
-        Spacer(Modifier.height(16.4.dp))
+        Spacer(Modifier.height(14.dp))
+        val todayCalendar = java.util.Calendar.getInstance()
+        if (todayCalendar.get(java.util.Calendar.HOUR_OF_DAY) < 5) {
+            todayCalendar.add(java.util.Calendar.DATE, -1)
+        }
+        val todayIndex = (dayOfWeek(todayCalendar.timeInMillis) - 1).coerceIn(0, 6)
+        val isCurrentWeek = remember(start) {
+            val nowMs = System.currentTimeMillis()
+            nowMs in start until (start + 7L * 24 * 3600 * 1000)
+        }
         Row(Modifier.fillMaxWidth().padding(top = 0.dp, start = 0.dp, end = 8.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     SimpleDateFormat("M月", Locale.CHINA).format(Date(start)),
-                    color = shellTertiary(),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
             listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { index, day ->
+                val isToday = isCurrentWeek && index == todayIndex
+                val inactiveCircleBg = if (isAppleGlass && !isDark) {
+                    Color(0xFFE4EEF8).copy(alpha = 0.78f)
+                } else {
+                    MaterialTheme.colorScheme.surface
+                }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     val date = ((start + index * 24L * 3600 * 1000) / 1000L)
                     Box(
-                        Modifier.size(26.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                        Modifier.size(26.dp)
+                            .clip(CircleShape)
+                            .background(if (isToday) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else inactiveCircleBg)
+                            .then(
+                                if (isToday) {
+                                    Modifier.border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.72f), CircleShape)
+                                } else if (isAppleGlass && !isDark) {
+                                    Modifier.border(0.5.dp, Color(0xFF7891AA).copy(alpha = 0.24f), CircleShape)
+                                } else Modifier
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(day, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        Text(
+                            day,
+                            color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.94f),
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
+                            fontSize = 10.sp,
+                        )
                     }
                     Text(
                         SimpleDateFormat("d", Locale.CHINA).format(Date(date * 1000L)),
-                        color = shellTertiary(),
+                        color = if (isToday) MaterialTheme.colorScheme.primary else shellTertiary(),
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
+                        fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
         }
         val hourHeight = 61.dp
-        val todayCalendar = java.util.Calendar.getInstance()
-        if (todayCalendar.get(java.util.Calendar.HOUR_OF_DAY) < 5) {
-            todayCalendar.add(java.util.Calendar.DATE, -1)
-        }
-        val todayIndex = (dayOfWeek(todayCalendar.timeInMillis) - 1).coerceIn(0, 6)
         val gridScroll = rememberScrollState()
         val hintScope = androidx.compose.runtime.rememberCoroutineScope()
         LaunchedEffect(week) { gridScroll.scrollTo(0) }
@@ -1502,10 +1965,14 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
             ) { animatedWeek ->
                 val animatedStart = (timetable?.startTime?.time ?: currentWeekMondayMillis()) +
                     (animatedWeek - 1).toLong() * 7L * 24 * 3600 * 1000
-                val animatedEvents by remember(service, animatedStart) {
+                val animatedEvents by remember(service, animatedStart, refreshTick) {
                     service?.getEventsDuringWithColor(animatedStart, animatedStart + 7L * 24 * 3600 * 1000)
                         ?: androidx.lifecycle.MutableLiveData(emptyList<EventItem>())
                 }.observeAsState(emptyList())
+                val animatedIsCurrentWeek = remember(animatedStart) {
+                    val nowMs = System.currentTimeMillis()
+                    nowMs in animatedStart until (animatedStart + 7L * 24 * 3600 * 1000)
+                }
         Row(Modifier.fillMaxWidth().height(hourHeight * 14).pointerInput(Unit) {
             var drag = 0f
             detectHorizontalDragGestures(
@@ -1524,19 +1991,46 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                Row(Modifier.fillMaxSize()) {
-                    repeat(7) { dayIndex ->
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight()
-                                .background(if (dayIndex == todayIndex) Color(0x0D000000) else Color.Transparent),
+                val lineColor = if (isAppleGlass && !isDark) {
+                    Color(0xFF71869C).copy(alpha = 0.32f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                }
+                val halfLineColor = if (isAppleGlass && !isDark) {
+                    Color(0xFF8EA1B5).copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
+                }
+                Canvas(Modifier.fillMaxSize()) {
+                    val sectionWidth = size.width / 7f
+                    if (!isAppleGlass && animatedIsCurrentWeek) {
+                        drawRect(
+                            color = Color(0x0D000000),
+                            topLeft = Offset(sectionWidth * todayIndex, 0f),
+                            size = Size(sectionWidth, size.height),
                         )
                     }
-                }
-                repeat(14) { hour ->
-                    Box(
-                        Modifier.fillMaxWidth().offset(y = (hourHeight * hour)).height(1.dp)
-                            .background(Color(0x11000000)),
-                    )
+                    val hourPx = hourHeight.toPx()
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(20f, 20f), 0f)
+                    for (hour in 0 until 14) {
+                        val halfY = hourPx * hour + hourPx * 0.5f
+                        drawLine(
+                            color = halfLineColor,
+                            start = Offset(0f, halfY),
+                            end = Offset(size.width, halfY),
+                            strokeWidth = 1f,
+                        )
+                    }
+                    for (hour in 0..14) {
+                        val y = hourPx * hour
+                        drawLine(
+                            color = lineColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1f,
+                            pathEffect = dashEffect,
+                        )
+                    }
                 }
                 Row(Modifier.fillMaxSize()) {
                     repeat(7) { dayIndex ->
@@ -1546,40 +2040,95 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
                                 val toMinute = minuteOfDay(item.to.time)
                                 val top = ((fromMinute - 8 * 60).coerceAtLeast(0) / 60f) * hourHeight.value
                                 val height = ((toMinute - fromMinute).coerceAtLeast(30) / 60f) * hourHeight.value
-                                Card(
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(
-                                        containerColor = if (item.color != 0) Color(item.color) else Color(0xFFC24C8C),
-                                    ),
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)
-                                        .offset(y = top.dp).height(height.dp)
-                                        .clickable {
-                                            val activity = context as? androidx.fragment.app.FragmentActivity
-                                            val uiService = (context.applicationContext as? HApplication)
-                                                ?.pluginHost?.service(com.stupidtree.hita.api.TimetableUiService.KEY)
-                                            if (activity != null && uiService != null) {
-                                                uiService.showEventInfo(activity, listOf(item))
+                                val courseTint = if (item.color != 0) Color(item.color) else Color(0xFFC24C8C)
+                                val cardShape = hitaStyleCardShape(12.dp, 10.dp)
+                                val titleColor = if (isAppleGlass) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                                } else {
+                                    val effectiveBg = courseTint.compositeOver(MaterialTheme.colorScheme.surface)
+                                    contrastTextColor(effectiveBg)
+                                }
+                                val subtitleColor = if (isAppleGlass) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                } else {
+                                    titleColor.copy(alpha = 0.82f)
+                                }
+                                val cardFillBrush = if (style == "p5") {
+                                    SolidColor(courseTint)
+                                } else {
+                                    Brush.verticalGradient(
+                                        listOf(courseTint.copy(alpha = 0.76f), courseTint),
+                                    )
+                                }
+                                val hasPlace = !item.place.isNullOrBlank()
+                                val showPlace = hasPlace && height >= 28f
+                                val lengthScale = when {
+                                    item.name.length <= 4 -> 1.15f
+                                    item.name.length <= 6 -> 0.92f
+                                    item.name.length <= 8 -> 0.75f
+                                    else -> 0.62f
+                                }
+                                val placeReserveDp = if (showPlace) 14f else 0f
+                                val titleAvailableDp = (height - 6f - placeReserveDp).coerceAtLeast(8f)
+                                val maxTitleFromSpace = (titleAvailableDp / 1.2f).coerceAtMost(16f)
+                                val titleFontSize = (13f * lengthScale)
+                                    .coerceIn(7f, maxTitleFromSpace.coerceAtLeast(7f)).sp
+                                val maxTitleLines = when {
+                                    height < 40f -> 1
+                                    height < 60f -> 2
+                                    else -> 3
+                                }
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = 2.dp)
+                                        .offset(y = top.dp)
+                                        .height(height.dp)
+                                        .then(
+                                            if (isAppleGlass) {
+                                                Modifier.clip(cardShape).hitaCourseCrystalGlassModifier(
+                                                    shape = cardShape,
+                                                    tint = courseTint,
+                                                    gradientEnabled = true,
+                                                    opacity = 1f,
+                                                )
+                                            } else {
+                                                Modifier
+                                                    .hitaGlassCardModifier(cardShape, elevation = 8.dp, edgeTint = courseTint)
+                                                    .clip(cardShape)
+                                                    .background(cardFillBrush)
                                             }
-                                        },
-                                ) {
-                                    Column(Modifier.fillMaxSize().padding(5.dp)) {
-                                        Text(
-                                            item.name,
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            lineHeight = 15.sp,
-                                            maxLines = 4,
-                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                        Spacer(Modifier.weight(1f))
-                                        item.place?.takeIf { it.isNotBlank() }?.let {
+                                        .clickable { onOpenEvent(listOf(item)) },
+                                ) {
+                                    Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp)) {
+                                        if (showPlace) {
                                             Text(
-                                                it,
-                                                color = Color.White,
-                                                fontSize = 9.sp,
-                                                lineHeight = 12.sp,
+                                                item.place ?: "",
+                                                color = subtitleColor,
+                                                fontSize = 9.5.sp,
+                                                lineHeight = 11.sp,
+                                                textAlign = TextAlign.Center,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                                            )
+                                        }
+                                        Column(
+                                            Modifier.fillMaxSize().padding(bottom = if (showPlace) 13.dp else 0.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Text(
+                                                item.name,
+                                                color = titleColor,
+                                                fontSize = titleFontSize,
+                                                lineHeight = (titleFontSize.value * 1.2f).sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = maxTitleLines,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
                                     }
@@ -1591,10 +2140,10 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
             }
         }
             }
-            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.navigationBarsPadding().height(96.dp))
         }
         Column(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 78.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1684,10 +2233,15 @@ private fun TimetableEveningHintPill(onClick: () -> Unit) {
 
 @Composable
 private fun TimetableHintPill(icon: Int, text: String, onClick: () -> Unit) {
+    val pillBg = if (hitaIsAppleGlassSurface() && HitaTheme.isDark) {
+        Color(0xFF1A222E).copy(alpha = 0.92f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+    }
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
+            .background(pillBg)
             .border(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -1984,9 +2538,15 @@ private fun MorePage(
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
-        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp)) {
+        .padding(start = 16.dp, end = 16.dp, top = 14.dp).navigationBarsPadding().padding(bottom = 112.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("更多", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(
+                "更多",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
+                modifier = Modifier.weight(1f),
+            )
             val isNight = (context.resources.configuration.uiMode and
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                 android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -2008,10 +2568,15 @@ private fun MorePage(
             }
         }
         Spacer(Modifier.height(22.dp))
+        val accountShape = hitaStyleCardShape(22.dp, 12.dp)
         Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth().clickable { openAccount() },
+            shape = accountShape,
+            colors = hitaGlassCardColors(),
+            border = hitaGlassCardBorder(),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
+                .hitaGlassCardModifier(accountShape, 10.dp)
+                .clickable { openAccount() },
         ) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Image(
@@ -2045,12 +2610,17 @@ private fun MorePage(
             }
         }
         Spacer(Modifier.height(14.dp))
+        val managerShape = hitaStyleCardShape(22.dp, 12.dp)
         Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth().height(80.dp).clickable {
-                com.stupidtree.hitax.utils.ActivityUtils.startTimetableManager(context)
-            },
+            shape = managerShape,
+            colors = hitaGlassCardColors(),
+            border = hitaGlassCardBorder(),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth().height(80.dp)
+                .hitaGlassCardModifier(managerShape, 10.dp)
+                .clickable {
+                    com.stupidtree.hitax.utils.ActivityUtils.startTimetableManager(context)
+                },
         ) {
             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -2060,7 +2630,7 @@ private fun MorePage(
                     Icon(
                         painter = painterResource(R.drawable.ic_list),
                         contentDescription = null,
-                        tint = Color(0xFF3390EC),
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -2352,18 +2922,23 @@ private fun EasLoginDialog(
 
 @Composable
 private fun MoreGroup(title: String, content: @Composable () -> Unit) {
+    val groupShape = hitaStyleCardShape(22.dp, 12.dp)
     Column(Modifier.fillMaxWidth()) {
         Text(
             title,
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
+            fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
             modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
         )
         Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth(),
+            shape = groupShape,
+            colors = hitaGlassCardColors(),
+            border = hitaGlassCardBorder(),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
+                .hitaGlassCardModifier(groupShape, 10.dp),
         ) {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 content()

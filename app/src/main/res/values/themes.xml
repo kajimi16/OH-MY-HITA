@@ -52,7 +52,7 @@
 
     <style name="TransparentBottomSheetStyle" parent="Widget.Design.BottomSheet.Modal">
         <item name="android:background">@android:color/transparent</item>
-        <item name="behavior_peekHeight">400dp</item>
+        <item name="behavior_skipCollapsed">true</item>
     </style>
 
     <style name="ToolBarTheme_Light" parent="Theme.AppCompat.DayNight.NoActionBar">

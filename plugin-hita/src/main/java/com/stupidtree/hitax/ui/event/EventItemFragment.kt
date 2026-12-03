@@ -272,7 +272,9 @@ class EventItemFragment : BaseFragment<EventItemViewModel, DialogBottomTimetable
                         android.content.Intent(
                             requireContext(),
                             com.stupidtree.hitax.ui.subject.SubjectActivity::class.java
-                        ).putExtra("id", event.subjectId)
+                        )
+                            .putExtra("subjectId", event.subjectId)
+                            .putExtra("id", event.subjectId)
                     )
                 }
             }

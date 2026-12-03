@@ -34,21 +34,30 @@ fun shellStyleScheme(style: String, dark: Boolean): ColorScheme {
             onPrimary = Color.White,
             primaryContainer = if (dark) Color(0xFF12324E) else Color(0xFFD9ECFF),
             onPrimaryContainer = if (dark) Color(0xFFD6EAFF) else Color(0xFF00315F),
-            background = if (dark) Color(0xFF090B10) else Color(0xFFE0EFFC),
-            surface = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.58f),
+            secondary = if (dark) Color(0xFF63E6D2) else Color(0xFF00A89D),
+            tertiary = if (dark) Color(0xFFBF5AF2) else Color(0xFFAF52DE),
+            background = if (dark) Color(0xFF090B10) else Color(0xFFF4F8FC),
+            surface = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.42f),
             onSurface = if (dark) Color(0xFFF5F7FA) else Color(0xFF101318),
             onSurfaceVariant = if (dark) Color(0xFFCCD2DA) else Color(0xFF505761),
-            surfaceVariant = if (dark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.38f),
+            surfaceVariant = if (dark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.30f),
+            outline = if (dark) Color(0xFF9AA0A6) else Color.White.copy(alpha = 0.72f),
+            outlineVariant = if (dark) Color(0xFF7E838A) else Color.White.copy(alpha = 0.48f),
         )
         "cyber" -> base.copy(
             primary = if (dark) Color(0xFF22D3EE) else Color(0xFF0891B2),
             onPrimary = if (dark) Color(0xFF03131A) else Color.White,
             primaryContainer = if (dark) Color(0xFF0C4457) else Color(0xFFCFF6FE),
             onPrimaryContainer = if (dark) Color(0xFFB8F3FF) else Color(0xFF083344),
+            secondary = if (dark) Color(0xFFA78BFA) else Color(0xFF7C5CD6),
+            tertiary = if (dark) Color(0xFFF472B6) else Color(0xFFDB2777),
             background = if (dark) Color(0xFF04050C) else Color(0xFFF3F6FC),
             surface = if (dark) Color(0xFF0A0E1D) else Color.White,
+            surfaceVariant = if (dark) Color(0xFF161D33) else Color(0xFFE6ECF7),
             onSurface = if (dark) Color(0xFFE6EDF7) else Color(0xFF10182B),
             onSurfaceVariant = if (dark) Color(0xFF93A0BE) else Color(0xFF4A5570),
+            outline = if (dark) Color(0xFF737C92) else Color(0xFF7A86A3),
+            outlineVariant = if (dark) Color(0xFF616B85) else Color(0xFFC6CEE0),
         )
         "sora_cloud" -> base.copy(
             primary = if (dark) Color(0xFFF06A52) else Color(0xFFC94B38),
@@ -94,7 +103,7 @@ fun shellStyleScheme(style: String, dark: Boolean): ColorScheme {
 
 /** Style-specific font scheme; same font files as upstream HITA_Android. */
 fun shellStyleTypography(style: String): androidx.compose.material3.Typography {
-    val family = when (style) {
+    val displayFamily = when (style) {
         "apple_glass" -> androidx.compose.ui.text.font.FontFamily(
             androidx.compose.ui.text.font.Font(com.stupidtree.hitax.R.font.inter)
         )
@@ -119,23 +128,29 @@ fun shellStyleTypography(style: String): androidx.compose.material3.Typography {
         )
         else -> androidx.compose.ui.text.font.FontFamily.SansSerif
     }
+    // Orbitron 仅用于展示/标题字号；正文与菜单保留无衬线字体避免超宽截断。
+    val bodyFamily = if (style == "cyber") {
+        androidx.compose.ui.text.font.FontFamily.SansSerif
+    } else {
+        displayFamily
+    }
     val base = androidx.compose.material3.Typography()
     return base.copy(
-        displayLarge = base.displayLarge.copy(fontFamily = family),
-        displayMedium = base.displayMedium.copy(fontFamily = family),
-        displaySmall = base.displaySmall.copy(fontFamily = family),
-        headlineLarge = base.headlineLarge.copy(fontFamily = family),
-        headlineMedium = base.headlineMedium.copy(fontFamily = family),
-        headlineSmall = base.headlineSmall.copy(fontFamily = family),
-        titleLarge = base.titleLarge.copy(fontFamily = family),
-        titleMedium = base.titleMedium.copy(fontFamily = family),
-        titleSmall = base.titleSmall.copy(fontFamily = family),
-        bodyLarge = base.bodyLarge.copy(fontFamily = family),
-        bodyMedium = base.bodyMedium.copy(fontFamily = family),
-        bodySmall = base.bodySmall.copy(fontFamily = family),
-        labelLarge = base.labelLarge.copy(fontFamily = family),
-        labelMedium = base.labelMedium.copy(fontFamily = family),
-        labelSmall = base.labelSmall.copy(fontFamily = family),
+        displayLarge = base.displayLarge.copy(fontFamily = displayFamily),
+        displayMedium = base.displayMedium.copy(fontFamily = displayFamily),
+        displaySmall = base.displaySmall.copy(fontFamily = displayFamily),
+        headlineLarge = base.headlineLarge.copy(fontFamily = displayFamily),
+        headlineMedium = base.headlineMedium.copy(fontFamily = displayFamily),
+        headlineSmall = base.headlineSmall.copy(fontFamily = displayFamily),
+        titleLarge = base.titleLarge.copy(fontFamily = displayFamily),
+        titleMedium = base.titleMedium.copy(fontFamily = displayFamily),
+        titleSmall = base.titleSmall.copy(fontFamily = displayFamily),
+        bodyLarge = base.bodyLarge.copy(fontFamily = bodyFamily),
+        bodyMedium = base.bodyMedium.copy(fontFamily = bodyFamily),
+        bodySmall = base.bodySmall.copy(fontFamily = bodyFamily),
+        labelLarge = base.labelLarge.copy(fontFamily = bodyFamily),
+        labelMedium = base.labelMedium.copy(fontFamily = bodyFamily),
+        labelSmall = base.labelSmall.copy(fontFamily = bodyFamily),
     )
 }
 

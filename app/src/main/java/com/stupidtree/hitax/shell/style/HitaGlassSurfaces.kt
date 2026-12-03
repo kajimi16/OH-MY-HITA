@@ -103,21 +103,14 @@ fun Modifier.hitaGlassCardModifier(
     edgeTint: Color? = null,
 ): Modifier {
     if (hitaIsCyber()) {
-        // 赛博风格：彩色光晕 + 流光描边 + 扫描线纹理
+        // 赛博风格：流光描边 + 扫描线纹理；CutCornerShape 在 HWUI 下会退化为矩形投影框，
+        // 改由 hitaCyberFlowEdge 的三层渐变光晕贴合切角轮廓。
         val isDark = HitaTheme.isDark
         val glow = edgeTint ?: MaterialTheme.colorScheme.primary
         val edge2 = edgeTint ?: MaterialTheme.colorScheme.secondary
         val edge3 = edgeTint ?: MaterialTheme.colorScheme.tertiary
-        val glowElevation = min(elevation.value * 0.6f, 10f).dp
         return this
             .hitaCyberFlowEdge(shape = shape, color1 = glow, color2 = edge2, color3 = edge3)
-            .shadow(
-                elevation = glowElevation,
-                shape = shape,
-                clip = false,
-                ambientColor = glow.copy(alpha = if (isDark) 0.34f else 0.22f),
-                spotColor = glow.copy(alpha = if (isDark) 0.42f else 0.26f)
-            )
             .clip(shape)
             .drawWithCache {
                 val scanColor = glow.copy(alpha = if (isDark) 0.045f else 0.030f)
