@@ -805,6 +805,11 @@
                 android:layout_marginBottom="8dp"
                 android:orientation="vertical">
 
+                <androidx.compose.ui.platform.ComposeView
+                    android:id="@+id/feedback_settings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
                 <!-- 课程提醒开关 -->
                 <LinearLayout
                     android:id="@+id/card_course_reminder"

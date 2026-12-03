@@ -45,7 +45,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
@@ -106,6 +105,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,10 +148,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
-import android.view.HapticFeedbackConstants
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -170,6 +172,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.text.style.TextOverflow
 import com.stupidtree.hita.api.FeedbackEvent
 import com.stupidtree.hita.api.FeedbackService
+import com.stupidtree.hita.api.HapticType
 import com.stupidtree.hita.api.MotionController
 import com.stupidtree.hita.api.MotionEasing
 import com.stupidtree.hita.api.MotionTokens
@@ -554,6 +557,7 @@ private fun HitaAndroidShell(
                         ShellTarget.NEWS -> ShellNewsPage()
                         ShellTarget.MORE -> MorePage(
                             service,
+                            feedback = feedback,
                             authRevision = authRevision,
                             onOpenAccount = ::openShellAccount,
                             onOpenDrawer = { drawerOpen = true },
@@ -577,7 +581,6 @@ private fun HitaAndroidShell(
             val availableWidth = LocalConfiguration.current.screenWidthDp.dp - 32.dp
             val tabWidth = minOf(60.dp, availableWidth / tabs.size.coerceAtLeast(1))
             val barWidth = tabWidth * tabs.size + 8.dp
-            val view = LocalView.current
             val density = LocalDensity.current
             val tabWidthPx = with(density) { tabWidth.toPx() }
             val barWidthPx = with(density) { barWidth.toPx() }
@@ -590,7 +593,7 @@ private fun HitaAndroidShell(
                         feedback?.play(FeedbackEvent.TAB)
                     }
                 },
-                onTick = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+                onTick = { feedback?.haptic(HapticType.LIGHT) },
             )
             val lensExtra = tabWidth * (dock.stretch.value * 0.5f)
             val lensHeight = 44.dp * (1f + dock.lift.value * 0.12f)
@@ -2294,6 +2297,7 @@ private fun dayOfWeek(time: Long): Int {
 @Composable
 private fun MorePage(
     service: TimetableService?,
+    feedback: FeedbackService?,
     authRevision: Int,
     onOpenAccount: () -> Unit,
     onOpenDrawer: () -> Unit,
@@ -2752,6 +2756,7 @@ private fun MorePage(
         }
         Spacer(Modifier.height(8.dp))
         MoreGroup("设置") {
+            if (feedback != null) MoreFeedbackSettings(feedback)
             MoreToggleRow(
                 "课程提醒",
                 reminderSummary(),
@@ -2973,6 +2978,52 @@ private fun EasLoginDialog(
         }
     }
 
+}
+
+@Composable
+internal fun MoreFeedbackSettings(feedback: FeedbackService) {
+    val settingsLive = remember(feedback) { feedback.observeSettings() }
+    val settings by settingsLive.observeAsState(feedback.settings())
+    var volumeDraft by remember(feedback) { mutableStateOf<Float?>(null) }
+
+    MoreToggleRow(
+        stringResource(R.string.feedback_sound),
+        stringResource(R.string.feedback_sound_description),
+        R.drawable.ic_menu_settings,
+        settings.soundEnabled,
+    ) { enabled ->
+        feedback.updateSettings(feedback.settings().copy(soundEnabled = enabled))
+        if (enabled) feedback.play(FeedbackEvent.CLICK)
+    }
+    MoreToggleRow(
+        stringResource(R.string.feedback_haptic),
+        stringResource(R.string.feedback_haptic_description),
+        R.drawable.ic_menu_settings,
+        settings.hapticEnabled,
+    ) { enabled ->
+        feedback.updateSettings(feedback.settings().copy(hapticEnabled = enabled))
+        if (enabled) feedback.haptic(HapticType.LIGHT)
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        val volume = volumeDraft ?: settings.volume
+        val label = stringResource(R.string.feedback_volume)
+        Text(
+            stringResource(R.string.feedback_volume_value, (volume * 100f).roundToInt()),
+            fontSize = 14.sp,
+        )
+        Slider(
+            value = volume,
+            onValueChange = { volumeDraft = it },
+            onValueChangeFinished = {
+                volumeDraft?.let {
+                    feedback.updateSettings(feedback.settings().copy(volume = it))
+                    feedback.play(FeedbackEvent.CLICK)
+                }
+                volumeDraft = null
+            },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        )
+    }
 }
 
 @Composable

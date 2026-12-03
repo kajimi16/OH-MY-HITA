@@ -1017,4 +1017,10 @@
     <string name="homework_discard_message">关闭后，本次编辑的内容不会保存。</string>
     <string name="homework_discard">放弃修改</string>
     <string name="homework_keep_editing">继续编辑</string>
+    <string name="feedback_sound">界面音效</string>
+    <string name="feedback_sound_description">为切换等操作播放短音效，遵循系统静音</string>
+    <string name="feedback_haptic">触感反馈</string>
+    <string name="feedback_haptic_description">为操作提供轻振，遵循系统触感设置</string>
+    <string name="feedback_volume">音效音量</string>
+    <string name="feedback_volume_value">音效音量：%1$d%%</string>
 </resources>

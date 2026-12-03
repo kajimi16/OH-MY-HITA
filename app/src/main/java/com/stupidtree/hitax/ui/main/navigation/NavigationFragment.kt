@@ -24,6 +24,19 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.google.android.material.color.MaterialColors
+import com.stupidtree.hita.api.FeedbackService
+import com.stupidtree.hitax.HApplication
+import com.stupidtree.hitax.shell.MoreFeedbackSettings
 
 class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationBinding>() {
 
@@ -37,6 +50,7 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
     }
 
     override fun initViews(view: View) {
+        bindFeedbackSettings()
         viewModel.recentTimetableLiveData.observe(this) {
             if (it == null) {
                 binding?.recentSubtitle?.setText(R.string.none)
@@ -140,6 +154,30 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
         // ICS 导入
         binding?.cardIcsImport?.setOnClickListener {
             selectIcsLauncher.launch(IcsImportUtils.pickerMimeTypes())
+        }
+    }
+
+    private fun bindFeedbackSettings() {
+        val hostView = binding?.feedbackSettings ?: return
+        val feedback = (requireContext().applicationContext as? HApplication)
+            ?.pluginHost?.service(FeedbackService.KEY)
+        if (feedback == null) {
+            hostView.visibility = View.GONE
+            return
+        }
+        hostView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        hostView.setContent {
+            val base = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+            val scheme = base.copy(
+                primary = Color(MaterialColors.getColor(hostView, com.google.android.material.R.attr.colorPrimary, 0xff5b62ce.toInt())),
+                onSurface = Color(MaterialColors.getColor(hostView, android.R.attr.textColorPrimary, 0xff202124.toInt())),
+                onSurfaceVariant = Color(MaterialColors.getColor(hostView, android.R.attr.textColorSecondary, 0xff565964.toInt())),
+            )
+            MaterialTheme(colorScheme = scheme) {
+                CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+                    Column { MoreFeedbackSettings(feedback) }
+                }
+            }
         }
     }
 
