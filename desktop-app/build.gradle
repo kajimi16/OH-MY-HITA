@@ -69,7 +69,7 @@ compose.desktop {
         mainClass = 'com.stupidtree.hita.desktop.MainKt'
 
         nativeDistributions {
-            targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe)
+            targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)
             // sqlite-jdbc 需要 java.sql；Gson 反序列化 Kotlin DTO 依赖 sun.misc.Unsafe。
             modules('java.sql', 'jdk.unsupported')
             packageName = 'ohmyhita-desktop'
@@ -79,6 +79,13 @@ compose.desktop {
             linux {
                 menuGroup = 'Development'
                 appCategory = 'Utility'
+            }
+            macOS {
+                // JDK 17 jpackage 不接受 macOS 包版本的首段为 0。
+                // 仅当前预发布安装包用占位版本；应用内与其他平台版本保持不变。
+                packageVersion = desktopPackageVersion.startsWith('0.') ? '1.0.0' : desktopPackageVersion
+                bundleID = 'io.github.kajimi16.ohmyhita.desktop'
+                appCategory = 'public.app-category.education'
             }
             windows {
                 menuGroup = 'OH-MY-HITA'

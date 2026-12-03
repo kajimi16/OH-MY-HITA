@@ -26,6 +26,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopConfigStore
 import com.stupidtree.hita.desktop.data.DesktopPaths
+import com.stupidtree.hita.desktop.data.DesktopOs
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,17 @@ fun main(args: Array<String>) {
     val uninstallSmoke = "--uninstall-smoke" in args
     val tabArg = argValue(args, "--tab")
     val closeAfterMillis = argValue(args, "--close-after")?.toLongOrNull()
+
+    // 写最近一次 macOS 应用会话的诊断状态，不记录课表、帐号或本机路径。
+    val sessionLog = if (DesktopPaths.detectOs() == DesktopOs.MACOS) {
+        runCatching {
+            val logDir = DesktopPaths.resolveLogDir().toFile()
+            logDir.mkdirs()
+            File(logDir, "desktop.log").apply { writeText("START version=${BuildInfo.version}\n") }
+        }.getOrNull()
+    } else {
+        null
+    }
 
     val pluginsDir = resolvePluginsDir()
     val host = DesktopPluginHost(pluginsDir)
@@ -182,6 +194,7 @@ fun main(args: Array<String>) {
             .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
         runCatching { store?.close() }
             .onFailure { System.err.println("timetable store close failed: ${it.message}") }
+        runCatching { sessionLog?.appendText("STOP\n") }
         println("SHUTDOWN_OK")
     }
 

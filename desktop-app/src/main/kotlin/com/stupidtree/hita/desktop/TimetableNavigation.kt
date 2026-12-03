@@ -12,8 +12,8 @@ import java.time.temporal.TemporalAdjusters
 
 private const val MAX_TIMETABLE_WEEKS = 60
 
-internal const val SHORTCUT_SUMMARY_TEXT =
-    "快捷键：←/→ 切周 · T 回到本周 · Ctrl+I 导入课表 · Ctrl+1/2 切页 · F1/? 显示帮助"
+internal fun shortcutSummaryText(modifier: String = desktopShortcutModifier()): String =
+    "快捷键：←/→ 切周 · T 回到本周 · ${modifier}I 导入课表 · ${modifier}1/2 切页 · F1/? 显示帮助"
 
 /**
  * 课表总周次范围。
@@ -144,6 +144,7 @@ internal fun resolveShortcutAction(
     activeTab: Int,
 ): TimetableShortcutAction? {
     if (isAltPressed) return null
+    // Compose reports macOS Command as Meta. Keep the older Ctrl aliases working.
     val primaryMod = isCtrlPressed || isMetaPressed
     when {
         primaryMod && key == Key.One -> return TimetableShortcutAction.SWITCH_TAB_TIMETABLE
