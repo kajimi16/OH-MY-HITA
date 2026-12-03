@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 /**
  * provider 分区在真实 SQLite 上的行为。
  *
- * 覆盖四件事：v2→v3 给教务旧行写来源且手工课表保持 NULL、provider 查询不认领 NULL、
+ * 覆盖：v1→v3 完整迁移链、v2→v3 给教务旧行写来源且手工课表保持 NULL、provider 查询不认领 NULL、
  * 同 code 多来源互不覆盖、旧接口仍能读到课表。
  * 运行：`./gradlew :plugin-hita:testDebugUnitTest --tests '*TimetableProviderRoomTest'`
  */
@@ -48,7 +48,7 @@ class TimetableProviderRoomTest {
 
     @Test
     fun v2ToV3AssignsLegacyEasRowsAndKeepsManualNull() {
-        writeV2Database()
+        writeOldDatabase(version = 2)
 
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
             .addMigrations(*AppDatabase.MIGRATIONS)
@@ -66,6 +66,37 @@ class TimetableProviderRoomTest {
             assertNotNull(manual)
             assertNull(manual!!.code)
             assertNull(manual.providerId)
+        } finally {
+            migrated.close()
+        }
+    }
+
+    @Test
+    fun v1ToV3PreservesSubjectsAndAssignsLegacyEasRows() {
+        writeOldDatabase(version = 1)
+        SQLiteDatabase.openDatabase(context.getDatabasePath(migrationDbName).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL(
+                "INSERT INTO subject (id, name, timetableId, type, credit, countInSPA, createdAt, color) " +
+                    "VALUES ('s-old', '旧课程', 't-old', '必修', 3.0, 1, 50, 0)"
+            )
+        }
+
+        val migrated = Room.databaseBuilder(context, AppDatabase::class.java, migrationDbName)
+            .addMigrations(*AppDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertEquals("hit.shenzhen", migrated.timetableDao().getTimetableByIdSync("t-old")?.providerId)
+            assertNull(migrated.timetableDao().getTimetableByIdSync("t-manual")!!.providerId)
+            migrated.openHelper.readableDatabase.query(
+                "SELECT name, selectCategory, nature FROM subject WHERE id = 's-old'"
+            ).use { row ->
+                assertEquals(1, row.count)
+                row.moveToFirst()
+                assertEquals("旧课程", row.getString(0))
+                assertNull(row.getString(1))
+                assertNull(row.getString(2))
+            }
         } finally {
             migrated.close()
         }
@@ -128,18 +159,21 @@ class TimetableProviderRoomTest {
         }
     }
 
-    private fun writeV2Database() {
+    private fun writeOldDatabase(version: Int) {
         val file = context.getDatabasePath(migrationDbName)
         file.parentFile?.mkdirs()
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            V2_ENTITIES.forEach(db::execSQL)
+            val identityHash = if (version == 1) V1_IDENTITY_HASH else V2_IDENTITY_HASH
+            V2_ENTITIES.forEach { sql ->
+                db.execSQL(if (version == 1) sql.replace("`selectCategory` TEXT, `nature` TEXT, ", "") else sql)
+            }
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS room_master_table " +
                     "(id INTEGER PRIMARY KEY, identity_hash TEXT)"
             )
             db.execSQL(
                 "INSERT OR REPLACE INTO room_master_table (id, identity_hash) " +
-                    "VALUES (42, '$V2_IDENTITY_HASH')"
+                    "VALUES (42, '$identityHash')"
             )
             db.execSQL(
                 "INSERT INTO timetable " +
@@ -151,7 +185,7 @@ class TimetableProviderRoomTest {
                     "(id, name, code, startTime, endTime, createdAt, scheduleStructure) " +
                     "VALUES ('t-manual', '手工课表', NULL, 100, 200, 50, '[]')"
             )
-            db.version = 2
+            db.version = version
         }
     }
 
@@ -170,6 +204,7 @@ class TimetableProviderRoomTest {
     }
 
     private companion object {
+        const val V1_IDENTITY_HASH = "2eba97ceeea47985b2a8e309d7ae61de"
         const val V2_IDENTITY_HASH = "82d0400e20a7950577b794144e026773"
 
         /** 与 `schemas/.../2.json` 的 createSql 一致；Room 迁移后会校验列集合。 */
