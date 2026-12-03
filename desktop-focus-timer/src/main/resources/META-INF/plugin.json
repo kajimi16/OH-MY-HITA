@@ -1,0 +1,9 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.focus",
+  "type": "jar",
+  "name": "专注番茄钟",
+  "version": "1.0.0",
+  "requiresApi": 1,
+  "entryClass": "com.stupidtree.hita.desktop.focus.DesktopFocusTimerPlugin"
+}

@@ -185,3 +185,22 @@ tasks.register('packageAppImageBundle', Exec) {
     environment 'APPIMAGE_ICON', rootProject.file('app/src/main/ic_launcher-playstore.png').absolutePath
     commandLine 'bash', 'scripts/package-appimage.sh'
 }
+
+// 实用示范 JAR 走与模板相同的真实装载/卸载流程，但使用独立的测试数据。
+tasks.register('smokeFocusTimer', JavaExec) {
+    group = 'verification'
+    description = 'Installs the focus timer JAR, captures the Plugins page, then verifies uninstall.'
+    dependsOn tasks.named('classes'), ':desktop-focus-timer:jar'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.stupidtree.hita.desktop.MainKt'
+    workingDir = rootProject.projectDir
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    def smokeDir = layout.buildDirectory.dir('smoke-focus-xdg')
+    environment 'XDG_DATA_HOME', smokeDir.get().asFile.absolutePath
+    def focusJar = project(':desktop-focus-timer')
+        .layout.buildDirectory.file('libs/desktop-focus-timer.jar').get().asFile.absolutePath
+    args '--smoke', '--tab', 'plugins', '--install-jar', focusJar, '--uninstall-smoke',
+        '--screenshot', 'desktop-app/build/smoke/focus-timer-installed.png',
+        '--screenshot-empty', 'desktop-app/build/smoke/focus-timer-uninstalled.png'
+    doFirst { delete smokeDir }
+}
