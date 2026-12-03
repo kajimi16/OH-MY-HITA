@@ -4,7 +4,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.Scaffold
 import androidx.compose.material.SnackbarHost
 import androidx.compose.material.SnackbarHostState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -37,6 +40,9 @@ import kotlinx.coroutines.withContext
 import java.awt.Rectangle
 import java.awt.Robot
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import javax.imageio.ImageIO
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
@@ -86,6 +92,9 @@ fun main(args: Array<String>) {
     val activeTabState = mutableStateOf(activeTab)
     val persistedTabState = mutableStateOf(loadedConfig.lastTab)
     val themeModeState = mutableStateOf(loadedConfig.themeMode)
+    val closeToTrayState = mutableStateOf(loadedConfig.closeToTray)
+    val reminderEnabledState = mutableStateOf(loadedConfig.reminderEnabled)
+    val reminderLeadMinutesState = mutableStateOf(loadedConfig.reminderLeadMinutes)
     val windowWidthState = mutableStateOf(loadedConfig.windowWidthDp)
     val windowHeightState = mutableStateOf(loadedConfig.windowHeightDp)
     val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
@@ -171,6 +180,9 @@ fun main(args: Array<String>) {
             windowWidthDp = widthDp,
             windowHeightDp = heightDp,
             lastTab = persistedTabState.value,
+            closeToTray = closeToTrayState.value,
+            reminderEnabled = reminderEnabledState.value,
+            reminderLeadMinutes = reminderLeadMinutesState.value,
         ).normalized()
     }
 
@@ -205,6 +217,54 @@ fun main(args: Array<String>) {
         )
         activeWindowState = windowState
 
+        var tray by remember { mutableStateOf<DesktopCourseTray?>(null) }
+        var windowVisible by remember { mutableStateOf(true) }
+        var reopenRequest by remember { mutableStateOf(0) }
+        var nextCourse by remember { mutableStateOf<String?>(null) }
+        val timeline = remember(timetableState.value) { CourseReminderTimeline(timetableState.value.events) }
+        val reminderDispatcher = remember { CourseReminderDispatcher() }
+
+        fun quit() {
+            tray?.close()
+            performShutdown()
+            exitApplication()
+            exitProcess(0)
+        }
+
+        if (!smoke) {
+            DisposableEffect(Unit) {
+                val installed = DesktopCourseTray.install(
+                    onOpen = {
+                        windowState.isMinimized = false
+                        windowVisible = true
+                        reopenRequest++
+                    },
+                    onQuit = { quit() },
+                )
+                tray = installed
+                onDispose { installed?.close() }
+            }
+            val installed = tray
+            val enabled = reminderEnabledState.value
+            val lead = reminderLeadMinutesState.value
+            LaunchedEffect(timeline, installed, enabled, lead) {
+                val clockFormat = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    val zone = ZoneId.systemDefault()
+                    nextCourse = timeline.next(now)?.description(now, zone)
+                    installed?.showUpcoming(nextCourse)
+                    if (enabled && installed != null) {
+                        reminderDispatcher.dispatch(timeline, now, lead) { event ->
+                            val start = Instant.ofEpochMilli(event.from).atZone(zone).format(clockFormat)
+                            installed.showReminder(event.name, event.place, start)
+                        }
+                    }
+                    delay(5_000L)
+                }
+            }
+        }
+
         if (!smoke) {
             LaunchedEffect(windowState) {
                 snapshotFlow {
@@ -233,6 +293,9 @@ fun main(args: Array<String>) {
                         windowWidthDp = windowWidthState.value,
                         windowHeightDp = windowHeightState.value,
                         lastTab = persistedTabState.value,
+                        closeToTray = closeToTrayState.value,
+                        reminderEnabled = reminderEnabledState.value,
+                        reminderLeadMinutes = reminderLeadMinutesState.value,
                     ).normalized()
                 }
                     .distinctUntilChanged()
@@ -252,10 +315,13 @@ fun main(args: Array<String>) {
 
         val windowIcon = remember { loadDesktopWindowIcon() }
         Window(
+            visible = windowVisible,
             onCloseRequest = {
-                performShutdown()
-                exitApplication()
-                exitProcess(0)
+                if (!smoke && shouldHideToTray(closeToTrayState.value, tray != null)) {
+                    windowVisible = false
+                } else {
+                    quit()
+                }
             },
             title = APP_NAME,
             icon = windowIcon,
@@ -293,6 +359,12 @@ fun main(args: Array<String>) {
                 }
             },
         ) {
+            LaunchedEffect(reopenRequest, windowVisible) {
+                if (reopenRequest > 0 && windowVisible) {
+                    window.toFront()
+                    window.requestFocus()
+                }
+            }
             LaunchedEffect(window) {
                 window.minimumSize = java.awt.Dimension(
                     DesktopConfig.MIN_WINDOW_WIDTH_DP,
@@ -322,6 +394,14 @@ fun main(args: Array<String>) {
                         onThemeModeChanged = { newMode ->
                             themeModeState.value = newMode
                         },
+                        trayAvailable = tray != null,
+                        closeToTray = closeToTrayState.value,
+                        reminderEnabled = reminderEnabledState.value,
+                        reminderLeadMinutes = reminderLeadMinutesState.value,
+                        nextCourse = nextCourse,
+                        onCloseToTrayChanged = { closeToTrayState.value = it },
+                        onReminderEnabledChanged = { reminderEnabledState.value = it },
+                        onReminderLeadChanged = { reminderLeadMinutesState.value = it },
                         onPluginsChanged = { pluginRevision.value++ },
                         onTimetableChanged = { timetableState.value = it },
                         shortcutEvent = shortcutSignal.value,
@@ -351,9 +431,7 @@ fun main(args: Array<String>) {
                     System.out.flush()
                     Runtime.getRuntime().halt(1)
                 }.apply { isDaemon = true }.start()
-                performShutdown()
-                exitApplication()
-                exitProcess(0)
+                quit()
             }
         }
 
