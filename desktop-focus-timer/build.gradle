@@ -1,0 +1,24 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    kotlinOptions.jvmTarget = '17'
+}
+
+dependencies {
+    compileOnly project(':desktop-api')
+    testImplementation project(':desktop-api')
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.named('jar') {
+    archiveFileName = 'desktop-focus-timer.jar'
+    // CLI uses only Java 17; the Kotlin adapter and its API are loaded by the host.
+    manifest { attributes('Main-Class': 'com.stupidtree.hita.desktop.focus.FocusTimerCli') }
+}

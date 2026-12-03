@@ -16,6 +16,7 @@ on:
       - 'desktop-app/**'
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
+      - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
       - 'build.gradle'
@@ -53,19 +54,21 @@ jobs:
           ./gradlew --parallel --build-cache
           :core-domain:test :core-api:test
           :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test
-          :plugin-resolver:test
+          :plugin-resolver:test :desktop-focus-timer:test
 
       - name: Run Xvfb desktop smoke regression
         run: >
           xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24"
           ./gradlew :desktop-app:smoke -PdesktopScreenshot=desktop-app/build/smoke/default.png
-          :desktop-app:smokePlugins :desktop-app:smokeTimetable
+          :desktop-app:smokePlugins :desktop-app:smokeFocusTimer :desktop-app:smokeTimetable
 
       - name: Verify smoke screenshots exist and are non-empty
         run: |
           for img in \
             desktop-app/build/smoke/default.png \
             desktop-app/build/smoke/plugins-installed.png \
+            desktop-app/build/smoke/focus-timer-installed.png \
+            desktop-app/build/smoke/focus-timer-uninstalled.png \
             desktop-app/build/smoke/plugins-uninstalled.png \
             desktop-app/build/smoke/timetable.png; do
             test -s "$img" || { echo "Missing or empty screenshot: $img" >&2; exit 1; }

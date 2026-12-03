@@ -225,6 +225,13 @@ org.jetbrains.annotations.*
 > `xvfb-run -a -s "-screen 0 1280x800x24" ./gradlew :desktop-app:smokePlugins`。
 > 没有 X11 时会报 `HeadlessException: No X11 DISPLAY variable was set`。
 
+## 从最小模板到实用插件
+
+[专注番茄钟示例](../desktop-focus-timer/README.md) 展示同一个 JAR 如何既被宿主
+加载、注册服务与导航元数据，也能在 API v1 尚不渲染插件面板时独立运行。
+构建用 `./gradlew :desktop-focus-timer:jar`，真实装卸冒烟用
+`./gradlew :desktop-app:smokeFocusTimer`。插件不需要依赖宿主实现。
+
 ## 10 分钟：收尾检查清单
 
 提交 PR 之前，对照 Issue 验收标准逐项确认：
