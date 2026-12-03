@@ -107,8 +107,8 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
         binding?.cardCourseReminder?.setOnClickListener {
             val options = CourseReminderStore.REMINDER_MINUTE_OPTIONS
             var selected = options.indexOf(reminderStore.getReminderMinutes())
-            val labels = options.map {
-                getString(R.string.course_reminder_lead_option, it)
+            val labels = options.map { minutes: Int ->
+                getString(R.string.course_reminder_lead_option, minutes)
             }.toTypedArray()
             androidx.appcompat.app.AlertDialog.Builder(requireContext())
                 .setTitle(R.string.course_reminder_lead_title)
