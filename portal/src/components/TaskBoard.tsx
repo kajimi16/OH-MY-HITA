@@ -169,7 +169,7 @@ export function TaskBoard({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {tasks.map((task) => (
             <article
-              key={task.number}
+              key={`${task.repo || 'OH-MY-HITA'}#${task.number}`}
               onClick={() => onOpenTask(task)}
               className="p-4 rounded-xl border cursor-pointer flex flex-col justify-between gap-3 transition hover:shadow-sm"
               style={{
@@ -183,6 +183,18 @@ export function TaskBoard({
                     <span className="font-mono font-bold" style={{ color: 'var(--accent)' }}>
                       #{task.number}
                     </span>
+                    {task.repoShort && task.repo !== 'kajimi16/OH-MY-HITA' && (
+                      <span
+                        className="px-2 py-0.5 rounded-full border text-xs font-mono"
+                        style={{
+                          backgroundColor: 'var(--surface-sub)',
+                          borderColor: 'var(--border-strong)',
+                          color: 'var(--fg)',
+                        }}
+                      >
+                        {task.repoShort}
+                      </span>
+                    )}
                     {(task.kind === 'bug' || task.labels.includes('bug')) && (
                       <span
                         className="px-2 py-0.5 rounded-full border text-xs font-medium"

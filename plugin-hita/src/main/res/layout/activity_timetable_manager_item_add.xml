@@ -10,46 +10,75 @@
     app:cardCornerRadius="24dp"
     app:cardElevation="0dp">
 
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center"
         android:orientation="vertical"
-        android:paddingTop="16dp"
-        android:paddingBottom="16dp">
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
-        <ImageView
+        <LinearLayout
             android:id="@+id/eas"
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            android:layout_margin="12dp"
-            android:background="@drawable/element_round_white_lighter"
-            android:backgroundTint="?attr/colorPrimary"
+            android:layout_width="180dp"
+            android:layout_height="wrap_content"
+            android:layout_margin="6dp"
             android:clickable="true"
             android:focusable="true"
             android:foreground="?attr/selectableItemBackground"
-            android:padding="22dp"
-            android:theme="@style/ripplePrimary"
-            android:tintMode="src_in"
-            app:srcCompat="@drawable/ic_import"
-            app:tint="?attr/colorPrimary" />
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
 
-        <ImageView
+            <ImageView
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/element_round_white_lighter"
+                android:backgroundTint="?attr/colorPrimary"
+                android:padding="18dp"
+                app:srcCompat="@drawable/ic_import"
+                app:tint="@color/white" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="从教务导入"
+                android:textColor="?attr/textColorPrimary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/ics"
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            android:layout_margin="12dp"
-            android:background="@drawable/element_round_white_lighter"
-            android:backgroundTint="?attr/colorPrimary"
+            android:layout_width="180dp"
+            android:layout_height="wrap_content"
+            android:layout_margin="6dp"
             android:clickable="true"
             android:focusable="true"
             android:foreground="?attr/selectableItemBackground"
-            android:padding="22dp"
-            android:theme="@style/ripplePrimary"
-            android:tintMode="src_in"
-            app:srcCompat="@drawable/ic_baseline_cloud_download_24"
-            app:tint="?attr/colorPrimary" />
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="6dp">
+
+            <ImageView
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/element_round_white_lighter"
+                android:backgroundTint="?attr/colorPrimary"
+                android:padding="18dp"
+                app:srcCompat="@drawable/ic_baseline_cloud_download_24"
+                app:tint="@color/white" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="导入 ICS 文件"
+                android:textColor="?attr/textColorPrimary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
     </LinearLayout>
 

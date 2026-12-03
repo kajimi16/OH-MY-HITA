@@ -26,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -329,8 +330,33 @@ private fun HitaAndroidShell(
 ) {
     val shellContext = androidx.compose.ui.platform.LocalContext.current
     val tabs = remember(shellContext) { loadShellTabs(shellContext) }
-    var selectedId by remember(tabs) {
+    var selectedId by rememberSaveable {
         mutableStateOf(tabs.firstOrNull { it.id == "hita.timeline" }?.id ?: tabs.firstOrNull()?.id)
+    }
+    var authRevision by remember { mutableIntStateOf(0) }
+    var showEasLogin by remember { mutableStateOf(false) }
+    val easAuth = remember(shellContext) {
+        (shellContext.applicationContext as? HApplication)?.pluginHost
+            ?.service(com.stupidtree.hita.api.EasAuthService.KEY)
+    }
+    val webLoginLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            authRevision++
+            android.widget.Toast.makeText(shellContext, "已连接深圳教务 Web 会话", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun openShellAccount() {
+        val activity = shellContext as? androidx.fragment.app.FragmentActivity
+        val eas = EasContracts.ui(shellContext)
+        when {
+            easAuth != null -> showEasLogin = true
+            activity != null && eas != null -> eas.openAccount(activity)
+            else -> webLoginLauncher.launch(
+                android.content.Intent(shellContext, ShellEasWebLoginActivity::class.java),
+            )
+        }
     }
     val selected = tabs.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: 0
     var drawerOpen by remember { mutableStateOf(false) }
@@ -467,6 +493,8 @@ private fun HitaAndroidShell(
                     ShellTarget.NEWS -> ShellNewsPage()
                     ShellTarget.MORE -> MorePage(
                         service,
+                        authRevision = authRevision,
+                        onOpenAccount = ::openShellAccount,
                         onOpenDrawer = { drawerOpen = true },
                     )
                     ShellTarget.PLUGIN -> tab.pluginTab?.let {
@@ -640,7 +668,32 @@ private fun HitaAndroidShell(
             }
         }
     }
-    ShellDrawerOverlay(drawerOpen, drawerProgress, style, hazeState) { drawerOpen = false }
+    ShellDrawerOverlay(
+        open = drawerOpen,
+        drawerProgress = drawerProgress,
+        style = style,
+        hazeState = hazeState,
+        authRevision = authRevision,
+        onOpenAccount = ::openShellAccount,
+        onClose = { drawerOpen = false },
+    )
+    if (showEasLogin && easAuth != null) {
+        EasLoginDialog(
+            auth = easAuth,
+            onDismiss = { showEasLogin = false },
+            onSuccess = {
+                showEasLogin = false
+                authRevision++
+                android.widget.Toast.makeText(shellContext, "教务登录成功", android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onWebLogin = {
+                showEasLogin = false
+                webLoginLauncher.launch(
+                    android.content.Intent(shellContext, ShellEasWebLoginActivity::class.java),
+                )
+            },
+        )
+    }
     }
 }
 
@@ -650,27 +703,52 @@ private fun ShellDrawerOverlay(
     drawerProgress: Float,
     style: String,
     hazeState: dev.chrisbanes.haze.HazeState?,
+    authRevision: Int,
+    onOpenAccount: () -> Unit,
     onClose: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val easAccount = EasContracts.account(context)
-    val userName = easAccount.displayName
+    val easAuth = remember(context) {
+        (context.applicationContext as? HApplication)?.pluginHost
+            ?.service(com.stupidtree.hita.api.EasAuthService.KEY)
+    }
+    val easAccount = remember(authRevision, open, drawerProgress > 0.001f) {
+        EasContracts.account(context)
+    }
     val accountPrefs = remember {
         context.getSharedPreferences("local_eas_token", android.content.Context.MODE_PRIVATE)
     }
-    val userSubtitle = run {
-        val id = easAccount.subtitle?.takeIf { it.isNotBlank() }
+    val loggedIn = remember(authRevision, open, easAccount) {
+        easAccount.loggedIn || (easAuth?.isLogin() == true)
+    }
+    val userName = remember(authRevision, open, easAccount, loggedIn) {
+        easAuth?.accountName()?.takeIf { it.isNotBlank() }
+            ?: easAccount.displayName?.takeIf { it.isNotBlank() }
+            ?: if (loggedIn) {
+                accountPrefs.getString("name", null)?.takeIf { it.isNotBlank() }
+                    ?: accountPrefs.getString("username", null)?.takeIf { it.isNotBlank() }
+                    ?: "已登录教务"
+            } else {
+                null
+            }
+    }
+    val userSubtitle = remember(authRevision, open, easAccount, loggedIn) {
+        val id = easAuth?.accountSubtitle()?.takeIf { it.isNotBlank() }
+            ?: easAccount.subtitle?.takeIf { it.isNotBlank() }
+            ?: easAccount.studentId?.takeIf { it.isNotBlank() }
             ?: accountPrefs.getString("stuId", null)?.takeIf { it.isNotBlank() }
-        val grade = accountPrefs.getString("grade", null)?.takeIf(String::isNotBlank)
+        val grade = easAccount.grade?.takeIf { it.isNotBlank() }
+            ?: accountPrefs.getString("grade", null)?.takeIf(String::isNotBlank)
             ?: id?.take(4)?.takeIf { it.length == 4 }?.plus("级")
         val details = listOf(
-            accountPrefs.getString("school", null),
-            accountPrefs.getString("major", null),
+            easAccount.school?.takeIf { it.isNotBlank() } ?: accountPrefs.getString("school", null),
+            easAccount.major?.takeIf { it.isNotBlank() } ?: accountPrefs.getString("major", null),
             grade,
         ).filterNotNull().filter(String::isNotBlank).joinToString(" · ")
         listOfNotNull(id, details.takeIf { it.isNotBlank() })
             .joinToString("\n")
             .takeIf { it.isNotBlank() }
+            ?: if (loggedIn) "教务会话已连接" else null
     }
     val theme = remember {
         (context.applicationContext as? HApplication)?.pluginHost?.service(
@@ -747,8 +825,8 @@ private fun ShellDrawerOverlay(
                 shape = drawerShape,
                 border = hitaGlassCardBorder(),
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(260.dp)
-                    .hitaGlassCardModifier(drawerShape, 18.dp)
                     .graphicsLayer { translationX = (1f - drawerProgress) * drawerWidthPx }
+                    .hitaGlassCardModifier(drawerShape, 18.dp)
                     .then(
                         if (style == "apple_glass" && hazeState != null) {
                             Modifier.hazeChild(
@@ -777,13 +855,8 @@ private fun ShellDrawerOverlay(
                     Column(
                         Modifier.fillMaxWidth()
                             .clickable {
-                                val activity = context as? androidx.fragment.app.FragmentActivity
-                                val ui = EasContracts.ui(context)
-                                if (activity != null && ui != null) {
-                                    ui.openAccount(activity)
-                                } else {
-                                    launch("com.stupidtree.hitax.ui.eas.login.ShenzhenWebLoginActivity")
-                                }
+                                onClose()
+                                onOpenAccount()
                             }
                             .padding(top = 78.dp, bottom = 17.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1525,6 +1598,18 @@ private fun TimetablePage(service: TimetableService?, motionTokens: MotionTokens
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (timetable == null && events.isEmpty()) {
+                Button(
+                    onClick = {
+                        (context.applicationContext as? HApplication)?.pluginHost
+                            ?.service(com.stupidtree.hita.api.HostUiService.KEY)
+                            ?.openImportTimetable(context)
+                    },
+                    shape = CircleShape,
+                ) {
+                    Text("从教务导入课表")
+                }
+            }
             if (changeCount > 0) {
                 TimetableChangePill(changeCount) {
                     pendingSnapshot?.let {
@@ -1653,6 +1738,8 @@ private fun dayOfWeek(time: Long): Int {
 @Composable
 private fun MorePage(
     service: TimetableService?,
+    authRevision: Int,
+    onOpenAccount: () -> Unit,
     onOpenDrawer: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1661,34 +1748,38 @@ private fun MorePage(
         (context.applicationContext as? HApplication)?.pluginHost
             ?.service(com.stupidtree.hita.api.EasAuthService.KEY)
     }
-    var authRevision by remember { mutableIntStateOf(0) }
-    var showEasLogin by remember { mutableStateOf(false) }
-    val webLoginLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            authRevision++
-            android.widget.Toast.makeText(context, "已连接深圳教务 Web 会话", android.widget.Toast.LENGTH_SHORT).show()
-        }
+    val easAccount = remember(authRevision) { EasContracts.account(context) }
+    val loggedIn = remember(authRevision, easAccount) {
+        easAccount.loggedIn || (easAuth?.isLogin() == true)
     }
-    val userName = remember(authRevision) {
+    val userName = remember(authRevision, easAccount, loggedIn) {
         easAuth?.accountName()?.takeIf { it.isNotBlank() }
-            ?: prefs.getString("name", null)?.takeIf { it.isNotBlank() }
-            ?: prefs.getString("username", null)?.takeIf { it.isNotBlank() }
+            ?: easAccount.displayName?.takeIf { it.isNotBlank() }
+            ?: if (loggedIn) {
+                prefs.getString("name", null)?.takeIf { it.isNotBlank() }
+                    ?: prefs.getString("username", null)?.takeIf { it.isNotBlank() }
+                    ?: "已登录教务"
+            } else {
+                null
+            }
     }
-    val userSubtitle = remember(authRevision) {
+    val userSubtitle = remember(authRevision, easAccount, loggedIn) {
         val id = easAuth?.accountSubtitle()?.takeIf { it.isNotBlank() }
+            ?: easAccount.subtitle?.takeIf { it.isNotBlank() }
+            ?: easAccount.studentId?.takeIf { it.isNotBlank() }
             ?: prefs.getString("stuId", null)?.takeIf { it.isNotBlank() }
-        val grade = prefs.getString("grade", null)?.takeIf(String::isNotBlank)
+        val grade = easAccount.grade?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("grade", null)?.takeIf(String::isNotBlank)
             ?: id?.take(4)?.takeIf { it.length == 4 }?.plus("级")
         val details = listOf(
-            prefs.getString("school", null),
-            prefs.getString("major", null),
+            easAccount.school?.takeIf { it.isNotBlank() } ?: prefs.getString("school", null),
+            easAccount.major?.takeIf { it.isNotBlank() } ?: prefs.getString("major", null),
             grade,
         ).filterNotNull().filter(String::isNotBlank).joinToString(" · ")
         listOfNotNull(id, details.takeIf { it.isNotBlank() })
             .joinToString("\n")
             .takeIf { it.isNotBlank() }
+            ?: if (loggedIn) "教务会话已连接" else null
     }
     val timetableCountLive = remember(service) {
         service?.getTimetableCount() ?: androidx.lifecycle.MutableLiveData(0)
@@ -1703,24 +1794,19 @@ private fun MorePage(
             )
         }
     }
-    fun withEas(action: (com.stupidtree.hita.api.EasUiService, androidx.fragment.app.FragmentActivity) -> Unit) {
-        val activity = context as? androidx.fragment.app.FragmentActivity
-        val eas = EasContracts.ui(context)
-        if (activity != null && eas != null) {
-            action(eas, activity)
-        } else {
-            android.widget.Toast.makeText(context, "EAS 插件未安装", android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-    fun openAccount() {
+    fun withEas(
+        onFallback: (() -> Unit)? = null,
+        action: (com.stupidtree.hita.api.EasUiService, androidx.fragment.app.FragmentActivity) -> Unit,
+    ) {
         val activity = context as? androidx.fragment.app.FragmentActivity
         val eas = EasContracts.ui(context)
         when {
-            easAuth != null -> showEasLogin = true
-            activity != null && eas != null -> eas.openAccount(activity)
+            activity != null && eas != null -> action(eas, activity)
+            onFallback != null -> onFallback()
             else -> android.widget.Toast.makeText(context, "EAS 插件未安装", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+    fun openAccount() = onOpenAccount()
     fun openPlugin(id: String, args: android.os.Bundle? = null) {
         val installed = runCatching {
             com.stupidtree.hitax.uiplugin.UiPluginManager(context).enabled().any { it.id == id }
@@ -1898,7 +1984,7 @@ private fun MorePage(
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState())
-        .padding(horizontal = 16.dp, vertical = 14.dp)) {
+        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("更多", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             val isNight = (context.resources.configuration.uiMode and
@@ -1992,16 +2078,32 @@ private fun MorePage(
         Spacer(Modifier.height(8.dp))
         MoreGroup("教务功能") {
             MoreRow("考试", icon = R.drawable.ic_baseline_today_24) {
-                withEas { eas, activity -> eas.openExam(activity) }
+                withEas(
+                    onFallback = {
+                        openPlugin(
+                            "com.stupidtree.hita.ui.eas",
+                            android.os.Bundle().apply { putString("section", "exams") },
+                        )
+                    },
+                ) { eas, activity -> eas.openExam(activity) }
             }
             MoreRow("成绩管理", icon = R.drawable.ic_baseline_format_list_bulleted_24) {
-                withEas { eas, activity -> eas.openScores(activity) }
+                withEas(onFallback = { openPlugin("com.stupidtree.hita.ui.score") }) { eas, activity ->
+                    eas.openScores(activity)
+                }
             }
             MoreRow("个人成绩明细", "成绩状态 · 分项得分 · 权重折算", R.drawable.ic_baseline_format_list_bulleted_24) {
                 openPlugin("com.stupidtree.hita.ui.score")
             }
             MoreRow("空教室", icon = R.drawable.ic_baseline_location_city_24) {
-                withEas { eas, activity -> eas.openClassroom(activity) }
+                withEas(
+                    onFallback = {
+                        openPlugin(
+                            "com.stupidtree.hita.ui.eas",
+                            android.os.Bundle().apply { putString("section", "rooms") },
+                        )
+                    },
+                ) { eas, activity -> eas.openClassroom(activity) }
             }
             MoreRow("培养方案", "完成度 · 学分类别 · 培养课组", R.drawable.ic_baseline_format_list_bulleted_24) {
                 openPlugin("com.stupidtree.hita.ui.training")
@@ -2115,23 +2217,6 @@ private fun MorePage(
                 openPlugin("com.stupidtree.hita.ui.appearance")
             }
         }
-    }
-    if (showEasLogin && easAuth != null) {
-        EasLoginDialog(
-            auth = easAuth,
-            onDismiss = { showEasLogin = false },
-            onSuccess = {
-                showEasLogin = false
-                authRevision++
-                android.widget.Toast.makeText(context, "教务登录成功", android.widget.Toast.LENGTH_SHORT).show()
-            },
-            onWebLogin = {
-                showEasLogin = false
-                webLoginLauncher.launch(
-                    android.content.Intent(context, ShellEasWebLoginActivity::class.java)
-                )
-            },
-        )
     }
 }
 

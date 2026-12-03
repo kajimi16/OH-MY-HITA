@@ -101,15 +101,20 @@ object ActivityUtils {
     }
 
     fun showUpdateNotificationForce(cr:CheckUpdateResult,activity: BaseActivity<*,*>){
-        PopUpText().setText("版本：${cr.latestVersionName}\n更新内容：${cr.updateLog}\n" + "是否前往下载？")
+        val markdown = "**版本：${cr.latestVersionName}**\n\n${cr.updateLog}\n\n是否前往下载？"
+        com.stupidtree.style.widgets.PopUpUpdate()
+            .setText(markdown)
             .setTitle(R.string.new_version_available)
-            .setOnConfirmListener(object : PopUpText.OnConfirmListener {
-
-                override fun OnConfirm() {
-                    val uri: Uri = Uri.parse(cr.latestUrl);
-                    val intent = Intent(Intent.ACTION_VIEW, uri);
+            .setOnActionListener(object : com.stupidtree.style.widgets.PopUpUpdate.OnActionListener {
+                override fun onConfirm() {
+                    val uri: Uri = Uri.parse(cr.latestUrl)
+                    val intent = Intent(Intent.ACTION_VIEW, uri)
                     activity.startActivity(intent)
                 }
+
+                override fun onCancel() = Unit
+
+                override fun onSkip() = Unit
             }).show(activity.supportFragmentManager, "update")
     }
 

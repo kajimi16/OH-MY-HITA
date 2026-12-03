@@ -66,7 +66,7 @@ export function App() {
   }
 
   const handleCopyPrompt = (task: CommunityTask) => {
-    const prompt = buildAgentPrompt(task, data?.repo || 'kajimi16/OH-MY-HITA')
+    const prompt = buildAgentPrompt(task, task.repo || data?.repo || 'kajimi16/OH-MY-HITA')
     copyText(prompt, `已复制 #${task.number} AI Agent 完整任务包！可直接粘贴给编程代理`)
   }
 

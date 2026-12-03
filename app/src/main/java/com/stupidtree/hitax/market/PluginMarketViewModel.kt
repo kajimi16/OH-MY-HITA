@@ -1121,21 +1121,33 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /** 离线演示：未配置远端索引且本地没有索引时，释放内置示例。 */
+    /** 离线演示：未配置远端索引且本地没有索引或内置索引已升级时，释放内置索引与示例插件。 */
     private fun ensureDemoIndex() {
         // 演示插件只随 debug 包分发；正式包的市场应有真实索引。
         if (!BuildConfig.DEBUG) return
         if (BuildConfig.PLUGIN_INDEX_URL.isNotBlank()) return
         val ctx = getApplication<Application>()
         val dir = File(ctx.filesDir, "market")
-        if (File(dir, "index.json").isFile) return
         dir.mkdirs()
         runCatching {
-            ctx.assets.open("market/index.json").use { input ->
-                File(dir, "index.json").outputStream().use { input.copyTo(it) }
+            val bundledBytes = ctx.assets.open("market/index.json").use { it.readBytes() }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(bundledBytes)
+                .joinToString("") { "%02x".format(it) }
+            val indexFile = File(dir, "index.json")
+            val hashFile = File(dir, "index.bundled.sha256")
+            val currentHash = if (hashFile.isFile) hashFile.readText().trim() else ""
+            if (!indexFile.isFile || currentHash != digest) {
+                indexFile.writeBytes(bundledBytes)
+                hashFile.writeText(digest)
             }
-            ctx.assets.open("market/plugin.dex").use { input ->
-                File(dir, "plugin.dex").outputStream().use { input.copyTo(it) }
+        }
+        runCatching {
+            val demoDex = File(dir, "plugin.dex")
+            if (!demoDex.isFile) {
+                ctx.assets.open("market/plugin.dex").use { input ->
+                    demoDex.outputStream().use { input.copyTo(it) }
+                }
             }
         }
     }
