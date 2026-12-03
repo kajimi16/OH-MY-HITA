@@ -1,12 +1,16 @@
 package com.stupidtree.hitax.feedback
 
+import android.app.NotificationManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import com.stupidtree.hita.api.FeedbackEvent
@@ -23,14 +27,24 @@ import com.stupidtree.hita.api.HapticType
  */
 class FeedbackServiceImpl(context: Context) : FeedbackService {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences("feedback", Context.MODE_PRIVATE)
-    private val live = MutableLiveData(settingsInternal())
+    private val store = FeedbackSettingsStore(app.getSharedPreferences("feedback", Context.MODE_PRIVATE))
+    private val live = MutableLiveData(store.read())
     private var tone: ToneGenerator? = null
 
+    @Synchronized
     override fun play(event: FeedbackEvent) {
-        val settings = settingsInternal()
+        val settings = store.read()
         if (!settings.soundEnabled || settings.volume <= 0f) return
         runCatching {
+            val audio = app.getSystemService(AudioManager::class.java) ?: return
+            val interruptionFilter = app.getSystemService(NotificationManager::class.java)
+                ?.currentInterruptionFilter
+            if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
+                audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 ||
+                (interruptionFilter != null &&
+                    interruptionFilter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN &&
+                    interruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL)
+            ) return
             val generator = tone
                 ?: ToneGenerator(AudioManager.STREAM_MUSIC, (settings.volume * 100).toInt()).also {
                     tone = it
@@ -47,7 +61,9 @@ class FeedbackServiceImpl(context: Context) : FeedbackService {
     }
 
     override fun haptic(type: HapticType) {
-        if (!settingsInternal().hapticEnabled) return
+        if (!store.read().hapticEnabled ||
+            Settings.System.getInt(app.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0
+        ) return
         val vibrator = vibrator() ?: return
         if (!vibrator.hasVibrator()) return
         val (durationMs, amplitude) = when (type) {
@@ -68,27 +84,24 @@ class FeedbackServiceImpl(context: Context) : FeedbackService {
         }
     }
 
-    override fun settings(): FeedbackSettings = settingsInternal()
+    override fun settings(): FeedbackSettings = store.read()
 
     override fun observeSettings(): LiveData<FeedbackSettings> = live
 
+    @Synchronized
     override fun updateSettings(settings: FeedbackSettings) {
-        val normalized = settings.copy(volume = settings.volume.coerceIn(0f, 1f))
-        prefs.edit()
-            .putBoolean(KEY_SOUND, normalized.soundEnabled)
-            .putBoolean(KEY_HAPTIC, normalized.hapticEnabled)
-            .putFloat(KEY_VOLUME, normalized.volume)
-            .apply()
-        tone?.release()
-        tone = null
-        live.postValue(normalized)
+        val previous = store.read()
+        val normalized = store.write(settings)
+        if (previous.volume != normalized.volume || !normalized.soundEnabled) {
+            tone?.release()
+            tone = null
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            live.value = normalized
+        } else {
+            live.postValue(normalized)
+        }
     }
-
-    private fun settingsInternal(): FeedbackSettings = FeedbackSettings(
-        soundEnabled = prefs.getBoolean(KEY_SOUND, false),
-        hapticEnabled = prefs.getBoolean(KEY_HAPTIC, false),
-        volume = prefs.getFloat(KEY_VOLUME, 1f).coerceIn(0f, 1f),
-    )
 
     private fun vibrator(): Vibrator? = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -98,6 +111,28 @@ class FeedbackServiceImpl(context: Context) : FeedbackService {
             app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
     }.getOrNull()
+
+}
+
+internal class FeedbackSettingsStore(private val prefs: SharedPreferences) {
+    fun read(): FeedbackSettings = FeedbackSettings(
+        soundEnabled = prefs.getBoolean(KEY_SOUND, false),
+        hapticEnabled = prefs.getBoolean(KEY_HAPTIC, false),
+        volume = normalizeVolume(prefs.getFloat(KEY_VOLUME, 1f)),
+    )
+
+    fun write(settings: FeedbackSettings): FeedbackSettings {
+        val normalized = settings.copy(volume = normalizeVolume(settings.volume))
+        prefs.edit()
+            .putBoolean(KEY_SOUND, normalized.soundEnabled)
+            .putBoolean(KEY_HAPTIC, normalized.hapticEnabled)
+            .putFloat(KEY_VOLUME, normalized.volume)
+            .apply()
+        return normalized
+    }
+
+    private fun normalizeVolume(volume: Float): Float =
+        if (volume.isNaN()) 1f else volume.coerceIn(0f, 1f)
 
     private companion object {
         const val KEY_SOUND = "sound_enabled"
