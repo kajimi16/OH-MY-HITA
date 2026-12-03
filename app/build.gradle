@@ -9,6 +9,13 @@ plugins {
 // 本地默认 versionCode 取当前时间戳（秒），保证本地包能覆盖 CI 包、CI 包也能覆盖本地包。
 def appVersionCodeValue = (project.findProperty("appVersionCode") ?: System.currentTimeMillis().intdiv(1000L)).toInteger()
 def appVersionNameValue = (project.findProperty("appVersionName") ?: "0.0.1") as String
+// 仅打包市场宿主。默认保留旧预设的内置兼容代码，避免影响普通发行/升级。
+def slimHostProperty = providers.gradleProperty('hitaSlimHost').orElse('false').get()
+if (!(slimHostProperty in ['true', 'false'])) {
+    throw new GradleException('-PhitaSlimHost 必须是 true 或 false')
+}
+def slimHost = slimHostProperty == 'true'
+def legacyRuntimeModules = [':plugin-hita', ':plugin-resource']
 // 插件市场索引地址；留空时读应用私有目录（仅 debug 有内置演示）
 def pluginIndexUrl = (project.findProperty("pluginIndexUrl") ?: "") as String
 // 使用统计/插件人数后端；换成自己的 Worker 域名即可，路径固定 /api/usage、/api/market/stats。
@@ -57,6 +64,7 @@ android {
         buildConfigField "String", "COMPOSE_RUNTIME_VERSION", "\"${compose_version}\""
         buildConfigField "String", "PLUGIN_INDEX_URL", "\"${pluginIndexUrl}\""
         buildConfigField "String", "USAGE_BASE_URL", "\"${usageBaseUrl}\""
+        buildConfigField "boolean", "HITA_SLIM_HOST", slimHost.toString()
         buildConfigField "String", "API_ABI", "\"${apiAbiValue}\""
     }
 //    viewBinding{
@@ -132,11 +140,10 @@ dependencies {
     implementation 'com.github.ibrahimsn98:SmoothBottomBar:1.7.6'
     implementation project(path: ':api')
     implementation project(path: ':kernel')
-    // 插件在运行时打包进 APK，但不在宿主编译期可见（防止宿主越界引用插件实现）
-    // 兼容 HITA-L/CUTE：这两个旧预设的今日/时间表依赖内置插件 UI；
-    // 只在运行时按需反射装载，不进入宿主编译类路径。
-    runtimeOnly project(path: ':plugin-hita')
-    runtimeOnly project(path: ':plugin-resource')
+    // 旧预设的反射回退及其 Manifest 组件只随兼容包交付，不进入宿主的编译类路径。
+    if (!slimHost) {
+        legacyRuntimeModules.each { modulePath -> runtimeOnly project(path: modulePath) }
+    }
     implementation project(path: ':component')
     implementation project(path: ':user')
     implementation project(path: ':sync')
@@ -275,6 +282,26 @@ tasks.register('verifyPluginBoundary') {
 
         if (!offenders.isEmpty()) {
             throw new GradleException("插件依赖越界：\n" + offenders.join("\n"))
+        }
+    }
+}
+
+// 对解析后的依赖图做断言，防止后续共享模块间接把旧插件重新捎进空壳。
+tasks.register('verifyHostPackaging') {
+    group = 'verification'
+    description = '验证 Debug / Release 运行时依赖与宿主打包模式一致'
+    doLast {
+        ['debugRuntimeClasspath', 'releaseRuntimeClasspath'].each { name ->
+            def projects = configurations.getByName(name).incoming.resolutionResult.allComponents
+                    .collect { it.id }
+                    .findAll { it instanceof org.gradle.api.artifacts.component.ProjectComponentIdentifier }
+                    .collect { it.projectPath } as Set
+            def included = legacyRuntimeModules.findAll { projects.contains(it) }
+            def expected = slimHost ? [] : legacyRuntimeModules
+            if (included != expected) {
+                throw new GradleException("${name} 的旧插件依赖不符合 hitaSlimHost=${slimHost}：${included}，应为 ${expected}")
+            }
+            logger.lifecycle("${name} hitaSlimHost=${slimHost}: ${included}")
         }
     }
 }
