@@ -6,12 +6,26 @@
 ## 当前仓库
 
 - 新独立仓库：`kajimi16/OH-MY-HITA`，默认分支 `master`
-- 当前正式发布：`0.11.0`，tag `v0.11.0`（`HITA_API_VERSION = 15`，Android P1 依赖管理已落地；线上 `oh-my-hita/registry` 仍为 v1，依赖解析待 registry 升至 v2 后在线上激活）
+- 当前正式发布：`0.11.0`，tag `v0.11.0`（`HITA_API_VERSION = 15`，Android P1 + P2 依赖事务持久化 `#6` 已合入；`tools/plugin-manifest` v2 校验器 `#13` 与 `tools/official-plugins-scaffold/` `#14` 已合入；线上 `oh-my-hita/registry` 仍为 v1，待 `#47` 激活切换）
 - 市场预设：6 套官方整合包（`hita-l-1.5.3`、`hita-cute-1.6.0`、`hita-android-3.1.2`、`hita-android-3.3.1`、`hita-lite-2.0`、`hita-replica-cakeni`）
-- 桌面端进度：Compose Desktop（`DESKTOP_API_VERSION = 1`）已跑通 Ubuntu `.deb`/`AppImage`、SQLite + ICS 导入、本地 JAR 插件宿主与 `smoke`/`smokePlugins`/`smokeTimetable` 验收
+- 桌面端 MVP（已全部完成 `#7`–`#12`）：Compose Desktop（`DESKTOP_API_VERSION = 1`）已跑通 Ubuntu `.deb`/`.AppImage` 与 Windows `.msi`/便携 `.zip` 双端 CI（`.github/workflows/desktop-build.yml`）、深浅色主题与窗口持久化、课表周次/快捷键导航、Android ↔ Desktop 无损 `.ics`/`.json` 互通、`smoke`/`smokePlugins`/`smokeTimetable` 验收，以及《10 分钟桌面 JAR 插件》教程
+- 协作与 CI 工程化：已上线任务状态自愈巡检（`task-reconciler.yml` + `/heal` 兜底指令）、CI 构建提速首轮优化与 [社区任务大厅](https://kajimi16.github.io/OH-MY-HITA/)（含 PR 零延迟贡献者墙）
 - 旧仓库：`kajimi16/OH-MY-HITA-legacy`，已归档；保留 0.7.2 及更早 Release
-- 当前构建入口：`README.md` + `.github/workflows/release.yml` + `.github/workflows/dev-build.yml` + `.github/workflows/portal-deploy.yml`
+- 当前构建入口：`README.md` + `.github/workflows/release.yml` + `.github/workflows/dev-build.yml` + `.github/workflows/desktop-build.yml` + `.github/workflows/portal-deploy.yml`
 - 迁移后不再携带旧 fork 历史；历史计划/证据见 `docs/README.md`
+
+## 0.13.0+ 升级路线图（2026-12 对齐）
+
+- **总路线图追踪**：见 [Issue #18](https://github.com/kajimi16/OH-MY-HITA/issues/18)（Batch 1 已完成 9/16 项，`#2` 开发中，`#3`–`#5`、`#15`–`#17` 持续开放；Batch 2 新增 18 项任务 `#37`–`#54`，合计 24 项可认领任务）
+- **版本与架构原则**：暂不急切切死下一个版本号，优先放量社区 PR；Android 保持 `HITA_API_VERSION = 15` 与 `:verifyApiAbi` 冻结，桌面端允许 `DESKTOP_API_VERSION` 演进（`1 → 2`）；桌面端独立教务采用「纯 JVM 协议层 `#40` → 系统浏览器 + Cookie 回传 `#41` → 可选内嵌 WebView/JCEF `#42`」渐进策略。
+
+| 升级赛道 | 规划任务 | 核心目标 |
+| :--- | :--- | :--- |
+| **1. 桌面端 Phase 2 完整化** | `#37`–`#42` | 课表导出/详情/增删改/多课表、系统托盘与课前提醒、macOS `.dmg` CI、纯 JVM 深圳教务协议 + 双通道独立登录 |
+| **2. 插件生态 v2 与示范矩阵** | `#43`–`#47` | `DESKTOP_API_VERSION = 2` UI 插件面板、桌面在线插件市场（复用 `:plugin-resolver`）、CI 接入 `plugin-manifest` 校验、示范小插件与外仓 v2 协调切换 |
+| **3. Android 深度定制与 AI 增强** | `#48`–`#50`（+ `#2`–`#5`） | 种子色/圆角/底栏定制、`PluginUiActivity` 与通知渠道细化、AI 校历/校巴结构化工具与 PDF/Office 解析加固 |
+| **4. 工程构建提速与现代化** | `#51`–`#52`（+ `#15`） | `Dev build` 并行拆 Job + Jetifier 清理、Room `kapt → ksp` 迁移（彻底消除 JDK17 KAPT 兼容成本） |
+| **5. 社区门户二期与一校三区** | `#53`–`#54`（+ `#16`–`#17`） | 门户升级 5 赛道与动态 Stage、Desktop 下载卡片、交互式插件目录预览、贡献者多维徽章墙 |
 
 > 以下各节为 `0.7.x` 迁入独立仓时期的逐页对齐与像素审计快照，保留用于历史追溯。
 
