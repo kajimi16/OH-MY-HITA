@@ -38,7 +38,7 @@ jobs:
             NON_ANDROID_ONLY="true"
             while IFS= read -r f; do
               [ -z "$f" ] && continue
-              if ! printf '%s\n' "$f" | grep -Eq '^(portal/|docs/|tools/|scripts/(hita_tasks|generate_community_data|verify_no_pii|triage_bug_issue|test_bug_triage|reconcile_tasks|test_reconciler|spawn_side_bug)\.py$|\.github/(ISSUE_TEMPLATE/.*|labels\.yml|pull_request_template\.md|release-drafter\.yml|workflows/(bug-to-task|issue-claim|issue-claim-stale|portal-deploy|_portal-publish|task-reconciler|heal-command|pr-hygiene|release-drafter|sync-labels)\.yml)$|.*\.md$)'; then
+              if ! printf '%s\n' "$f" | grep -Eq '^(portal/|docs/|tools/|desktop-(api|host|data|app)/|sample-desktop-plugin/|scripts/(hita_tasks|generate_community_data|verify_no_pii|triage_bug_issue|test_bug_triage|reconcile_tasks|test_reconciler|spawn_side_bug)\.py$|\.github/(ISSUE_TEMPLATE/.*|labels\.yml|pull_request_template\.md|release-drafter\.yml|workflows/(bug-to-task|issue-claim|issue-claim-stale|portal-deploy|_portal-publish|task-reconciler|heal-command|desktop-build|pr-hygiene|release-drafter|sync-labels)\.yml)$|.*\.md$)'; then
                 echo "Android build required by: $f"
                 NON_ANDROID_ONLY="false"
                 break
@@ -84,24 +84,33 @@ jobs:
         id: sign
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          WANT_RELEASE: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'build-apk') }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ "$WANT_RELEASE" = "true" ]; then
             echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            echo "build_release=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "build_release=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Resolve version
         if: steps.scope.outputs.run_android == 'true'
         id: ver
         run: |
-          LATEST="$(git tag -l 'v*' --sort=-v:refname | head -n1)"
-          LATEST="${LATEST#v}"
-          [ -z "$LATEST" ] && LATEST="0.0.0"
-          IFS=. read -r MA MI PA <<< "$LATEST"
-          # versionCode 用时间戳：跨 workflow 单调递增，dev 包可以升级到之后的 release。
-          echo "name=$MA.$MI.$((PA+1))-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "code=$(date +%s)" >> "$GITHUB_OUTPUT"
+          if [ "${{ steps.sign.outputs.build_release }}" = "true" ]; then
+            LATEST="$(git tag -l 'v*' --sort=-v:refname | head -n1)"
+            LATEST="${LATEST#v}"
+            [ -z "$LATEST" ] && LATEST="0.0.0"
+            IFS=. read -r MA MI PA <<< "$LATEST"
+            # 手动触发或带 build-apk 标签的 PR：用单调递增时间戳打签名 dev 包。
+            echo "name=$MA.$MI.$((PA+1))-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "code=$(date +%s)" >> "$GITHUB_OUTPUT"
+          else
+            # 常规 PR 固定版本号与 BuildConfig，最大程度命中 Gradle 构建缓存并复用 Debug 编译。
+            echo "name=0.0.0-pr" >> "$GITHUB_OUTPUT"
+            echo "code=1" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Configure SDK & optional signing
         if: steps.scope.outputs.run_android == 'true'
@@ -141,7 +150,7 @@ jobs:
           :app:lintDebug
 
       - name: Build signed dev APK (internal)
-        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.has_signing == 'true'
+        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.build_release == 'true'
         run: |
           ./gradlew --parallel --build-cache :app:assembleRelease \
             -PappVersionName="${{ steps.ver.outputs.name }}" \
@@ -149,8 +158,8 @@ jobs:
             -PpluginIndexUrl="https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json"
           cp app/build/outputs/apk/release/app-release.apk "oh-my-hita-dev-${GITHUB_SHA::7}.apk"
 
-      - name: Build debug APK (Fork PR)
-        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.has_signing != 'true'
+      - name: Build debug APK (PR)
+        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.build_release != 'true'
         run: |
           ./gradlew --parallel --build-cache :app:assembleDebug \
             -PappVersionName="${{ steps.ver.outputs.name }}" \
@@ -159,14 +168,14 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "oh-my-hita-pr-debug-${GITHUB_SHA::7}.apk"
 
       - uses: actions/upload-artifact@v4
-        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.has_signing == 'true'
+        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.build_release == 'true'
         with:
           name: oh-my-hita-dev-${{ github.sha }}
           path: oh-my-hita-dev-*.apk
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
-        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.has_signing != 'true'
+        if: steps.scope.outputs.run_android == 'true' && steps.sign.outputs.build_release != 'true'
         with:
           name: oh-my-hita-pr-debug-${{ github.sha }}
           path: oh-my-hita-pr-debug-*.apk

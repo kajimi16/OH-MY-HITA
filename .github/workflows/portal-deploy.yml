@@ -31,14 +31,13 @@ permissions:
   issues: read
   pull-requests: read
 
-concurrency:
-  group: pages-portal-${{ github.event_name == 'pull_request' && github.ref || 'prod' }}
-  cancel-in-progress: true
-
 jobs:
   build:
     if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages-portal-pr-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
 

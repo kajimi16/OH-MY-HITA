@@ -115,13 +115,20 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Run pure-JVM and desktop unit tests
+      - name: Exclude workspace and Gradle cache from Defender
+        shell: pwsh
+        run: |
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, "$env:USERPROFILE\.gradle"
+          } catch {
+            Write-Host "Defender exclusion skipped: $_"
+          }
+
+      - name: Run Windows-sensitive desktop unit tests
         shell: pwsh
         run: |
           .\gradlew.bat --parallel --build-cache `
-            :core-domain:test :core-api:test `
-            :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test `
-            :plugin-resolver:test
+            :desktop-data:test :desktop-host:test :desktop-app:test
 
       - name: Package Windows MSI and portable archive
         shell: pwsh
