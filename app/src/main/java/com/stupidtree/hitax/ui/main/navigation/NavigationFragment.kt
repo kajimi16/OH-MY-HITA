@@ -91,6 +91,12 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
         
         // 课程提醒开关
         val reminderStore = CourseReminderStore.getInstance(requireContext())
+        fun updateReminderSubtitle() {
+            binding?.courseReminderSubtitle?.text = getString(
+                R.string.course_reminder_lead_summary, reminderStore.getReminderMinutes(),
+            )
+        }
+        updateReminderSubtitle()
         binding?.switchCourseReminder?.isChecked = reminderStore.isEnabled()
         binding?.switchCourseReminder?.setOnCheckedChangeListener { _, isChecked ->
             reminderStore.setEnabled(isChecked)
@@ -99,7 +105,25 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
         binding?.cardCourseReminder?.setOnClickListener {
-            binding?.switchCourseReminder?.toggle()
+            val options = CourseReminderStore.REMINDER_MINUTE_OPTIONS
+            var selected = options.indexOf(reminderStore.getReminderMinutes())
+            val labels = options.map {
+                getString(R.string.course_reminder_lead_option, it)
+            }.toTypedArray()
+            androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle(R.string.course_reminder_lead_title)
+                .setSingleChoiceItems(labels, selected) { _, which -> selected = which }
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok) { _, _ ->
+                    options.getOrNull(selected)?.let { minutes ->
+                        if (minutes != reminderStore.getReminderMinutes()) {
+                            reminderStore.setReminderMinutes(minutes)
+                            CourseReminderScheduler.refreshStart(requireContext())
+                        }
+                        updateReminderSubtitle()
+                    }
+                }
+                .show()
         }
 
         // 直播课全局开关：关闭后只保留条目数据，闹钟触发不再拉起前台守护

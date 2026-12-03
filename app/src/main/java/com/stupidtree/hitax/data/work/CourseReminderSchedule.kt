@@ -20,10 +20,25 @@ object CourseReminderSchedule {
     ): List<EventItem> {
         val windowEnd = now + leadMinutes * 60L * 1000
         return events.filter { event ->
-            event.from.time in (now + 1) until windowEnd &&
+            event.from.time in (now + 1)..windowEnd &&
                 event.id !in sent &&
                 START_PREFIX + event.id !in sent
         }
+    }
+
+    /** 下一次上课提醒的目标时间。周期检查只作为后台兜底，不扩大提前量。 */
+    fun nextStartCheck(
+        events: List<EventItem>,
+        now: Long,
+        leadMinutes: Int,
+        sent: Set<String>,
+    ): Long? {
+        val leadMs = leadMinutes * 60_000L
+        return events.asSequence()
+            .filter { it.id !in sent && START_PREFIX + it.id !in sent }
+            .map { it.from.time - leadMs }
+            .filter { it > now }
+            .minOrNull()
     }
 
     fun endDue(

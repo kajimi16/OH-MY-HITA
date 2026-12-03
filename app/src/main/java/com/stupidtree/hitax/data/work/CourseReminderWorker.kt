@@ -19,14 +19,20 @@ import java.util.Calendar
 
 /**
  * 课程提醒 Worker
- * 每15分钟检查一次是否有即将开始的课程
+ * 周期检查兜底，上课提醒另按目标时间安排一次性检查。
  */
 class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Worker(appContext, params) {
 
-    override fun doWork(): Result {
+    override fun doWork(): Result = synchronized(reminderLock) {
+        if (isStopped) return@synchronized Result.success()
+        checkReminders()
+    }
+
+    private fun checkReminders(): Result {
         val store = CourseReminderStore.getInstance(applicationContext)
         val startEnabled = store.isEnabled()
-        val endEnabled = store.isEndReminderEnabled()
+        val endEnabled = !inputData.getBoolean(CourseReminderScheduler.START_ONLY, false) &&
+            store.isEndReminderEnabled()
         if (!startEnabled && !endEnabled) return Result.success()
 
         val minutes = store.getReminderMinutes()
@@ -59,16 +65,21 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
             emptyList()
         }
 
+        val startKeys = CourseReminderSchedule.startKeys(newEvents)
         if (newEvents.isNotEmpty() || endingEvents.isNotEmpty()) {
             newEvents.forEach { sendNotification(it) }
             endingEvents.forEach { sendEndNotification(it, store.getEndReminderMinutes()) }
             saveSentReminders(
                 sentReminders +
-                    CourseReminderSchedule.startKeys(newEvents) +
+                    startKeys +
                     CourseReminderSchedule.endKeys(endingEvents),
             )
         }
 
+        if (startEnabled) {
+            CourseReminderSchedule.nextStartCheck(todayEvents, now, minutes, sentReminders + startKeys)
+                ?.let { CourseReminderScheduler.scheduleStartCheck(applicationContext, it) }
+        }
         return Result.success()
     }
 
@@ -86,16 +97,13 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val store = CourseReminderStore.getInstance(applicationContext)
-        val minutes = store.getReminderMinutes()
-
         val title = "⏰ 即将上课"
         val content = buildString {
             append("${event.name}")
             if (!event.place.isNullOrBlank()) {
                 append(" @ ${event.place}")
             }
-            append(" 将在 ${minutes}分钟后开始")
+            append(" 即将开始")
         }
 
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
@@ -184,6 +192,8 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
     }
 
     companion object {
+        // 一次性任务和周期任务可能同时运行；同进程串行读写已发送记录。
+        private val reminderLock = Any()
         private const val CHANNEL_ID = "course_reminder"
         private const val SP_NAME = "course_reminder_sent"
         private const val KEY_SENT_IDS = "sent_ids"

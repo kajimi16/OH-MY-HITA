@@ -84,6 +84,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Surface
@@ -1847,6 +1849,55 @@ private fun MorePage(
         com.stupidtree.hitax.data.source.preference.CourseReminderStore.getInstance(context)
     }
     var reminderEnabled by remember { mutableStateOf(reminderStore.isEnabled()) }
+    var reminderMinutes by remember { mutableIntStateOf(reminderStore.getReminderMinutes()) }
+    fun reminderSummary() = context.getString(R.string.course_reminder_lead_summary, reminderMinutes)
+    var showReminderMinutes by remember { mutableStateOf(false) }
+    if (showReminderMinutes) {
+        val options = com.stupidtree.hitax.data.source.preference.CourseReminderStore.REMINDER_MINUTE_OPTIONS
+        var selected by remember { mutableIntStateOf(reminderMinutes) }
+        AlertDialog(
+            onDismissRequest = { showReminderMinutes = false },
+            title = { Text(context.getString(R.string.course_reminder_lead_title)) },
+            text = {
+                Column(Modifier.selectableGroup()) {
+                    options.forEach { minutes ->
+                        Row(
+                            Modifier.fillMaxWidth().height(48.dp)
+                                .selectable(
+                                    selected = minutes == selected,
+                                    role = androidx.compose.ui.semantics.Role.RadioButton,
+                                    onClick = { selected = minutes },
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(
+                                selected = minutes == selected,
+                                onClick = null,
+                            )
+                            Text(context.getString(R.string.course_reminder_lead_option, minutes))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (selected != reminderMinutes) {
+                            reminderStore.setReminderMinutes(selected)
+                            reminderMinutes = reminderStore.getReminderMinutes()
+                            com.stupidtree.hitax.data.work.CourseReminderScheduler.refreshStart(context)
+                        }
+                        showReminderMinutes = false
+                    },
+                ) { Text(context.getString(android.R.string.ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReminderMinutes = false }) {
+                    Text(context.getString(android.R.string.cancel))
+                }
+            },
+        )
+    }
     var endReminderEnabled by remember { mutableStateOf(reminderStore.isEndReminderEnabled()) }
     val android33 = remember(context) {
         com.stupidtree.hitax.market.PresetStateStore.activeId(context)
@@ -1866,7 +1917,7 @@ private fun MorePage(
             com.stupidtree.hitax.data.work.CourseReminderScheduler.autoSchedule(context)
             com.stupidtree.hitax.data.work.ExamReminderScheduler.autoSchedule(context)
             reminderEnabled = true
-            android.widget.Toast.makeText(context, "课程提醒已开启（上课前15分钟提醒）", android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(context, "课程提醒已开启（${reminderSummary()}）", android.widget.Toast.LENGTH_SHORT).show()
         } else {
             reminderEnabled = false
             android.widget.Toast.makeText(context, "需要通知权限才能发送课程提醒", android.widget.Toast.LENGTH_LONG).show()
@@ -1886,7 +1937,7 @@ private fun MorePage(
         reminderEnabled = enabled
         android.widget.Toast.makeText(
             context,
-            if (enabled) "课程提醒已开启（上课前15分钟提醒）" else "课程提醒已关闭",
+            if (enabled) "课程提醒已开启（${reminderSummary()}）" else "课程提醒已关闭",
             android.widget.Toast.LENGTH_SHORT,
         ).show()
     }
@@ -2133,10 +2184,14 @@ private fun MorePage(
         MoreGroup("设置") {
             MoreToggleRow(
                 "课程提醒",
-                "上课前15分钟提醒",
+                reminderSummary(),
                 R.drawable.ic_baseline_access_alarm_24,
                 reminderEnabled,
             ) { setReminder(it) }
+            MoreRow(
+                context.getString(R.string.course_reminder_lead_title),
+                icon = R.drawable.ic_baseline_access_time_24,
+            ) { showReminderMinutes = true }
             if (android33) {
                 MoreToggleRow(
                     "下课前提醒",
