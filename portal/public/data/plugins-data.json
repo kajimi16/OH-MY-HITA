@@ -1,0 +1,1522 @@
+{
+  "generatedAt": "2026-12-03T07:28:41Z",
+  "registryRepo": "oh-my-hita/registry",
+  "officialPluginsRepo": "oh-my-hita/official-plugins",
+  "summary": {
+    "total": 32,
+    "t1Count": 7,
+    "t2Count": 25,
+    "presetCount": 6,
+    "hostApiVersion": 15,
+    "desktopApiVersion": 1
+  },
+  "t1Plugins": [
+    {
+      "id": "com.stupidtree.hita.plugin.campus",
+      "name": "校园服务",
+      "version": "0.1.1",
+      "description": "T1 校园服务：校园卡、静音仓、图书馆智慧墙、实验中心。",
+      "type": "dex",
+      "tier": "T1",
+      "minHostApi": 12,
+      "requiresApi": 12,
+      "size": 236964,
+      "tags": [
+        "HITA",
+        "official",
+        "T1",
+        "campus"
+      ],
+      "provides": [
+        "hita.core.campus"
+      ],
+      "dependencies": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "core/campus-core"
+    },
+    {
+      "id": "com.stupidtree.hita.plugin.todo",
+      "name": "待办聚合",
+      "version": "0.1.1",
+      "description": "T1 待办聚合：Grader 作业与 GeniusTA 导入。",
+      "type": "dex",
+      "tier": "T1",
+      "minHostApi": 12,
+      "requiresApi": 12,
+      "size": 184080,
+      "tags": [
+        "HITA",
+        "official",
+        "T1",
+        "todo"
+      ],
+      "provides": [
+        "hita.core.todo"
+      ],
+      "dependencies": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "core/todo-core"
+    },
+    {
+      "id": "com.stupidtree.hitax.eas",
+      "name": "教务核心",
+      "version": "0.3.6",
+      "description": "T1 教务 headless 核心（认证/成绩/考试/空教室/培养计划/选课池）",
+      "type": "dex",
+      "tier": "T1",
+      "minHostApi": 14,
+      "requiresApi": 14,
+      "size": 613388,
+      "tags": [
+        "HITA",
+        "official",
+        "T1"
+      ],
+      "provides": [
+        "hita.core.eas",
+        "hita.core.courseCatalog"
+      ],
+      "dependencies": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "core/eas-core"
+    },
+    {
+      "id": "com.stupidtree.hitax.resource",
+      "name": "课程资源核心",
+      "version": "0.1.0",
+      "description": "T1 课程资源/教师数据核心",
+      "type": "dex",
+      "tier": "T1",
+      "minHostApi": 11,
+      "requiresApi": 11,
+      "size": 48664,
+      "tags": [
+        "HITA",
+        "official",
+        "T1"
+      ],
+      "provides": [
+        "hita.core.resource"
+      ],
+      "dependencies": [],
+      "repo": "https://github.com/oh-my-hita/resource-core",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "core/resource-core"
+    },
+    {
+      "id": "com.stupidtree.hitax.theta",
+      "name": "社区话题核心",
+      "version": "0.1.3",
+      "description": "T1 社区话题数据核心 preview",
+      "type": "dex",
+      "tier": "T1",
+      "minHostApi": 11,
+      "requiresApi": 11,
+      "size": 59284,
+      "tags": [
+        "HITA",
+        "official",
+        "T1"
+      ],
+      "provides": [
+        "hita.core.theta"
+      ],
+      "dependencies": [],
+      "repo": "https://github.com/oh-my-hita/theta-core",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "core/theta-core"
+    },
+    {
+      "id": "com.stupidtree.hitax.timetable",
+      "name": "课表核心",
+      "version": "0.2.0",
+      "description": "T1 课表核心：数据库、ICS、同步与 TimetableService，无 UI。",
+      "type": "dex",
+      "tier": "T1",
+      "minHostApi": 14,
+      "requiresApi": 14,
+      "size": 172300,
+      "tags": [
+        "HITA",
+        "official",
+        "T1"
+      ],
+      "provides": [
+        "hita.core.timetable"
+      ],
+      "dependencies": [],
+      "repo": "https://github.com/oh-my-hita/timetable-core",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "core/timetable-core"
+    },
+    {
+      "id": "com.stupidtree.hitax.user",
+      "name": "个人主页核心",
+      "version": "0.1.1",
+      "description": "T1 本地用户会话 preview",
+      "type": "dex",
+      "tier": "T1",
+      "minHostApi": 11,
+      "requiresApi": 11,
+      "size": 5476,
+      "tags": [
+        "HITA",
+        "official",
+        "T1"
+      ],
+      "provides": [
+        "hita.core.user"
+      ],
+      "dependencies": [],
+      "repo": "https://github.com/oh-my-hita/user-core",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "core/user-core"
+    }
+  ],
+  "t2Plugins": [
+    {
+      "id": "com.kajimi.hita.ui.mudpig",
+      "name": "泥猪洗",
+      "version": "0.1.0",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 357183,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.mainTab",
+        "com.kajimi.hita.ui.mudpig.play"
+      ],
+      "dependencies": [],
+      "mainTabs": [
+        {
+          "id": "mudpig",
+          "title": "泥猪洗",
+          "order": 120,
+          "iconAsset": "tab_mudpig.png"
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-mudpig",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-mudpig"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.ai",
+      "name": "AI 助手",
+      "version": "0.11.3",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 912044,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.ai"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "optional": true,
+          "reason": "读取课表上下文"
+        },
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "optional": true,
+          "reason": "查询成绩与教务数据"
+        },
+        {
+          "capability": "hita.core.resource",
+          "version": "^0.1.0",
+          "optional": true,
+          "reason": "检索课程资料"
+        }
+      ],
+      "mainTabs": [
+        {
+          "id": "ai",
+          "title": "AI",
+          "order": 10
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-ai",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-ai"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.announcement",
+      "name": "公告",
+      "version": "0.1.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 876692,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.announcement"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-announcement",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-announcement"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.appearance",
+      "name": "外观与字体",
+      "version": "0.1.3",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 871179,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.appearance"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-appearance",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-appearance"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.campus",
+      "name": "校园",
+      "version": "0.1.0",
+      "description": "校园卡、静音仓、图书馆与实验中心（3.3.x）",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 15,
+      "requiresApi": 15,
+      "composeVersion": "1.9.4",
+      "size": 758992,
+      "tags": [
+        "HITA",
+        "official",
+        "campus"
+      ],
+      "provides": [
+        "hita.ui.campus"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.campus",
+          "version": "^0.1.0",
+          "optional": false,
+          "reason": "校园卡与图书馆数据由校园服务提供"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-campus"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.community",
+      "name": "深圳课程浏览",
+      "version": "0.1.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 889116,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.community"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "optional": true,
+          "reason": "加载课程目录（缺失时静默降级）"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-community",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-community"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.compare",
+      "name": "课表对比",
+      "version": "0.1.2",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 871784,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.compare"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "读取待对比课表"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-compare",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-compare"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.credit",
+      "name": "学分统计",
+      "version": "0.1.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 868049,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.credit"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "汇总课程与学分统计"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-credit",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-credit"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.eas",
+      "name": "教务",
+      "version": "0.2.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 885422,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.eas"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "reason": "教务登录、课表同步、成绩与考表查询"
+        }
+      ],
+      "mainTabs": [
+        {
+          "id": "eas",
+          "title": "教务",
+          "order": 60
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-eas",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-eas"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.group",
+      "name": "课表组合",
+      "version": "0.1.2",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 880121,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.group"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "读写多课表分组"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-group",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-group"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.homework",
+      "name": "作业",
+      "version": "0.1.2",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 882015,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.homework"
+      ],
+      "dependencies": [],
+      "mainTabs": [
+        {
+          "id": "homework",
+          "title": "作业",
+          "order": 5
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-homework",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-homework"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.links",
+      "name": "实用网址",
+      "version": "0.1.2",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 862859,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.links"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-links",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-links"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.live",
+      "name": "直播课",
+      "version": "0.2.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 869939,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.live"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "关联当日课程日程"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-live",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-live"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.news",
+      "name": "资讯",
+      "version": "0.1.4",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 877264,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.news"
+      ],
+      "dependencies": [],
+      "mainTabs": [
+        {
+          "id": "news",
+          "title": "资讯",
+          "order": 20
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-news",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-news"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.notice",
+      "name": "校园通知",
+      "version": "0.1.2",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 880574,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.notice"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-notice",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-notice"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.reminder",
+      "name": "上课提醒",
+      "version": "0.1.3",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 873653,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.reminder"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "计算上课提醒时间"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-reminder",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-reminder"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.resource",
+      "name": "课程资源（运行时）",
+      "version": "0.4.10",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 915816,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.resourceSearch"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.resource",
+          "version": "^0.1.0",
+          "optional": false,
+          "reason": "读取课程资源数据"
+        }
+      ],
+      "mainTabs": [
+        {
+          "id": "resource",
+          "title": "课程资源",
+          "order": 30
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-resource",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-resource"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.score",
+      "name": "成绩分析",
+      "version": "0.1.2",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 865633,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.score"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "optional": false,
+          "reason": "读取成绩数据"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-score",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-score"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.share",
+      "name": "课表分享",
+      "version": "0.2.4",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 915403,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.share"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "导出课表快照/ICS"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-share",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-share"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.theta",
+      "name": "社区",
+      "version": "0.1.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 879990,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.theta"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.theta",
+          "version": "^0.1.0",
+          "optional": false,
+          "reason": "读取社区动态数据"
+        }
+      ],
+      "mainTabs": [
+        {
+          "id": "theta",
+          "title": "社区",
+          "order": 50
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-theta",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-theta"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.timetable",
+      "name": "课表",
+      "version": "0.1.2",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 880949,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.timetable"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "optional": false,
+          "reason": "读取当前周与课程"
+        }
+      ],
+      "mainTabs": [
+        {
+          "id": "timetable",
+          "title": "课表",
+          "order": 0
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-timetable",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-timetable"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.todo",
+      "name": "待办聚合",
+      "version": "0.1.0",
+      "description": "Grader 与 GeniusTA 合并待办（3.3.x）",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 15,
+      "requiresApi": 15,
+      "composeVersion": "1.9.4",
+      "size": 709932,
+      "tags": [
+        "HITA",
+        "official",
+        "todo"
+      ],
+      "provides": [
+        "hita.ui.todo"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.todo",
+          "version": "^0.1.0",
+          "optional": false,
+          "reason": "待办数据由 todo 核心提供"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-todo"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.training",
+      "name": "培养方案",
+      "version": "0.1.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 871440,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.training"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "optional": false,
+          "reason": "读取培养方案数据"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-training",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-training"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.update",
+      "name": "应用更新",
+      "version": "0.1.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 866312,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.update"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/ui-update",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-update"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.user",
+      "name": "个人主页",
+      "version": "0.1.1",
+      "description": "OH-MY-HITA 官方界面插件",
+      "type": "ui",
+      "tier": "T2",
+      "minHostApi": 10,
+      "requiresApi": 11,
+      "composeVersion": "1.9.4",
+      "size": 873888,
+      "tags": [
+        "HITA",
+        "official"
+      ],
+      "provides": [
+        "hita.ui.profile"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.user",
+          "version": "^0.1.0",
+          "optional": false,
+          "reason": "读取用户资料"
+        }
+      ],
+      "mainTabs": [
+        {
+          "id": "profile",
+          "title": "我的",
+          "order": 40
+        }
+      ],
+      "repo": "https://github.com/oh-my-hita/ui-user",
+      "author": "OH-MY-HITA",
+      "monorepoDir": "ui/ui-user"
+    }
+  ],
+  "presets": [
+    {
+      "id": "hita-android-3.1.2",
+      "name": "HITA Android 3.1.2",
+      "version": "0.1",
+      "source": "HITA_Android v3.1.2",
+      "description": "按市场插件还原 HITA_Android v3.1.2；底栏按上游固定为 待办/今日/时间表/助手/资讯/更多。资讯位用 HOA 资讯源（θ 社区后端当前不可用）；不采集用量统计。",
+      "family": null,
+      "shell": null,
+      "minHostApi": 11,
+      "repo": "https://github.com/HIT-A/HITA_Android",
+      "tags": [],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.timetable",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.eas",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.resource",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.resource",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.user",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.homework",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.reminder",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.news",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.links",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.appearance",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.ai",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.credit",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.share",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.score",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.training",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.compare",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.group",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.live",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.update",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.notice",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.announcement",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.community",
+          "kind": "ui",
+          "required": false
+        }
+      ],
+      "tabs": [
+        {
+          "id": "com.stupidtree.hita.ui.homework",
+          "title": "待办",
+          "order": 0,
+          "iconAsset": "builtin:check"
+        },
+        {
+          "id": "hita.timeline",
+          "title": "今日",
+          "order": 1,
+          "iconAsset": "builtin:today"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.timetable",
+          "title": "时间表",
+          "order": 2,
+          "iconAsset": "builtin:timetable"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.ai",
+          "title": "助手",
+          "order": 3,
+          "iconAsset": "builtin:toys"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.news",
+          "title": "资讯",
+          "order": 4,
+          "iconAsset": "builtin:blog"
+        },
+        {
+          "id": "hita.more",
+          "title": "更多",
+          "order": 5,
+          "iconAsset": "builtin:navigation"
+        }
+      ]
+    },
+    {
+      "id": "hita-android-3.3.1",
+      "name": "HITA Android 3.3.1",
+      "version": "3.3.1",
+      "source": "HITA_Android v3.3.1",
+      "description": "HITA_Android v3.3.1 兼容整合包；已接入 AI 写操作确认，其余 3.3.x 功能逐步接入。",
+      "family": "hita-android",
+      "shell": "hita-android-3.3.1",
+      "minHostApi": 11,
+      "repo": "https://github.com/HIT-A/HITA_Android",
+      "tags": [],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.timetable",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.eas",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.resource",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.resource",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.user",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.homework",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.reminder",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.news",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.links",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.appearance",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.ai",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.credit",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.share",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.score",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.training",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.compare",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.group",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.live",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.update",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.notice",
+          "kind": "ui"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.announcement",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.community",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.plugin.campus",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.plugin.todo",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.todo",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.campus",
+          "kind": "ui",
+          "required": false
+        }
+      ],
+      "tabs": [
+        {
+          "id": "com.stupidtree.hita.ui.homework",
+          "title": "待办",
+          "order": 0,
+          "iconAsset": "builtin:check"
+        },
+        {
+          "id": "hita.timeline",
+          "title": "今日",
+          "order": 1,
+          "iconAsset": "builtin:today"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.timetable",
+          "title": "时间表",
+          "order": 2,
+          "iconAsset": "builtin:timetable"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.ai",
+          "title": "助手",
+          "order": 3,
+          "iconAsset": "builtin:toys"
+        },
+        {
+          "id": "com.stupidtree.hita.ui.news",
+          "title": "资讯",
+          "order": 4,
+          "iconAsset": "builtin:blog"
+        },
+        {
+          "id": "hita.more",
+          "title": "更多",
+          "order": 5,
+          "iconAsset": "builtin:navigation"
+        }
+      ]
+    },
+    {
+      "id": "hita-cute-1.6.0",
+      "name": "HITA CUTE v1.6.0",
+      "version": "1.6.0",
+      "source": "HITA_CUTE v1.6.0",
+      "description": "HITA_L 的可可爱爱分支：保留课表、教务、课程资源、个人主页与社区，并加入自定义背景、20 套主题色和 6 组课表配色。",
+      "family": null,
+      "shell": null,
+      "minHostApi": 11,
+      "repo": "https://github.com/Zethpa/HITA_CUTE",
+      "tags": [
+        "HITA",
+        "HITA_CUTE",
+        "整合包"
+      ],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.timetable",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.eas",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.resource",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.resource",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.user",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.theta",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.theta",
+          "kind": "ui",
+          "required": true
+        }
+      ],
+      "tabs": []
+    },
+    {
+      "id": "hita-l-1.5.3",
+      "name": "HITA-L v1.5.3",
+      "version": "1",
+      "source": "HITA-L v1.5.3",
+      "description": "当前基础预设：课表、教务、课程资源、个人主页与社区。",
+      "family": null,
+      "shell": null,
+      "minHostApi": 11,
+      "repo": "https://github.com/LiPu-jpg/HITA_L",
+      "tags": [],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.timetable",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.eas",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.resource",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.resource",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.user",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.theta",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.theta",
+          "kind": "ui",
+          "required": true
+        }
+      ],
+      "tabs": []
+    },
+    {
+      "id": "hita-lite-2.0",
+      "name": "HITA-Lite 2.0",
+      "version": "2.0",
+      "source": "HITA-Lite v2.1 (versionName 2.0)",
+      "description": "HITA_Lite 旧版三页界面，使用宿主服务提供课表、教务和账户能力。",
+      "family": null,
+      "shell": "hita-lite-2.0",
+      "minHostApi": 11,
+      "repo": "https://github.com/bdbd2yy/HITA_L",
+      "tags": [],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": true
+        }
+      ],
+      "tabs": []
+    },
+    {
+      "id": "hita-replica-cakeni",
+      "name": "晴课表",
+      "version": "0.1",
+      "source": "cakeni/CourseSchedule",
+      "description": "完整 cakeni 风格 Shell：课表/待办/导入/设置；Compose 重写，数据复用 HITA 服务。",
+      "family": null,
+      "shell": "hita-replica-cakeni",
+      "minHostApi": 13,
+      "repo": "",
+      "tags": [
+        "replica",
+        "cakeni",
+        "timetable",
+        "preview"
+      ],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.plugin.todo",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hitax.resource",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": false
+        }
+      ],
+      "tabs": []
+    }
+  ]
+}

@@ -21,7 +21,12 @@ _RAW_REPOS = os.environ.get("PORTAL_REPOS", f"{REPO},oh-my-hita/official-plugins
 PORTAL_REPOS: List[str] = list(dict.fromkeys(r.strip() for r in _RAW_REPOS.split(",") if r.strip()))
 API_BASE = f"https://api.github.com/repos/{REPO}"
 DEFAULT_OUTPUT = os.path.join("portal", "public", "data", "community-data.json")
+DEFAULT_PLUGINS_OUTPUT = os.path.join("portal", "public", "data", "plugins-data.json")
 MIRROR_LATEST_URL = "https://ani2-ext.kajimi.cc/hita/releases/oh-my-hita-latest.apk"
+REGISTRY_INDEX_URLS = (
+    "https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json",
+    "https://raw.githubusercontent.com/oh-my-hita/registry/master/registry/index.json",
+)
 
 
 def api_get(path: str, token: Optional[str], repo: str = REPO) -> Any:
@@ -441,22 +446,39 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     tasks.sort(key=lambda x: (0 if x.get("repo") == REPO else 1, x["number"]))
 
     # 获取最新发布版本
-    latest_release = {
+    latest_release: Dict[str, Any] = {
         "version": "0.11.0",
         "tag": "v0.11.0",
         "url": f"https://github.com/{REPO}/releases/latest",
         "mirrorUrl": MIRROR_LATEST_URL,
         "publishedAt": None,
+        "packageName": "io.github.kajimi16.ohmyhita",
+        "apkName": "oh-my-hita-latest.apk",
+        "apkSizeBytes": None,
+        "apkSha256": None,
+        "notes": "",
     }
     try:
         rel = api_get("/releases/latest", token, repo=REPO)
         tag = rel.get("tag_name", "v0.11.0")
+        apk_asset = None
+        for asset in rel.get("assets") or []:
+            if str(asset.get("name", "")).lower().endswith(".apk"):
+                apk_asset = asset
+                break
+        digest_raw = str((apk_asset or {}).get("digest") or "")
+        sha256 = digest_raw.split("sha256:", 1)[1] if digest_raw.startswith("sha256:") else (digest_raw or None)
         latest_release = {
             "version": tag.lstrip("v"),
             "tag": tag,
             "url": rel.get("html_url", latest_release["url"]),
             "mirrorUrl": MIRROR_LATEST_URL,
             "publishedAt": rel.get("published_at"),
+            "packageName": "io.github.kajimi16.ohmyhita",
+            "apkName": (apk_asset or {}).get("name") or f"oh-my-hita-{tag.lstrip('v')}.apk",
+            "apkSizeBytes": (apk_asset or {}).get("size"),
+            "apkSha256": sha256,
+            "notes": (rel.get("body") or "").strip()[:2400],
         }
     except Exception:
         pass
@@ -522,8 +544,107 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     }
 
 
+def normalize_registry_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """将 oh-my-hita/registry 索引整理为官网与插件图鉴使用的轻量快照。"""
+    t1_list = []
+    for item in raw.get("plugins") or []:
+        t1_list.append({
+            "id": item.get("id", ""),
+            "name": item.get("name", ""),
+            "version": item.get("version", ""),
+            "description": item.get("description", ""),
+            "type": "dex",
+            "tier": "T1",
+            "minHostApi": item.get("minHostApi") or item.get("apiVersion") or 11,
+            "requiresApi": item.get("requiresApi") or item.get("apiVersion") or 11,
+            "size": item.get("size") or 0,
+            "tags": item.get("tags") or [],
+            "provides": item.get("provides") or [],
+            "dependencies": item.get("dependencies") or [],
+            "repo": item.get("repo") or "https://github.com/oh-my-hita/official-plugins",
+            "author": item.get("author") or "OH-MY-HITA",
+        })
+
+    t2_list = []
+    for item in raw.get("uiPlugins") or []:
+        t2_list.append({
+            "id": item.get("id", ""),
+            "name": item.get("name", ""),
+            "version": item.get("version", ""),
+            "description": item.get("description", ""),
+            "type": "ui",
+            "tier": "T2",
+            "minHostApi": item.get("minHostApi") or 10,
+            "requiresApi": item.get("requiresApi") or 11,
+            "composeVersion": item.get("composeVersion") or "1.9.4",
+            "size": item.get("size") or 0,
+            "tags": item.get("tags") or [],
+            "provides": item.get("provides") or item.get("capabilities") or [],
+            "dependencies": item.get("dependencies") or [],
+            "mainTabs": item.get("mainTabs") or [],
+            "repo": item.get("repo") or "https://github.com/oh-my-hita/official-plugins",
+            "author": item.get("author") or "OH-MY-HITA",
+        })
+
+    presets = []
+    for preset in raw.get("presets") or []:
+        presets.append({
+            "id": preset.get("id", ""),
+            "name": preset.get("name", ""),
+            "version": preset.get("version", ""),
+            "source": preset.get("source", ""),
+            "description": preset.get("description", ""),
+            "family": preset.get("family"),
+            "shell": preset.get("shell"),
+            "minHostApi": preset.get("minHostApi") or 11,
+            "repo": preset.get("repo") or "",
+            "tags": preset.get("tags") or [],
+            "plugins": preset.get("plugins") or [],
+            "tabs": preset.get("tabs") or [],
+        })
+
+    return {
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "registryRepo": "oh-my-hita/registry",
+        "officialPluginsRepo": "oh-my-hita/official-plugins",
+        "summary": {
+            "total": len(t1_list) + len(t2_list),
+            "t1Count": len(t1_list),
+            "t2Count": len(t2_list),
+            "presetCount": len(presets),
+            "hostApiVersion": 15,
+            "desktopApiVersion": 1,
+        },
+        "t1Plugins": t1_list,
+        "t2Plugins": t2_list,
+        "presets": presets,
+    }
+
+
+def sync_plugins_snapshot(plugins_output_path: str) -> Optional[Dict[str, Any]]:
+    """尝试从线上 registry 拉取插件快照；失败时保留现有仓内快照不中断构建。"""
+    for url in REGISTRY_INDEX_URLS:
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "oh-my-hita-portal-sync/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            if isinstance(raw, dict) and (raw.get("plugins") or raw.get("uiPlugins")):
+                normalized = normalize_registry_snapshot(raw)
+                os.makedirs(os.path.dirname(plugins_output_path), exist_ok=True)
+                with open(plugins_output_path, "w", encoding="utf-8") as fp:
+                    json.dump(normalized, fp, ensure_ascii=False, indent=2)
+                return normalized
+        except Exception:
+            continue
+    return None
+
+
 def main() -> int:
     output_path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_OUTPUT
+    plugins_output_path = os.path.join(os.path.dirname(output_path), "plugins-data.json")
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     snapshot = build_snapshot(token)
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
@@ -534,6 +655,16 @@ def main() -> int:
         f"(tasks={snapshot['metrics']['totalTasks']}, available={snapshot['metrics']['available']}, "
         f"contributors={len(snapshot['contributors'])})"
     )
+
+    plugins_snapshot = sync_plugins_snapshot(plugins_output_path)
+    if plugins_snapshot is not None:
+        summary = plugins_snapshot["summary"]
+        print(
+            f"generate_community_data: 已同步 {plugins_output_path} "
+            f"(total={summary['total']}, t1={summary['t1Count']}, t2={summary['t2Count']}, presets={summary['presetCount']})"
+        )
+    else:
+        print(f"generate_community_data: 在线 registry 拉取跳过，保留现有 {plugins_output_path}")
     return 0
 
 

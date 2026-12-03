@@ -1,3 +1,5 @@
+export type RouteView = 'home' | 'plugins' | 'tasks'
+
 export type TrackKey = 'android' | 'desktop' | 'tooling' | 'campus'
 export type DifficultyKey = 'good-first' | 'standard' | 'advanced'
 export type TaskStatusKey = 'available' | 'claimed' | 'done' | 'blocked'
@@ -65,6 +67,19 @@ export interface Contributor {
   mergedPrs: number
 }
 
+export interface LatestRelease {
+  version: string
+  tag: string
+  url: string
+  mirrorUrl: string
+  publishedAt?: string | null
+  packageName?: string
+  apkName?: string
+  apkSizeBytes?: number | null
+  apkSha256?: string | null
+  notes?: string
+}
+
 export interface CommunitySnapshot {
   generatedAt: string
   repo: string
@@ -78,13 +93,7 @@ export interface CommunitySnapshot {
     state: string
     updatedAt?: string
   }
-  latestRelease: {
-    version: string
-    tag: string
-    url: string
-    mirrorUrl: string
-    publishedAt?: string | null
-  }
+  latestRelease: LatestRelease
   metrics: {
     totalTasks: number
     available: number
@@ -98,4 +107,78 @@ export interface CommunitySnapshot {
   tracks: TrackSummary[]
   tasks: CommunityTask[]
   contributors: Contributor[]
+}
+
+export interface PluginDependency {
+  capability?: string
+  id?: string
+  version?: string
+  optional?: boolean
+  required?: boolean
+  reason?: string
+}
+
+export interface PluginMainTab {
+  id: string
+  title: string
+  order: number
+  iconAsset?: string
+}
+
+export interface PluginItem {
+  id: string
+  name: string
+  version: string
+  description: string
+  type: 'dex' | 'ui'
+  tier: 'T1' | 'T2'
+  minHostApi: number
+  requiresApi: number
+  composeVersion?: string
+  size: number
+  tags: string[]
+  provides: string[]
+  dependencies: PluginDependency[]
+  mainTabs?: PluginMainTab[]
+  repo: string
+  author: string
+  monorepoDir?: string
+}
+
+export interface PresetPluginRef {
+  id: string
+  kind: 'dex' | 'ui'
+  required?: boolean
+}
+
+export interface PresetItem {
+  id: string
+  name: string
+  version: string
+  source: string
+  description: string
+  family?: string | null
+  shell?: string | null
+  minHostApi: number
+  repo: string
+  tags: string[]
+  plugins: PresetPluginRef[]
+  tabs: PluginMainTab[]
+}
+
+export interface PluginsSnapshot {
+  generatedAt: string
+  registryRepo: string
+  officialPluginsRepo: string
+  summary: {
+    total: number
+    t1Count: number
+    t2Count: number
+    presetCount: number
+    hostApiVersion: number
+    desktopApiVersion: number
+  }
+  t1Plugins: PluginItem[]
+  t2Plugins: PluginItem[]
+  presets: PresetItem[]
 }
