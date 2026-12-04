@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.homework",
+  "type": "jar",
+  "name": "作业与实验 (Grader & GeniusTA)",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.homework.HomeworkDesktopPlugin",
+  "provides": [
+    "hita.desktop.homework"
+  ],
+  "dependencies": []
+}
