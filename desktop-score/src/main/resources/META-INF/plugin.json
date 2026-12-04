@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.score",
+  "type": "jar",
+  "name": "成绩与 GPA",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.score.ScoreDesktopPlugin",
+  "provides": [
+    "hita.desktop.score"
+  ],
+  "dependencies": []
+}
