@@ -1,0 +1,28 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.eas.hitsz",
+  "type": "jar",
+  "name": "深圳教务",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.eas.hitsz.HitszEasDesktopPlugin",
+  "trustTier": "official",
+  "description": "哈尔滨工业大学（深圳）桌面端教务插件：支持系统浏览器统一身份认证、Cookie 会话校验、学期切换、课表预览与一键导入桌面课表。",
+  "author": "OH-MY-HITA",
+  "repo": "https://github.com/kajimi16/OH-MY-HITA",
+  "tags": [
+    "desktop",
+    "eas",
+    "hitsz",
+    "timetable"
+  ],
+  "provides": [
+    "hita.desktop.eas.hitsz"
+  ],
+  "dependencies": [],
+  "artifact": {
+    "url": "https://github.com/oh-my-hita/registry/releases/download/desktop-eas-hitsz-0.1.0/desktop-eas-hitsz.jar",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "size": 0
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.eas.hitsz",
+  "type": "jar",
+  "name": "深圳教务",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.eas.hitsz.HitszEasDesktopPlugin",
+  "provides": [
+    "hita.desktop.eas.hitsz"
+  ],
+  "dependencies": []
+}
