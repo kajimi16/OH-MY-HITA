@@ -330,6 +330,7 @@ class ReActToolRegistry {
         fun normalizeName(name: String): String = normalizeToolName(name)
 
         fun createDefault(): ReActToolRegistry = ReActToolRegistry().apply {
+            registerCampusReferenceTools()
             add(
                 ToolSpec(
                     name = "get_timetable",

@@ -85,6 +85,7 @@ import com.stupidtree.hitax.agent.attachment.ChatAttachmentInput
 import com.stupidtree.hitax.agent.attachment.ChatAttachmentProcessor
 import com.stupidtree.hitax.agent.attachment.ChatAttachmentResult
 import com.stupidtree.hitax.agent.attachment.DocumentTextParser
+import com.stupidtree.hitax.agent.tools.CampusReferenceStore
 import com.stupidtree.hitax.agent.AgentMessage
 import com.stupidtree.hitax.agent.model.AgentResourceCard
 import com.stupidtree.hitax.agent.tools.HitcsCourseIndex
@@ -94,6 +95,7 @@ import com.stupidtree.hitax.agent.settings.AiChatProvider
 import io.noties.markwon.Markwon
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -233,6 +235,23 @@ fun AgentChatScreen(viewModel: AgentChatViewModel, timetableId: String?) {
                 encodeMedia = { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) },
             )
         }
+        var moreInputOptions by remember { mutableStateOf(false) }
+        val campusDataPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                val message = withContext(Dispatchers.IO) {
+                    try {
+                        val stream = context.contentResolver.openInputStream(uri) ?: throw IOException("文件无法打开")
+                        val data = CampusReferenceStore.importSnapshot(context, stream)
+                        "校园参考资料已更新：${data.version}（${data.updated}）"
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        "导入失败：请使用有效的校园参考 JSON（不超过 64 KiB）"
+                    }
+                }
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
         val attachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 scope.launch {
@@ -240,19 +259,26 @@ fun AgentChatScreen(viewModel: AgentChatViewModel, timetableId: String?) {
                         ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
                         ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
                     val result = withContext(Dispatchers.IO) {
-                        runCatching {
+                        try {
                             attachmentProcessor.process(object : ChatAttachmentInput {
                                 override val displayName = name
                                 override fun open() = context.contentResolver.openInputStream(uri)
                                     ?: throw IOException("无法打开文件")
                             })
-                        }.getOrElse { ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.READ, name, it.message) }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.READ, name)
+                        }
                     }
                     when (result) {
                         is ChatAttachmentResult.Text -> {
                             if (result.content.isBlank()) {
                                 Toast.makeText(context, "附件内容为空", Toast.LENGTH_SHORT).show()
                             } else {
+                                if (result.limited) {
+                                    Toast.makeText(context, "已添加部分预览，截断范围见附件末尾", Toast.LENGTH_LONG).show()
+                                }
                                 input = buildString {
                                     if (input.isNotBlank()) append(input).append("\n")
                                     append("[附件: ").append(result.fileName).append("]\n").append(result.content)
@@ -269,7 +295,9 @@ fun AgentChatScreen(viewModel: AgentChatViewModel, timetableId: String?) {
                                 ChatAttachmentResult.Kind.TOO_LARGE -> "附件过大（上限 ${result.maxBytes / 1024 / 1024}MB）"
                                 ChatAttachmentResult.Kind.UNSUPPORTED -> "不支持的附件类型"
                                 ChatAttachmentResult.Kind.EMPTY -> "附件为空"
-                                ChatAttachmentResult.Kind.PARSE -> "附件解析失败"
+                                ChatAttachmentResult.Kind.NO_TEXT -> "预览范围内没有可提取的文字；扫描件请先做 OCR"
+                                ChatAttachmentResult.Kind.ENCRYPTED -> "附件设置了打开密码，请解密并另存后再添加"
+                                ChatAttachmentResult.Kind.PARSE -> "文件损坏或格式不匹配，请重新导出 PDF/Office 文件"
                                 ChatAttachmentResult.Kind.EXPANDED_LIMIT -> "Office 文件展开后过大"
                                 ChatAttachmentResult.Kind.MEMORY -> "附件过大，内存不足"
                                 ChatAttachmentResult.Kind.READ -> "附件读取失败"
@@ -285,14 +313,31 @@ fun AgentChatScreen(viewModel: AgentChatViewModel, timetableId: String?) {
                 .padding(start = 12.dp, end = 12.dp, bottom = 9.7.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
-            IconButton(
-                onClick = {
-                    attachmentPicker.launch(arrayOf("*/*"))
-                },
-                enabled = !viewModel.busy,
-                modifier = Modifier.size(44.dp).padding(end = 4.dp),
-            ) {
-                Icon(Icons.Default.Add, "添加文本附件", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box {
+                IconButton(
+                    onClick = { moreInputOptions = true },
+                    enabled = !viewModel.busy,
+                    modifier = Modifier.size(44.dp).padding(end = 4.dp),
+                ) {
+                    Icon(Icons.Default.Add, "附件和校园参考资料", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = moreInputOptions, onDismissRequest = { moreInputOptions = false }) {
+                    DropdownMenuItem(text = { Text("添加附件") }, onClick = {
+                        moreInputOptions = false
+                        attachmentPicker.launch(arrayOf("*/*"))
+                    })
+                    DropdownMenuItem(text = { Text("导入校历 / 校巴 JSON") }, onClick = {
+                        moreInputOptions = false
+                        campusDataPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                    })
+                    DropdownMenuItem(text = { Text("恢复内置校园资料") }, onClick = {
+                        moreInputOptions = false
+                        scope.launch {
+                            withContext(Dispatchers.IO) { CampusReferenceStore.reset(context) }
+                            Toast.makeText(context, "已恢复内置校园资料", Toast.LENGTH_SHORT).show()
+                        }
+                    })
+                }
             }
             TextField(
                 value = input,

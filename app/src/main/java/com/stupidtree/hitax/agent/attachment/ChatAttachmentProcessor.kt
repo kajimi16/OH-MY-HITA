@@ -14,7 +14,7 @@ interface ChatAttachmentInput {
 }
 
 sealed interface ChatAttachmentResult {
-    data class Text(val fileName: String, val content: String) : ChatAttachmentResult
+    data class Text(val fileName: String, val content: String, val limited: Boolean = false) : ChatAttachmentResult
     data class Media(val fileName: String, val mimeType: String, val base64: String) : ChatAttachmentResult
     data class Failure(
         val kind: Kind,
@@ -22,7 +22,7 @@ sealed interface ChatAttachmentResult {
         val detail: String? = null,
         val maxBytes: Int = 0,
     ) : ChatAttachmentResult
-    enum class Kind { EMPTY, TOO_LARGE, UNSUPPORTED, PARSE, EXPANDED_LIMIT, READ, MEMORY }
+    enum class Kind { EMPTY, NO_TEXT, ENCRYPTED, TOO_LARGE, UNSUPPORTED, PARSE, EXPANDED_LIMIT, READ, MEMORY }
 }
 
 /** Owns every stream and cached file, while URI access and document libraries have separate adapters. */
@@ -44,9 +44,10 @@ class ChatAttachmentProcessor(
                 if (cached.byteCount == 0) return@withContext ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.EMPTY, name)
                 val kind = documentKind(name, cached.byteCount)
                 if (kind != null) {
-                    val text = parser.parse(cached.file, kind) { context.ensureActive() }
+                    val preview = parser.preview(cached.file, kind) { context.ensureActive() }
                     context.ensureActive()
-                    ChatAttachmentResult.Text(name, text)
+                    if (preview.hasText) ChatAttachmentResult.Text(name, preview.text, preview.limited)
+                    else ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.NO_TEXT, name)
                 } else if (isMedia) {
                     val bytes = cached.file.readBytes() // The cache has already enforced the actual 10 MiB cap.
                     context.ensureActive()
@@ -63,15 +64,18 @@ class ChatAttachmentProcessor(
         } catch (limit: AttachmentExpandedLimitException) {
             context.ensureActive()
             ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.EXPANDED_LIMIT, name)
-        } catch (error: AttachmentParseException) {
+        } catch (_: AttachmentPasswordRequired) {
             context.ensureActive()
-            ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.PARSE, name, error.cause?.message ?: error.message)
+            ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.ENCRYPTED, name)
+        } catch (_: AttachmentParseException) {
+            context.ensureActive()
+            ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.PARSE, name)
         } catch (error: OutOfMemoryError) {
             context.ensureActive()
             ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.MEMORY, name)
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             context.ensureActive()
-            ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.READ, name, error.message)
+            ChatAttachmentResult.Failure(ChatAttachmentResult.Kind.READ, name)
         }
     }
 
