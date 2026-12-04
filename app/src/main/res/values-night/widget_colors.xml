@@ -1,0 +1,5 @@
+<resources>
+    <color name="widget_surface_system">@color/widget_surface_dark</color>
+    <color name="widget_text_system">@color/widget_text_on_dark</color>
+    <color name="widget_secondary_system">@color/widget_secondary_on_dark</color>
+</resources>

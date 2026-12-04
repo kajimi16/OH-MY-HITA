@@ -1,0 +1,4 @@
+<resources>
+    <string name="widget_refresh_label">刷新课表小组件</string>
+    <string name="widget_provider_label">今日课表与倒计时</string>
+</resources>
