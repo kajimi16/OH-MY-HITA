@@ -12,7 +12,9 @@ import androidx.compose.ui.graphics.Color
  * The XML themes only affect AppCompat; the shell is Compose, so the same
  * style key must produce a Compose color scheme here.
  */
-fun shellStyleScheme(style: String, dark: Boolean): ColorScheme {
+fun shellStyleScheme(style: String, dark: Boolean): ColorScheme = shellAppearanceScheme(style, dark, null)
+
+internal fun shellAppearanceScheme(style: String, dark: Boolean, seed: Int?): ColorScheme {
     val base = if (dark) {
         darkColorScheme(
             primary = Color(0xFF6FB3F2), onPrimary = Color(0xFF001B33),
@@ -28,7 +30,7 @@ fun shellStyleScheme(style: String, dark: Boolean): ColorScheme {
             onSurface = Color.Black, onSurfaceVariant = Color(0xFF6B7280),
         )
     }
-    return when (style) {
+    val scheme = when (style) {
         "apple_glass" -> base.copy(
             primary = if (dark) Color(0xFF0A6CD6) else Color(0xFF007AFF),
             onPrimary = Color.White,
@@ -99,6 +101,18 @@ fun shellStyleScheme(style: String, dark: Boolean): ColorScheme {
         )
         else -> base
     }
+    if (seed == null) return scheme
+    // Glass surfaces can be translucent; match a representative opaque surface in each mode.
+    val anchor = if (dark) 0xff252932.toInt() else 0xfff8f8fa.toInt()
+    val accent = shellReadableAccent(seed, anchor)
+    val container = mixShellColors(accent, anchor, if (dark) 0.71 else 0.85)
+    return scheme.copy(
+        primary = Color(accent),
+        onPrimary = Color(shellReadableInk(accent)),
+        primaryContainer = Color(container),
+        onPrimaryContainer = Color(shellReadableInk(container)),
+        surfaceTint = Color(accent),
+    )
 }
 
 /** Style-specific font scheme; same font files as upstream HITA_Android. */
@@ -155,7 +169,10 @@ fun shellStyleTypography(style: String): androidx.compose.material3.Typography {
 }
 
 /** Style-specific Material3 shapes; Sora uses cut corners, P5/Cyber are sharp. */
-fun shellStyleShapes(style: String): androidx.compose.material3.Shapes {
+fun shellStyleShapes(style: String): androidx.compose.material3.Shapes =
+    shellAppearanceShapes(style, ShellCorners.STYLE)
+
+internal fun shellAppearanceShapes(style: String, corners: ShellCorners): androidx.compose.material3.Shapes {
     val small = when (style) {
         "apple_glass" -> 18.dp
         "cyber" -> 6.dp
@@ -184,7 +201,9 @@ fun shellStyleShapes(style: String): androidx.compose.material3.Shapes {
         else -> 16.dp
     }
     val shape = { radius: androidx.compose.ui.unit.Dp ->
-        if (style == "sora_cloud") {
+        if (corners != ShellCorners.STYLE) {
+            androidx.compose.foundation.shape.RoundedCornerShape(radius * corners.scale)
+        } else if (style == "sora_cloud") {
             androidx.compose.foundation.shape.CutCornerShape(
                 topEnd = radius,
                 bottomStart = radius / 3,
