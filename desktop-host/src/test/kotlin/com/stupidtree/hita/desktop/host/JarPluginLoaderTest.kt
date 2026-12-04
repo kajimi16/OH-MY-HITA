@@ -36,14 +36,51 @@ class JarPluginLoaderTest {
         assertEquals("hello from sample desktop plugin", host.service(key))
         assertTrue(host.isInstalled(sampleId))
         assertEquals(listOf("sample.greeting"), host.navEntries().map { it.id })
+        assertEquals(listOf("sample.panel"), host.panelEntries().map { it.entry.id })
+        assertEquals(listOf("sample.ddl.demo"), host.agendaItems().map { it.item.id })
         assertTrue(File(dir, "installed.json").isFile)
         assertTrue(File(dir, "installed.json").readText().contains(sampleId))
 
         assertTrue(host.uninstall(sampleId))
         assertNull(host.service(key))
         assertTrue(host.navEntries().isEmpty())
+        assertTrue(host.panelEntries().isEmpty())
+        assertTrue(host.agendaItems().isEmpty())
         assertTrue(host.records().isEmpty())
         assertFalse(host.isInstalled(sampleId))
+    }
+
+    @Test
+    fun sampleJarDoesNotBundleHostContractsOrComposeRuntime() {
+        JarFile(sampleJar()).use { jar ->
+            val bundledForbidden = jar.entries().asSequence()
+                .map { it.name }
+                .filter { name ->
+                    name.startsWith("androidx/compose/") ||
+                        name.startsWith("org/jetbrains/compose/") ||
+                        name.startsWith("com/stupidtree/hita/desktop/api/") ||
+                        name.startsWith("com/stupidtree/hita/api/")
+                }
+                .toList()
+            assertTrue("sample jar should not bundle host/compose classes: $bundledForbidden", bundledForbidden.isEmpty())
+        }
+    }
+
+    @Test
+    fun jarRequiringFutureApiOrBundlingComposeIsRejected() {
+        val dir = temp.newFolder("plugins-v2-guard")
+        val host = DesktopPluginHost(dir, NoopLogger)
+
+        val futureApiJar = jarWithManifest(sampleJar(), manifest(requiresApi = 3))
+        assertThrows(DesktopPluginException::class.java) { host.installFromJar(futureApiJar) }
+
+        val bundledComposeJar = jarWithExtraEntry(
+            sampleJar(),
+            "androidx/compose/runtime/BundledFake.class",
+            byteArrayOf(0, 1, 2, 3),
+        )
+        assertThrows(DesktopPluginException::class.java) { host.installFromJar(bundledComposeJar) }
+        assertTrue(host.records().isEmpty())
     }
 
     @Test
@@ -118,17 +155,40 @@ class JarPluginLoaderTest {
         return File(path).also { assertTrue("sample jar 不存在：$path", it.isFile) }
     }
 
-    private fun manifest(id: String = sampleId, entryClass: String? = sampleClass): String {
+    private fun manifest(
+        id: String = sampleId,
+        entryClass: String? = sampleClass,
+        requiresApi: Int = 2,
+    ): String {
         val fields = mutableListOf(
             "\"schema\": 2",
             "\"id\": \"$id\"",
             "\"type\": \"jar\"",
             "\"name\": \"Sample\"",
-            "\"version\": \"1.0.0\"",
-            "\"requiresApi\": 1",
+            "\"version\": \"2.0.0\"",
+            "\"requiresApi\": $requiresApi",
         )
         if (entryClass != null) fields += "\"entryClass\": \"$entryClass\""
         return "{ ${fields.joinToString(",")} }"
+    }
+
+    private fun jarWithExtraEntry(source: File, entryName: String, bytes: ByteArray): File {
+        val target = temp.newFile("plugin-extra-${System.nanoTime()}.jar")
+        JarFile(source).use { input ->
+            JarOutputStream(target.outputStream()).use { output ->
+                input.entries().asSequence()
+                    .filter { !it.isDirectory }
+                    .forEach { entry ->
+                        output.putNextEntry(JarEntry(entry.name))
+                        input.getInputStream(entry).use { it.copyTo(output) }
+                        output.closeEntry()
+                    }
+                output.putNextEntry(JarEntry(entryName))
+                output.write(bytes)
+                output.closeEntry()
+            }
+        }
+        return target
     }
 
     private fun jarWithManifest(source: File, manifestJson: String): File {

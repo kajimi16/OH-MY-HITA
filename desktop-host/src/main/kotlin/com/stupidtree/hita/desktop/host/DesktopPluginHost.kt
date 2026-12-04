@@ -2,12 +2,18 @@ package com.stupidtree.hita.desktop.host
 
 import com.stupidtree.hita.api.ServiceKey
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
+import com.stupidtree.hita.desktop.api.DesktopAgendaItem
+import com.stupidtree.hita.desktop.api.DesktopAgendaProvider
+import com.stupidtree.hita.desktop.api.DesktopAgendaRegistry
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopNavRegistry
+import com.stupidtree.hita.desktop.api.DesktopPanelEntry
+import com.stupidtree.hita.desktop.api.DesktopPanelRegistry
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
@@ -25,12 +31,42 @@ data class NavConflict(
     val rejectedProvider: String,
 )
 
+/** 一次 v2 UI 面板 id 冲突；不同插件不能覆盖同一 panel id。 */
+data class PanelConflict(
+    val panelId: String,
+    val existingProvider: String,
+    val rejectedProvider: String,
+)
+
+/** 一次日程提供者 id 冲突；不同插件不能覆盖同一 provider id。 */
+data class AgendaConflict(
+    val providerId: String,
+    val existingProvider: String,
+    val rejectedProvider: String,
+)
+
+/** 已注册的桌面 v2 UI 面板快照，附带归属插件元数据供宿主标签栏与错误边界展示。 */
+data class RegisteredDesktopPanel(
+    val pluginId: String,
+    val pluginName: String,
+    val entry: DesktopPanelEntry,
+)
+
+/** 由桌面插件贡献的单条日程 / DDL 快照。 */
+data class ContributedAgendaItem(
+    val pluginId: String,
+    val providerId: String,
+    val item: DesktopAgendaItem,
+)
+
 /** 宿主已安装插件的只读快照，供 UI/诊断使用。 */
 data class InstalledPluginInfo(
     val record: InstalledPluginRecord,
     val displayName: String,
     val serviceCount: Int,
     val navCount: Int,
+    val panelCount: Int = 0,
+    val agendaProviderCount: Int = 0,
 )
 
 /**
@@ -39,10 +75,11 @@ data class InstalledPluginInfo(
  * 契约：
  * - 所有状态读取与写入都走同一把 [ReentrantLock]；安装/卸载期间外部看不到半成品。
  * - 服务按 `ServiceKey.name` 存储；宿主全局服务优先，插件之间先到先得。
- * - 每次 `provide`/`nav.register` 都登记撤销动作；install 失败或 uninstall 时逆序撤销。
- * - 同一插件重复注册同一服务 key 覆盖自身旧实现，撤销时恢复注册前状态。
- * - 不同插件注册同一 nav id 被拒绝并记录 [NavConflict]。
- * - `installed.json` 写成功后才发布到 [installed]；安装失败不写记录、不留下服务/导航/classloader。
+ * - 每次 `provide` / `nav.register` / `panels.register` / `agenda.register` 都登记撤销动作；
+ *   install 失败或 uninstall 时逆序撤销，不留任何悬空引用。
+ * - 同一插件重复注册同一服务/导航/面板/日程 key 覆盖自身旧实现，撤销时恢复注册前状态。
+ * - 不同插件注册同一 nav id / panel id / agenda provider id 被拒绝并记录冲突。
+ * - `installed.json` 写成功后才发布到 [installed]；安装失败不写记录、不留下服务/导航/面板/日程/classloader。
  * - `installFromJar` 只接受本地 JAR；SHA-256 校验由调用方显式传入，下载/网络不在本类。
  * - install/uninstall 钩子必须是同步的；钩子内可以重入 `service`/`provide`，但不要阻塞等待其它线程。
  */
@@ -57,6 +94,12 @@ class DesktopPluginHost(
         val record: InstalledPluginRecord,
     )
 
+    private data class AgendaProviderSnapshot(
+        val pluginId: String,
+        val providerId: String,
+        val provider: DesktopAgendaProvider,
+    )
+
     private val lock = ReentrantLock()
     private val services = LinkedHashMap<String, Any>()
     private val providers = LinkedHashMap<String, String>()
@@ -65,8 +108,15 @@ class DesktopPluginHost(
     private val failures = LinkedHashMap<String, Throwable>()
     private val conflicts = ArrayList<ServiceConflict>()
     private val navConflicts = ArrayList<NavConflict>()
+    private val panelConflicts = ArrayList<PanelConflict>()
+    private val agendaConflicts = ArrayList<AgendaConflict>()
     private val navItems = LinkedHashMap<String, DesktopNavItem>()
     private val navOwners = LinkedHashMap<String, String>()
+    private val panelItems = LinkedHashMap<String, DesktopPanelEntry>()
+    private val panelOwners = LinkedHashMap<String, String>()
+    private val agendaProviders = LinkedHashMap<String, DesktopAgendaProvider>()
+    private val agendaOwners = LinkedHashMap<String, String>()
+    private val agendaListeners = CopyOnWriteArrayList<() -> Unit>()
     private val store = InstalledPluginStore(File(pluginsDir, "installed.json"))
 
     init {
@@ -88,8 +138,12 @@ class DesktopPluginHost(
     }
 
     /** 安装一个已经实例化的插件；用于内置插件或测试。 */
-    fun install(plugin: DesktopPlugin): DesktopPlugin = lock.withLock {
-        installInternalLocked(plugin, null)
+    fun install(plugin: DesktopPlugin): DesktopPlugin {
+        val result = lock.withLock {
+            installInternalLocked(plugin, null)
+        }
+        notifyAgendaListeners()
+        return result
     }
 
     /**
@@ -99,7 +153,7 @@ class DesktopPluginHost(
      */
     fun installFromJar(jar: File, expectedSha256: String? = null): DesktopPlugin {
         val loaded = JarPluginLoader().load(jar, expectedSha256)
-        return lock.withLock {
+        val result = lock.withLock {
             try {
                 installInternalLocked(loaded.plugin, loaded)
             } catch (t: Throwable) {
@@ -107,6 +161,8 @@ class DesktopPluginHost(
                 throw t
             }
         }
+        notifyAgendaListeners()
+        return result
     }
 
     private fun installInternalLocked(plugin: DesktopPlugin, loaded: LoadedJarPlugin?): DesktopPlugin {
@@ -117,7 +173,7 @@ class DesktopPluginHost(
         if (installed.containsKey(id)) {
             throw DesktopPluginException(id, "插件已安装：$id")
         }
-        if (plugin.requiresApi > DESKTOP_API_VERSION) {
+        if (plugin.requiresApi < 1 || plugin.requiresApi > DESKTOP_API_VERSION) {
             val error = DesktopPluginException(
                 id,
                 "requiresApi=${plugin.requiresApi}，宿主桌面 API=$DESKTOP_API_VERSION",
@@ -176,25 +232,31 @@ class DesktopPluginHost(
     }
 
     /** 卸载插件；未安装返回 false。卸载失败只记录，不阻断注册撤销。 */
-    fun uninstall(id: String): Boolean = lock.withLock {
-        val holder = installed[id] ?: return@withLock false
-        val scope = scopes[id]
-        if (scope != null) {
-            runCatching { holder.plugin.uninstall(scope) }
-                .onFailure {
-                    failures[id] = it
-                    safeError("desktop plugin uninstall hook failed: $id", it)
-                }
-            scope.revokeAll()
+    fun uninstall(id: String): Boolean {
+        val removed = lock.withLock {
+            val holder = installed[id] ?: return@withLock false
+            val scope = scopes[id]
+            if (scope != null) {
+                runCatching { holder.plugin.uninstall(scope) }
+                    .onFailure {
+                        failures[id] = it
+                        safeError("desktop plugin uninstall hook failed: $id", it)
+                    }
+                scope.revokeAll()
+            }
+            installed.remove(id)
+            scopes.remove(id)
+            runCatching { holder.loaded?.classLoader?.close() }
+                .onFailure { safeWarn("desktop plugin classloader close failed: $id", it) }
+            runCatching { store.write(recordsLocked()) }
+                .onFailure { safeError("installed.json 写入失败", it) }
+            runCatching { logger.info("desktop plugin uninstalled: $id") }
+            true
         }
-        installed.remove(id)
-        scopes.remove(id)
-        runCatching { holder.loaded?.classLoader?.close() }
-            .onFailure { safeWarn("desktop plugin classloader close failed: $id", it) }
-        runCatching { store.write(recordsLocked()) }
-            .onFailure { safeError("installed.json 写入失败", it) }
-        runCatching { logger.info("desktop plugin uninstalled: $id") }
-        true
+        if (removed) {
+            notifyAgendaListeners()
+        }
+        return removed
     }
 
     fun isInstalled(id: String): Boolean = lock.withLock { installed.containsKey(id) }
@@ -212,6 +274,8 @@ class DesktopPluginHost(
                     displayName = holder.plugin.displayName,
                     serviceCount = providers.count { it.value == id },
                     navCount = navOwners.count { it.value == id },
+                    panelCount = panelOwners.count { it.value == id },
+                    agendaProviderCount = agendaOwners.count { it.value == id },
                 )
             }
             .sortedBy { it.record.id }
@@ -221,9 +285,60 @@ class DesktopPluginHost(
 
     fun navConflicts(): List<NavConflict> = lock.withLock { navConflicts.toList() }
 
+    fun panelConflicts(): List<PanelConflict> = lock.withLock { panelConflicts.toList() }
+
+    fun agendaConflicts(): List<AgendaConflict> = lock.withLock { agendaConflicts.toList() }
+
     fun failures(): Map<String, Throwable> = lock.withLock { failures.toMap() }
 
     fun navEntries(): List<DesktopNavItem> = lock.withLock { navEntriesLocked() }
+
+    fun panelEntries(): List<RegisteredDesktopPanel> = lock.withLock { panelEntriesLocked() }
+
+    /**
+     * 采集所有已注册插件的待办 / DDL。
+     *
+     * 单个提供者抛异常会被捕获并记录日志，不影响宿主和其他插件的日程聚合。
+     */
+    fun agendaItems(): List<ContributedAgendaItem> {
+        val snapshots = lock.withLock {
+            agendaProviders.entries.mapNotNull { (providerId, provider) ->
+                val owner = agendaOwners[providerId] ?: return@mapNotNull null
+                AgendaProviderSnapshot(owner, providerId, provider)
+            }
+        }
+        val collected = ArrayList<ContributedAgendaItem>()
+        for (snapshot in snapshots) {
+            val items = runCatching { snapshot.provider.items() }
+                .onFailure {
+                    safeWarn(
+                        "desktop agenda provider failed: plugin=${snapshot.pluginId} provider=${snapshot.providerId}",
+                        it,
+                    )
+                }
+                .getOrNull()
+                ?: continue
+            for (item in items) {
+                if (item.id.isBlank() || item.title.isBlank()) continue
+                collected += ContributedAgendaItem(
+                    pluginId = snapshot.pluginId,
+                    providerId = snapshot.providerId,
+                    item = item,
+                )
+            }
+        }
+        return collected.sortedWith(
+            compareBy<ContributedAgendaItem> { it.item.dueMillis }
+                .thenBy { it.item.id }
+                .thenBy { it.pluginId },
+        )
+    }
+
+    /** 监听插件待办 / DDL 变更（安装、卸载或插件主动调用 `agenda.notifyChanged()`）。 */
+    fun addAgendaChangeListener(listener: () -> Unit): AutoCloseable {
+        agendaListeners += listener
+        return AutoCloseable { agendaListeners.remove(listener) }
+    }
 
     /**
      * 停止宿主：撤销注册、关闭 classloader、清理内存状态。
@@ -247,7 +362,10 @@ class DesktopPluginHost(
             failures.clear()
             conflicts.clear()
             navConflicts.clear()
+            panelConflicts.clear()
+            agendaConflicts.clear()
         }
+        notifyAgendaListeners()
     }
 
     override fun close() = stop()
@@ -257,6 +375,19 @@ class DesktopPluginHost(
 
     private fun navEntriesLocked(): List<DesktopNavItem> =
         navItems.values.sortedWith(compareBy<DesktopNavItem> { it.order }.thenBy { it.id })
+
+    private fun panelEntriesLocked(): List<RegisteredDesktopPanel> =
+        panelItems.values
+            .sortedWith(compareBy<DesktopPanelEntry> { it.order }.thenBy { it.id })
+            .mapNotNull { entry ->
+                val ownerId = panelOwners[entry.id] ?: return@mapNotNull null
+                val ownerName = installed[ownerId]?.plugin?.displayName ?: ownerId
+                RegisteredDesktopPanel(
+                    pluginId = ownerId,
+                    pluginName = ownerName,
+                    entry = entry,
+                )
+            }
 
     private fun putNav(pluginId: String, item: DesktopNavItem) {
         if (item.id.isBlank()) return
@@ -272,6 +403,57 @@ class DesktopPluginHost(
         } else {
             navItems[item.id] = previous
             if (previousOwner == null) navOwners.remove(item.id) else navOwners[item.id] = previousOwner
+        }
+    }
+
+    private fun putPanel(pluginId: String, entry: DesktopPanelEntry) {
+        if (entry.id.isBlank()) return
+        panelItems[entry.id] = entry
+        panelOwners[entry.id] = pluginId
+    }
+
+    private fun undoPanel(
+        pluginId: String,
+        entry: DesktopPanelEntry,
+        previous: DesktopPanelEntry?,
+        previousOwner: String?,
+    ) {
+        if (panelOwners[entry.id] != pluginId) return
+        if (previous == null) {
+            panelItems.remove(entry.id)
+            panelOwners.remove(entry.id)
+        } else {
+            panelItems[entry.id] = previous
+            if (previousOwner == null) panelOwners.remove(entry.id) else panelOwners[entry.id] = previousOwner
+        }
+    }
+
+    private fun putAgenda(pluginId: String, providerId: String, provider: DesktopAgendaProvider) {
+        if (providerId.isBlank()) return
+        agendaProviders[providerId] = provider
+        agendaOwners[providerId] = pluginId
+    }
+
+    private fun undoAgenda(
+        pluginId: String,
+        providerId: String,
+        previous: DesktopAgendaProvider?,
+        previousOwner: String?,
+    ) {
+        if (agendaOwners[providerId] != pluginId) return
+        if (previous == null) {
+            agendaProviders.remove(providerId)
+            agendaOwners.remove(providerId)
+        } else {
+            agendaProviders[providerId] = previous
+            if (previousOwner == null) agendaOwners.remove(providerId) else agendaOwners[providerId] = previousOwner
+        }
+    }
+
+    private fun notifyAgendaListeners() {
+        for (listener in agendaListeners) {
+            runCatching { listener() }
+                .onFailure { safeWarn("desktop agenda listener failed", it) }
         }
     }
 
@@ -347,7 +529,7 @@ class DesktopPluginHost(
         override val nav: DesktopNavRegistry = object : DesktopNavRegistry {
             override fun register(item: DesktopNavItem) {
                 lock.withLock {
-                    if (revoked) return@withLock
+                    if (revoked || item.id.isBlank()) return@withLock
                     val existingOwner = navOwners[item.id]
                     if (existingOwner != null && existingOwner != pluginId) {
                         navConflicts += NavConflict(item.id, existingOwner, pluginId)
@@ -364,6 +546,63 @@ class DesktopPluginHost(
             }
 
             override fun entries(): List<DesktopNavItem> = this@DesktopPluginHost.navEntries()
+        }
+
+        override val panels: DesktopPanelRegistry = object : DesktopPanelRegistry {
+            override fun register(panel: DesktopPanelEntry) {
+                lock.withLock {
+                    if (revoked || panel.id.isBlank()) return@withLock
+                    val existingOwner = panelOwners[panel.id]
+                    if (existingOwner != null && existingOwner != pluginId) {
+                        panelConflicts += PanelConflict(panel.id, existingOwner, pluginId)
+                        safeWarn(
+                            "panel conflict: ${panel.id} kept by $existingOwner, rejected $pluginId",
+                        )
+                        return@withLock
+                    }
+                    val previous = panelItems[panel.id]
+                    val previousOwner = existingOwner
+                    if (!addUndo { undoPanel(pluginId, panel, previous, previousOwner) }) return@withLock
+                    putPanel(pluginId, panel)
+                }
+            }
+
+            override fun entries(): List<DesktopPanelEntry> =
+                this@DesktopPluginHost.panelEntries().map { it.entry }
+        }
+
+        override val agenda: DesktopAgendaRegistry = object : DesktopAgendaRegistry {
+            override fun register(providerId: String, provider: DesktopAgendaProvider) {
+                var registered = false
+                lock.withLock {
+                    if (revoked || providerId.isBlank()) return@withLock
+                    val existingOwner = agendaOwners[providerId]
+                    if (existingOwner != null && existingOwner != pluginId) {
+                        agendaConflicts += AgendaConflict(providerId, existingOwner, pluginId)
+                        safeWarn(
+                            "agenda conflict: $providerId kept by $existingOwner, rejected $pluginId",
+                        )
+                        return@withLock
+                    }
+                    val previous = agendaProviders[providerId]
+                    val previousOwner = existingOwner
+                    if (!addUndo { undoAgenda(pluginId, providerId, previous, previousOwner) }) return@withLock
+                    putAgenda(pluginId, providerId, provider)
+                    registered = true
+                }
+                if (registered && !lock.isHeldByCurrentThread) {
+                    notifyAgendaListeners()
+                }
+            }
+
+            override fun notifyChanged() {
+                if (!revoked && !lock.isHeldByCurrentThread) {
+                    notifyAgendaListeners()
+                }
+            }
+
+            override fun items(): List<DesktopAgendaItem> =
+                this@DesktopPluginHost.agendaItems().map { it.item }
         }
 
         fun revokeAll() {

@@ -1,8 +1,9 @@
 plugins {
     id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
-// 桌面插件宿主：只负责 JAR 装载、服务注册与回滚；不依赖 Compose/Android。
+// 桌面插件宿主：只负责 JAR 装载、服务/面板/日程注册与回滚；Compose 运行时仅 compileOnly。
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
@@ -13,6 +14,8 @@ dependencies {
     implementation project(':core-api')
     implementation project(':plugin-resolver')
     implementation 'com.google.code.gson:gson:2.8.9'
+    compileOnly 'androidx.compose.runtime:runtime:1.12.1'
+    testImplementation 'androidx.compose.runtime:runtime:1.12.1'
     testImplementation 'junit:junit:4.13.2'
 }
 

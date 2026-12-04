@@ -3,10 +3,14 @@ package com.stupidtree.hita.desktop.api
 /**
  * 桌面插件契约版本。
  *
- * 破坏 [DesktopPlugin]、[DesktopPluginContext]、[DesktopNavRegistry] 的公开签名时递增；
- * 纯加法不需要递增。与 Android 的 `HITA_API_VERSION` 独立。
+ * - v1：服务提供/消费（`ServiceKey`）与导航元数据（[DesktopNavItem]）。
+ * - v2：新增交互式 Compose UI 面板（[DesktopPanelRegistry]）、今日日程 / DDL 贡献点
+ *   （[DesktopAgendaRegistry]）以及宿主课表导入服务（[DesktopTimetableImporter]）；
+ *   完全向后兼容 `requiresApi = 1` 的旧桌面插件。
+ *
+ * 破坏公开契约或引入新能力基线时递增，与 Android 的 `HITA_API_VERSION` 独立。
  */
-const val DESKTOP_API_VERSION = 1
+const val DESKTOP_API_VERSION = 2
 
 /**
  * 一个纯 JVM 桌面插件。

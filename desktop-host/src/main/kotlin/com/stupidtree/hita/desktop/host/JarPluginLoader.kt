@@ -59,12 +59,13 @@ class JarPluginLoader(
                 "JAR 插件清单 type 必须是 jar，实际为 ${manifest.type}",
             )
         }
-        if (manifest.requiresApi > DESKTOP_API_VERSION) {
+        if (manifest.requiresApi < 1 || manifest.requiresApi > DESKTOP_API_VERSION) {
             throw DesktopPluginException(
                 manifest.id.value,
                 "requiresApi=${manifest.requiresApi}，宿主桌面 API=$DESKTOP_API_VERSION",
             )
         }
+        verifyNoBundledHostClasses(jar, manifest.id.value)
         val entryClass = manifest.entryClass?.takeIf { it.isNotBlank() }
             ?: throw DesktopPluginException(manifest.id.value, "JAR 清单缺少 entryClass")
 
@@ -112,6 +113,23 @@ class JarPluginLoader(
         }
     }
 
+    private fun verifyNoBundledHostClasses(jar: File, pluginId: String) {
+        JarFile(jar).use { file ->
+            val entries = file.entries()
+            while (entries.hasMoreElements()) {
+                val name = entries.nextElement().name
+                if (!name.endsWith(".class")) continue
+                val forbidden = FORBIDDEN_BUNDLED_PREFIXES.firstOrNull { name.startsWith(it) }
+                if (forbidden != null) {
+                    throw DesktopPluginException(
+                        pluginId,
+                        "插件 JAR 不得打包宿主契约或 Compose 运行时类（检测到 $name）；请改用 compileOnly 依赖",
+                    )
+                }
+            }
+        }
+    }
+
     /**
      * 只约束直接父加载器的类解析：放行契约与运行时包，其它包从 JAR 子加载器解析。
      *
@@ -135,9 +153,19 @@ class JarPluginLoader(
             "com.stupidtree.hita.api.",
             "com.google.gson.",
             "kotlin.",
+            "kotlinx.coroutines.",
+            "androidx.compose.",
+            "org.jetbrains.compose.",
             "java.",
             "javax.",
             "org.jetbrains.annotations.",
+        )
+
+        private val FORBIDDEN_BUNDLED_PREFIXES = listOf(
+            "com/stupidtree/hita/desktop/api/",
+            "com/stupidtree/hita/api/",
+            "androidx/compose/",
+            "org/jetbrains/compose/",
         )
 
         fun sha256(file: File): String {

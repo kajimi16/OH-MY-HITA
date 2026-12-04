@@ -33,6 +33,13 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 
+tasks.withType(Test).configureEach {
+    dependsOn ':sample-desktop-plugin:jar'
+    systemProperty 'samplePluginJar',
+        rootProject.project(':sample-desktop-plugin')
+            .layout.buildDirectory.file('libs/sample-desktop-plugin.jar').get().asFile.absolutePath
+}
+
 def buildInfoDir = layout.buildDirectory.dir('generated/desktop-build-info')
 def generateBuildInfo = tasks.register('generateBuildInfo') {
     group = 'build'
@@ -147,6 +154,44 @@ tasks.register('smokePlugins', JavaExec) {
         '--screenshot-empty', 'desktop-app/build/smoke/plugins-uninstalled.png'
     doFirst {
         delete layout.buildDirectory.dir('smoke-xdg')
+    }
+}
+
+// v2 UI 插件面板与今日日程 smoke：真实从 JAR 类加载器渲染示例插件面板并校验无崩溃。
+tasks.register('smokePluginPanel', JavaExec) {
+    group = 'verification'
+    description = 'Installs sample-desktop-plugin.jar, renders its v2 Compose UI panel tab, and screenshots it.'
+    dependsOn tasks.named('classes'), tasks.named('stageSamplePlugin')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.stupidtree.hita.desktop.MainKt'
+    workingDir = rootProject.projectDir
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    environment 'XDG_DATA_HOME', layout.buildDirectory.dir('smoke-panel-xdg').get().asFile.absolutePath
+    args '--smoke',
+        '--tab', 'today',
+        '--install-jar', stagedSamplePlugin.get().asFile.absolutePath,
+        '--panel', 'sample.panel',
+        '--screenshot', 'desktop-app/build/smoke/sample-panel.png'
+    doFirst {
+        delete layout.buildDirectory.dir('smoke-panel-xdg')
+    }
+}
+
+tasks.register('smokeTodayAgenda', JavaExec) {
+    group = 'verification'
+    description = 'Installs sample-desktop-plugin.jar and screenshots the Today Agenda tab with plugin DDL.'
+    dependsOn tasks.named('classes'), tasks.named('stageSamplePlugin')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.stupidtree.hita.desktop.MainKt'
+    workingDir = rootProject.projectDir
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    environment 'XDG_DATA_HOME', layout.buildDirectory.dir('smoke-today-xdg').get().asFile.absolutePath
+    args '--smoke',
+        '--tab', 'today',
+        '--install-jar', stagedSamplePlugin.get().asFile.absolutePath,
+        '--screenshot', 'desktop-app/build/smoke/today-agenda.png'
+    doFirst {
+        delete layout.buildDirectory.dir('smoke-today-xdg')
     }
 }
 

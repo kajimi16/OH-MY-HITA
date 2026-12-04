@@ -71,8 +71,9 @@ data class DesktopConfig(
 
         const val TAB_TIMETABLE = 0
         const val TAB_PLUGINS = 1
+        const val TAB_TODAY = 2
         const val DEFAULT_TAB = TAB_TIMETABLE
-        val VALID_TAB_RANGE = TAB_TIMETABLE..TAB_PLUGINS
+        val VALID_TAB_RANGE = TAB_TIMETABLE..TAB_TODAY
 
         private fun normalizeDimension(value: Int, defaultValue: Int, min: Int, max: Int): Int {
             if (value <= 0) return defaultValue

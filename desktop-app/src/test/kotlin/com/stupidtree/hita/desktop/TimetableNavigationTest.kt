@@ -106,6 +106,10 @@ class TimetableNavigationTest {
             resolveShortcutAction(Key.Two, false, true, false, false, DesktopConfig.TAB_TIMETABLE),
         )
         assertEquals(
+            TimetableShortcutAction.SWITCH_TAB_TODAY,
+            resolveShortcutAction(Key.Three, true, false, false, false, DesktopConfig.TAB_TIMETABLE),
+        )
+        assertEquals(
             TimetableShortcutAction.TOGGLE_SHORTCUT_HELP,
             resolveShortcutAction(Key.F1, false, false, false, false, DesktopConfig.TAB_TIMETABLE),
         )
