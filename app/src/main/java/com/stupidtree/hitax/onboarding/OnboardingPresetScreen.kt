@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -310,10 +311,15 @@ private fun BottomBar(state: OnboardingUiState, onApply: () -> Unit, onSkip: () 
         Button(
             onClick = onApply,
             enabled = state.selectedId != null && !state.applying && !state.loading,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             shape = RoundedCornerShape(18.dp),
         ) {
-            Text("应用并开始", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "应用并开始",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                softWrap = true,
+            )
         }
         TextButton(
             onClick = onSkip,

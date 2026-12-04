@@ -1,7 +1,6 @@
 package com.stupidtree.hita.kernel
 
 import com.stupidtree.hita.api.Plugin
-import dalvik.system.DexClassLoader
 import java.io.File
 import java.security.MessageDigest
 
@@ -15,6 +14,7 @@ class PluginLoader(
     private val host: PluginHost,
     private val hostClassLoader: ClassLoader = PluginLoader::class.java.classLoader!!,
     private val logger: (message: String, error: Throwable?) -> Unit = { _, _ -> },
+    private val classLoaderRegistry: DexClassLoaderRegistry = sharedClassLoaderRegistry,
 ) {
 
     /**
@@ -52,38 +52,67 @@ class PluginLoader(
             }
         }
         require(dexFile.isFile) { "plugin dex missing: ${dexFile.absolutePath}" }
-        optimizedDir.mkdirs()
 
-        val loader = DexClassLoader(
-            dexFile.absolutePath,
-            optimizedDir.absolutePath,
-            null,
-            hostClassLoader,
+        val dexSha = sha256(dexFile)
+        val initialKeyId = meta?.id ?: descriptor?.id ?: entryClassName
+        val acquired = classLoaderRegistry.acquire(
+            pluginId = initialKeyId,
+            codeFile = dexFile,
+            sha256 = dexSha,
+            optimizedDir = optimizedDir,
+            parent = hostClassLoader,
+            sdkInt = sdkInt,
         )
+        val loader = acquired.classLoader
+        var activeKey = acquired.key
+
+        fun releaseNewLoaderOnFailure() {
+            if (!acquired.reused) {
+                classLoaderRegistry.releaseIfMatches(activeKey)
+            }
+        }
 
         val clazz = try {
             Class.forName(entryClassName, true, loader)
         } catch (e: LinkageError) {
+            releaseNewLoaderOnFailure()
             val error = IllegalStateException("插件与宿主 API 不兼容（可能是 api 版本不匹配）：$entryClassName", e)
             host.reject(meta?.id ?: entryClassName, error, PluginFailurePhase.LOAD)
             throw error
         } catch (e: ClassNotFoundException) {
+            releaseNewLoaderOnFailure()
             val error = IllegalStateException("插件中找不到入口类：$entryClassName", e)
             host.reject(meta?.id ?: entryClassName, error, PluginFailurePhase.LOAD)
             throw error
+        } catch (t: Throwable) {
+            releaseNewLoaderOnFailure()
+            throw t
         }
 
         val plugin = try {
             clazz.getDeclaredConstructor().newInstance() as Plugin
         } catch (e: ClassCastException) {
+            releaseNewLoaderOnFailure()
             val error = IllegalStateException("入口类未实现 Plugin 接口：$entryClassName", e)
             host.reject(meta?.id ?: entryClassName, error, PluginFailurePhase.LOAD)
             throw error
+        } catch (t: Throwable) {
+            releaseNewLoaderOnFailure()
+            throw t
+        }
+
+        if (plugin.id != initialKeyId) {
+            classLoaderRegistry.rekey(initialKeyId, plugin.id)
+            activeKey = activeKey.copy(pluginId = plugin.id)
         }
 
         host.install(plugin, descriptor ?: PluginDescriptor(plugin.id))
         host.failures()[plugin.id]?.let { failure ->
+            releaseNewLoaderOnFailure()
             throw IllegalStateException("插件 ${plugin.id} 装载失败", failure)
+        }
+        host.registerCleanupHook(plugin.id) {
+            classLoaderRegistry.release(plugin.id)
         }
         if (host.isInstalled(plugin.id)) {
             logger("runtime plugin installed: ${plugin.id}", null)
@@ -94,6 +123,9 @@ class PluginLoader(
     }
 
     companion object {
+        /** 进程级 DEX ClassLoader 生命周期注册表，避免重复装载与未控 GC 回收。 */
+        val sharedClassLoaderRegistry: DexClassLoaderRegistry = DexClassLoaderRegistry()
+
         /** 计算文件 sha256，用于校验下载到的插件。 */
         fun sha256(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")

@@ -69,6 +69,8 @@ class PluginHost(
     private val hookLock = Any()
     private val pluginToolBindings = LinkedHashMap<String, PluginToolBinding>()
     private val toolLock = Any()
+    private val pluginCleanupHooks = LinkedHashMap<String, MutableList<() -> Unit>>()
+    private val cleanupLock = Any()
 
     data class PluginToolBinding(
         val pluginId: String,
@@ -242,15 +244,36 @@ class PluginHost(
     /** 插件已提交但仍在等待 requires 中的服务。 */
     fun isWaiting(pluginId: String): Boolean = pendingPlugins.containsKey(pluginId)
 
+    /** 注册插件卸载后的宿主清理钩子（例如释放动态 DexClassLoader 句柄）。 */
+    fun registerCleanupHook(pluginId: String, onUninstall: () -> Unit) {
+        synchronized(cleanupLock) {
+            pluginCleanupHooks.getOrPut(pluginId) { mutableListOf() } += onUninstall
+        }
+    }
+
+    private fun runCleanupHooks(pluginId: String) {
+        val hooks = synchronized(cleanupLock) { pluginCleanupHooks.remove(pluginId) } ?: return
+        hooks.forEach { hook ->
+            runCatching(hook).onFailure { logger("plugin cleanup hook failed: $pluginId", it) }
+        }
+    }
+
     /** [purgeData] 为真时先让插件清理自己的持久化数据，再撤销注册。 */
     fun uninstall(pluginId: String, purgeData: Boolean = false) {
         if (pendingPlugins.remove(pluginId) != null) {
             waitingPlugins.remove(pluginId)
+            runCleanupHooks(pluginId)
             logger("plugin cancelled while waiting: $pluginId", null)
             return
         }
-        val plugin = installedPlugins[pluginId] ?: return
-        val scope = scopes[pluginId] ?: return
+        val plugin = installedPlugins[pluginId] ?: run {
+            runCleanupHooks(pluginId)
+            return
+        }
+        val scope = scopes[pluginId] ?: run {
+            runCleanupHooks(pluginId)
+            return
+        }
         if (purgeData) {
             runPurgeHook(pluginId, plugin)
         }
@@ -269,6 +292,7 @@ class PluginHost(
         failures.remove(pluginId)
         failurePhases.remove(pluginId)
         rebuildAvailableServices()
+        runCleanupHooks(pluginId)
         drainPending()
     }
 
