@@ -95,6 +95,26 @@ Fork / 分支 ──PR / push──▶ Dev build & 隐私/架构门禁 ──▶
 
 ---
 
+## 空壳 APK（可选构建）
+
+默认 Debug / Release **保留兼容打包**，不改变现有用户升级和 HITA-L / HITA_CUTE 的旧课表回退。市场里的「卸载」只停用内置插件；不能从已安装的 APK 中删除它的代码或系统组件。要构建不携带旧插件实现的宿主，请使用：
+
+```bash
+./gradlew -PhitaSlimHost=true :app:verifyHostPackaging :app:assembleDebug :app:assembleRelease
+```
+
+此模式不打包 `:plugin-hita`、`:plugin-resource`。首次使用可从插件市场选择并安装整合包。未安装依赖时相应功能会显示占位；旧预设没有内置今日/时间表 UI 回退，也不包含旧桌面课表小组件与旧课程资源 Activity。与兼容包使用同一应用 ID；不要把空壳包当作想保留这些旧能力的无差别升级。签名按原有规则；未配置发布密钥时 Release APK 不签名。
+
+| 模块 | 与 Android 宿主的关系 |
+| --- | --- |
+| `:plugin-hita` | 兼容包仅 `runtimeOnly`；HITA-L / HITA_CUTE 的今日与时间表有反射回退，合并清单提供旧课表窗口与小组件。空壳排除。 |
+| `:plugin-resource` | 兼容包仅 `runtimeOnly`；合并清单提供旧课程资料管理界面，宿主调用走 `ResourceDataService` / `ResourceUiService`。空壳排除，运行时市场能力仍可安装。 |
+| `:plugin-eas`、`:plugin-user`、`:plugin-campus`、`:plugin-todo`、`:theta` | 独立插件模块。不在宿主的直接打包依赖中；通过已注册的 API 服务供宿主使用。 |
+| `:plugin-campus-ui`、`:plugin-todo-ui`、`:plugin-apk-sample`、`:plugin-ui-sample` | 独立 UI APK 或样例。保留 Gradle 模块供构建和市场安装，不并入宿主。 |
+| `:plugin-resolver`、`:replica-cakeni`、`:legacy-hitalite` | 宿主直接使用依赖解析、Cakeni 和 Lite 壳实现；不是可移除的旧 `runtimeOnly` 依赖。 |
+
+市场索引、内置装配清单、插件 API 与桌面端配置不随构建开关改变。
+
 ## 已知限制
 
 * **教务与校园数据**：深圳校区已真实验证成绩、空教室、培养方案、教师检索与门户通知；深圳教务考试使用非公开查询接口，失败时保留本地考试备忘录，不伪造时间。

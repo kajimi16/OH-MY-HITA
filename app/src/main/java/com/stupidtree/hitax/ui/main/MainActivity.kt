@@ -25,6 +25,7 @@ import androidx.viewpager.widget.ViewPager.OnPageChangeListener
 import com.stupidtree.component.data.DataState
 import com.stupidtree.hita.api.NavEntry
 import com.stupidtree.hitax.HApplication
+import com.stupidtree.hitax.BuildConfig
 import com.stupidtree.hitax.R
 import com.stupidtree.hitax.databinding.ActivityMainBinding
 import com.stupidtree.hitax.market.PluginMarketViewModel
@@ -543,14 +544,14 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
     /**
      * 兼容 HITA-L / HITA_CUTE 的今日与时间表。
      *
-     * 前置条件：host 已完成启动恢复，APK 已打包 :plugin-hita。
+     * 前置条件：host 已完成启动恢复且为兼容包；空壳包保留当前运行时插件，不尝试旧内置回退。
      * 后置条件：`hita.timeline` 缺失时，卸载同 id 的 headless core，装入内置 HitaPlugin；
      * 两个 tab 由该插件的资源完整提供。
      * 不变式：已有 `hita.timeline` 时不触碰 host；失败只记录日志，保留不可用占位页。
      * 违约处理：反射失败视为该兼容路径不可用，不阻断主界面。
      */
     private fun ensureLegacyTimetableTabs(host: com.stupidtree.hita.kernel.PluginHost) {
-        if (!isHitaLFamily()) return
+        if (BuildConfig.HITA_SLIM_HOST || !isHitaLFamily()) return
         val pluginId = "com.stupidtree.hitax.timetable"
         if (host.tabs.find("hita.timeline") != null) return
         Log.i("MainActivity", "legacy timetable tabs missing; loading builtin HitaPlugin")
