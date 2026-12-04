@@ -90,6 +90,7 @@ class DesktopPluginHostTest {
             host.install(failing)
         }
         assertTrue(error.message!!.contains("插件安装失败"))
+        assertTrue(error.message!!.contains("IllegalStateException: intentional install failure"))
 
         assertEquals(1, failing.uninstallCalls.get())
         assertNull(host.service(key))
@@ -97,6 +98,23 @@ class DesktopPluginHostTest {
         assertFalse(host.isInstalled("com.example.failing"))
         assertTrue(host.records().isEmpty())
         assertTrue(host.failures().containsKey("com.example.failing"))
+    }
+
+    @Test
+    fun failedInstallSurfacesNestedLinkageErrorRootCause() {
+        val host = host()
+        val plugin = object : DesktopPlugin {
+            override val id = "com.example.linkage"
+            override val displayName = "Linkage Plugin"
+            override fun install(ctx: DesktopPluginContext) {
+                throw RuntimeException("wrapper", NoClassDefFoundError("java/net/http/HttpClient"))
+            }
+        }
+        val error = assertThrows(DesktopPluginException::class.java) {
+            host.install(plugin)
+        }
+        assertTrue(error.message!!.contains("插件安装失败：Linkage Plugin"))
+        assertTrue(error.message!!.contains("NoClassDefFoundError: java/net/http/HttpClient"))
     }
 
     @Test

@@ -78,8 +78,9 @@ compose.desktop {
 
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)
-            // sqlite-jdbc 需要 java.sql；Gson 反序列化 Kotlin DTO 依赖 sun.misc.Unsafe。
-            modules('java.sql', 'jdk.unsupported')
+            // sqlite-jdbc 需要 java.sql；Gson 反序列化 Kotlin DTO 依赖 sun.misc.Unsafe；
+            // 官方桌面插件（教务/作业/成绩/AI）依赖 java.net.http.HttpClient、TLS EC 与中文字符集。
+            modules('java.sql', 'jdk.unsupported', 'java.net.http', 'jdk.crypto.ec', 'jdk.charsets')
             packageName = 'ohmyhita-desktop'
             packageVersion = desktopPackageVersion
             description = 'OH-MY-HITA Desktop'

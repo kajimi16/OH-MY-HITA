@@ -224,7 +224,10 @@ class DesktopPluginHost(
         installed.remove(plugin.id)
         loaded?.classLoader?.let { runCatching { it.close() } }
         val error = if (cause is DesktopPluginException) cause else {
-            DesktopPluginException(plugin.id, "$message：${plugin.displayName}", cause)
+            val root = generateSequence(cause) { it.cause }.last()
+            val rootMessage = root.message?.trim()?.takeIf { it.isNotEmpty() }?.take(160)
+            val detail = if (rootMessage != null) "${root.javaClass.simpleName}: $rootMessage" else root.javaClass.simpleName
+            DesktopPluginException(plugin.id, "$message：${plugin.displayName}（$detail）", cause)
         }
         failures[plugin.id] = error
         safeError("desktop plugin install failed: ${plugin.id}", error)
