@@ -24,10 +24,79 @@ API_BASE = f"https://api.github.com/repos/{REPO}"
 DEFAULT_OUTPUT = os.path.join("portal", "public", "data", "community-data.json")
 DEFAULT_PLUGINS_OUTPUT = os.path.join("portal", "public", "data", "plugins-data.json")
 MIRROR_LATEST_URL = "https://ani2-ext.kajimi.cc/hita/releases/oh-my-hita-latest.apk"
+DEFAULT_HOST_API_VERSION = 15
+DEFAULT_DESKTOP_API_VERSION = 2
+VALID_TRUST_TIERS = ("official", "verified", "community")
+OFFICIAL_REPO_PREFIXES = (
+    "https://github.com/oh-my-hita/",
+    "https://github.com/kajimi16/oh-my-hita",
+)
 REGISTRY_INDEX_URLS = (
     "https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json",
     "https://raw.githubusercontent.com/oh-my-hita/registry/master/registry/index.json",
 )
+
+
+def detect_desktop_api_version(root: Path = Path(__file__).resolve().parents[1]) -> int:
+    """从 desktop-api 的 DesktopPlugin.kt 读取 DESKTOP_API_VERSION，缺失时回退默认值。"""
+    plugin_kt = (
+        root
+        / "desktop-api"
+        / "src"
+        / "main"
+        / "kotlin"
+        / "com"
+        / "stupidtree"
+        / "hita"
+        / "desktop"
+        / "api"
+        / "DesktopPlugin.kt"
+    )
+    if plugin_kt.is_file():
+        try:
+            content = plugin_kt.read_text(encoding="utf-8")
+            match = re.search(r"\bconst\s+val\s+DESKTOP_API_VERSION\s*=\s*(\d+)", content)
+            if match:
+                return int(match.group(1))
+        except OSError:
+            pass
+    return DEFAULT_DESKTOP_API_VERSION
+
+
+def _safe_https_url(value: Any) -> str:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned.startswith("https://"):
+            return cleaned
+    return ""
+
+
+def _normalize_sha256(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if cleaned.lower().startswith("sha256:"):
+        cleaned = cleaned.split(":", 1)[1].strip()
+    return cleaned.lower() or None
+
+
+def resolve_trust_tier(item: Dict[str, Any], repo: str = "") -> str:
+    """解析三级信任等级（official / verified / community），兼容旧版无 trust 字段索引。"""
+    for field in ("trustTier", "trust"):
+        raw_tier = item.get(field)
+        if isinstance(raw_tier, str):
+            normalized = raw_tier.strip().lower()
+            if normalized in VALID_TRUST_TIERS:
+                return normalized
+    if item.get("catalogSample"):
+        return "official"
+    repo_lower = (repo or "").strip().lower().rstrip("/")
+    if repo_lower:
+        for prefix in OFFICIAL_REPO_PREFIXES:
+            norm_prefix = prefix.rstrip("/")
+            if repo_lower == norm_prefix or repo_lower.startswith(norm_prefix + "/"):
+                return "official"
+    return "community"
 
 
 def api_get(path: str, token: Optional[str], repo: str = REPO) -> Any:
@@ -531,7 +600,10 @@ def merge_contributors(
     return contributors
 
 
-def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
+def build_snapshot(
+    token: Optional[str],
+    plugin_catalog: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     roadmap_issue: Optional[Dict[str, Any]] = None
     tasks: List[Dict[str, Any]] = []
     all_closed_prs: List[Dict[str, Any]] = []
@@ -656,6 +728,9 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
 
     stages = compute_stages(tasks)
 
+    desktop_api_version = detect_desktop_api_version()
+    catalog = plugin_catalog if plugin_catalog is not None else build_market_catalog()
+
     return {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repo": REPO,
@@ -678,19 +753,26 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
             "goodFirstAvailable": sum(
                 1 for t in tasks if t["status"] == "available" and t["difficulty"] == "good-first"
             ),
-            "hostApiVersion": 15,
-            "desktopApiVersion": 1,
+            "hostApiVersion": DEFAULT_HOST_API_VERSION,
+            "desktopApiVersion": desktop_api_version,
         },
         "stages": stages,
         "tracks": tracks_summary,
         "tasks": tasks,
         "contributors": contributors,
-        "pluginCatalog": build_market_catalog(),
+        "pluginCatalog": catalog,
     }
 
 
-def normalize_registry_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
+def normalize_registry_snapshot(
+    raw: Dict[str, Any],
+    *,
+    desktop_api_version: Optional[int] = None,
+) -> Dict[str, Any]:
     """Project local/remote v1 and v2 indexes onto the same public catalog."""
+    resolved_desktop_api = (
+        desktop_api_version if desktop_api_version is not None else detect_desktop_api_version()
+    )
     by_key = {}
     defaults = (("plugins", "dex"), ("uiPlugins", "ui"),
                 ("apkPlugins", "apk"), ("desktopPlugins", "jar"))
@@ -711,35 +793,59 @@ def normalize_registry_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
                 continue
             platform = "desktop" if plugin_type == "jar" else "android"
             tier = {"dex": "T1", "ui": "T2", "apk": "T3"}.get(plugin_type)
-            artefact = item.get("artifact")
-            size = artefact.get("size") if isinstance(artefact, dict) else None
+            artefact = item.get("artifact") if isinstance(item.get("artifact"), dict) else {}
+            size = artefact.get("size") or item.get("size") or 0
+            sha256 = _normalize_sha256(artefact.get("sha256") or item.get("sha256"))
+            download_url = _safe_https_url(artefact.get("url") or item.get("url"))
             dependencies = item.get("dependencies") or []
-            repo = item.get("repo") or ""
-            by_key.setdefault((platform, item["id"]), {
+            safe_repo = _safe_https_url(item.get("repo"))
+            trust_tier = resolve_trust_tier(item, safe_repo)
+            raw_provides = [c for c in (item.get("provides") or []) if isinstance(c, str) and c]
+            raw_caps = [c for c in (item.get("capabilities") or []) if isinstance(c, str) and c]
+            provides = list(dict.fromkeys([*raw_provides, *raw_caps]))
+            capabilities = list(dict.fromkeys([*raw_caps, *raw_provides]))
+            min_host_version = (
+                item.get("minHostVersion")
+                or item.get("compatibleHostVersion")
+                or item.get("hostVersion")
+                or None
+            )
+            entry = {
                 "id": item["id"],
                 "name": item.get("name") or item["id"],
                 "version": str(item.get("version") or current.get("version") or ""),
                 "description": item.get("description") or "",
                 "type": plugin_type,
+                "channel": plugin_type,
                 "tier": tier,
                 "platform": platform,
                 "source": "sample" if item.get("catalogSample") else "registry",
+                "trustTier": trust_tier,
                 "minHostApi": item.get("minHostApi") or item.get("requiresApi") or item.get("apiVersion"),
                 "requiresApi": item.get("requiresApi") or item.get("apiVersion"),
+                "minHostVersion": str(min_host_version) if min_host_version else None,
                 "composeVersion": item.get("composeVersion") or None,
-                "size": size or item.get("size") or 0,
+                "entryClass": item.get("entryClass") or None,
+                "size": size,
+                "sha256": sha256,
+                "downloadUrl": download_url,
                 "tags": item.get("tags") or [],
-                "provides": item.get("provides") or item.get("capabilities") or [],
+                "provides": provides,
+                "capabilities": capabilities,
                 "dependencies": [dep for dep in dependencies if isinstance(dep, dict)],
                 "mainTabs": item.get("mainTabs") or [],
-                "repo": repo if isinstance(repo, str) and repo.startswith("https://") else "",
+                "repo": safe_repo,
                 "author": item.get("author") or "OH-MY-HITA",
-            })
+            }
+            if item.get("monorepoDir"):
+                entry["monorepoDir"] = item["monorepoDir"]
+            by_key.setdefault((platform, item["id"]), entry)
 
     all_plugins = list(by_key.values())
     t1_list = [p for p in all_plugins if p["tier"] == "T1"]
     t2_list = [p for p in all_plugins if p["tier"] == "T2"]
     extras = [p for p in all_plugins if p["tier"] not in {"T1", "T2"}]
+    desktop_list = [p for p in all_plugins if p["platform"] == "desktop"]
     presets = []
     for preset in raw.get("presets") or []:
         if not isinstance(preset, dict) or not preset.get("id"):
@@ -758,45 +864,67 @@ def normalize_registry_snapshot(raw: Dict[str, Any]) -> Dict[str, Any]:
             "plugins": preset.get("plugins") or [],
             "tabs": preset.get("tabs") or [],
         })
+    trust_counts = {
+        tier_name: sum(p["trustTier"] == tier_name for p in all_plugins)
+        for tier_name in VALID_TRUST_TIERS
+    }
     return {
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "registryRepo": "oh-my-hita/registry",
         "officialPluginsRepo": "oh-my-hita/official-plugins",
         "summary": {
             "total": len(all_plugins),
+            "androidCount": sum(p["platform"] == "android" for p in all_plugins),
             "t1Count": len(t1_list),
             "t2Count": len(t2_list),
             "t3Count": sum(p["tier"] == "T3" for p in extras),
-            "desktopCount": sum(p["platform"] == "desktop" for p in all_plugins),
+            "desktopCount": len(desktop_list),
+            "desktopRegistryCount": sum(p["source"] == "registry" for p in desktop_list),
+            "desktopSampleCount": sum(p["source"] == "sample" for p in desktop_list),
+            "trustCounts": trust_counts,
             "presetCount": len(presets),
-            "hostApiVersion": 15,
-            "desktopApiVersion": 1,
+            "presetNames": [p["id"] for p in presets],
+            "hostApiVersion": DEFAULT_HOST_API_VERSION,
+            "desktopApiVersion": resolved_desktop_api,
         },
         "t1Plugins": t1_list,
         "t2Plugins": t2_list,
         "extraPlugins": extras,
+        "desktopPlugins": desktop_list,
         "presets": presets,
     }
 
 
+def _attach_desktop_sample(raw: Dict[str, Any], root: Path) -> Dict[str, Any]:
+    """将仓内 sample-desktop-plugin 明确标注为 catalogSample 追加到桌面插件列表。"""
+    example_path = root / "sample-desktop-plugin/src/main/resources/META-INF/plugin.json"
+    if not example_path.is_file():
+        return raw
+    merged = dict(raw)
+    existing = list(raw.get("desktopPlugins") or [])
+    example = json.loads(example_path.read_text(encoding="utf-8"))
+    example.update({
+        "description": "仓库内的纯 JVM 桌面 JAR 示例，演示服务与导航注册；需自行打包。",
+        "catalogSample": True,
+        "trustTier": "official",
+        "tags": ["示例", "JAR"],
+        "repo": f"https://github.com/{REPO}/tree/master/sample-desktop-plugin",
+    })
+    existing.append(example)
+    merged["desktopPlugins"] = existing
+    return merged
+
+
 def build_market_catalog(root: Path = Path(__file__).resolve().parents[1]) -> Dict[str, Any]:
     raw = json.loads((root / "market/index.json").read_text(encoding="utf-8"))
-    # Desktop distribution hasn't been published in the market yet. List the
-    # checked-in example separately and never imply it is an installable release.
-    example_path = root / "sample-desktop-plugin/src/main/resources/META-INF/plugin.json"
-    if example_path.is_file():
-        example = json.loads(example_path.read_text(encoding="utf-8"))
-        example.update({
-            "description": "仓库内的纯 JVM 桌面 JAR 示例，演示服务与导航注册；需自行打包。",
-            "catalogSample": True,
-            "tags": ["示例", "JAR"],
-            "repo": f"https://github.com/{REPO}/tree/master/sample-desktop-plugin",
-        })
-        raw["desktopPlugins"] = [*(raw.get("desktopPlugins") or []), example]
-    return normalize_registry_snapshot(raw)
+    raw = _attach_desktop_sample(raw, root)
+    return normalize_registry_snapshot(raw, desktop_api_version=detect_desktop_api_version(root))
 
 
-def sync_plugins_snapshot(plugins_output_path: str) -> Optional[Dict[str, Any]]:
+def sync_plugins_snapshot(
+    plugins_output_path: str,
+    root: Path = Path(__file__).resolve().parents[1],
+) -> Optional[Dict[str, Any]]:
     """尝试从线上 registry 拉取插件快照；失败时保留现有仓内快照不中断构建。"""
     for url in REGISTRY_INDEX_URLS:
         try:
@@ -809,7 +937,11 @@ def sync_plugins_snapshot(plugins_output_path: str) -> Optional[Dict[str, Any]]:
             if isinstance(raw, dict) and any(
                 raw.get(key) for key in ("plugins", "uiPlugins", "apkPlugins", "desktopPlugins")
             ):
-                normalized = normalize_registry_snapshot(raw)
+                raw_with_sample = _attach_desktop_sample(raw, root)
+                normalized = normalize_registry_snapshot(
+                    raw_with_sample,
+                    desktop_api_version=detect_desktop_api_version(root),
+                )
                 os.makedirs(os.path.dirname(plugins_output_path), exist_ok=True)
                 with open(plugins_output_path, "w", encoding="utf-8") as fp:
                     json.dump(normalized, fp, ensure_ascii=False, indent=2)
@@ -823,25 +955,29 @@ def main() -> int:
     output_path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_OUTPUT
     plugins_output_path = os.path.join(os.path.dirname(output_path), "plugins-data.json")
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-    snapshot = build_snapshot(token)
-    os.makedirs(os.path.dirname(output_path), exist_ok=True)
-    with open(output_path, "w", encoding="utf-8") as fp:
-        json.dump(snapshot, fp, ensure_ascii=False, indent=2)
-    print(
-        f"generate_community_data: 已写入 {output_path} "
-        f"(tasks={snapshot['metrics']['totalTasks']}, available={snapshot['metrics']['available']}, "
-        f"contributors={len(snapshot['contributors'])})"
-    )
 
     plugins_snapshot = sync_plugins_snapshot(plugins_output_path)
     if plugins_snapshot is not None:
         summary = plugins_snapshot["summary"]
         print(
             f"generate_community_data: 已同步 {plugins_output_path} "
-            f"(total={summary['total']}, t1={summary['t1Count']}, t2={summary['t2Count']}, presets={summary['presetCount']})"
+            f"(total={summary['total']}, t1={summary['t1Count']}, t2={summary['t2Count']}, "
+            f"desktop={summary['desktopCount']}, presets={summary['presetCount']}, "
+            f"desktopApi={summary['desktopApiVersion']})"
         )
     else:
         print(f"generate_community_data: 在线 registry 拉取跳过，保留现有 {plugins_output_path}")
+
+    snapshot = build_snapshot(token, plugin_catalog=plugins_snapshot)
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as fp:
+        json.dump(snapshot, fp, ensure_ascii=False, indent=2)
+    print(
+        f"generate_community_data: 已写入 {output_path} "
+        f"(tasks={snapshot['metrics']['totalTasks']}, available={snapshot['metrics']['available']}, "
+        f"contributors={len(snapshot['contributors'])}, "
+        f"desktopApi={snapshot['metrics']['desktopApiVersion']})"
+    )
     return 0
 
 

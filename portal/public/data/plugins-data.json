@@ -1,14 +1,33 @@
 {
-  "generatedAt": "2026-12-03T07:28:41Z",
+  "generatedAt": "2026-12-04T09:17:22Z",
   "registryRepo": "oh-my-hita/registry",
   "officialPluginsRepo": "oh-my-hita/official-plugins",
   "summary": {
-    "total": 32,
+    "total": 40,
+    "androidCount": 37,
     "t1Count": 7,
-    "t2Count": 25,
-    "presetCount": 6,
+    "t2Count": 30,
+    "t3Count": 0,
+    "desktopCount": 3,
+    "desktopRegistryCount": 2,
+    "desktopSampleCount": 1,
+    "trustCounts": {
+      "official": 40,
+      "verified": 0,
+      "community": 0
+    },
+    "presetCount": 7,
+    "presetNames": [
+      "hita-android-3.1.2",
+      "hita-android-3.3.1",
+      "hita-cute-1.6.0",
+      "hita-l-1.5.3",
+      "hita-lite-2.0",
+      "hita-replica-cakeni",
+      "oh-my-hita-next"
+    ],
     "hostApiVersion": 15,
-    "desktopApiVersion": 1
+    "desktopApiVersion": 2
   },
   "t1Plugins": [
     {
@@ -17,10 +36,19 @@
       "version": "0.1.1",
       "description": "T1 校园服务：校园卡、静音仓、图书馆智慧墙、实验中心。",
       "type": "dex",
+      "channel": "dex",
       "tier": "T1",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 12,
       "requiresApi": 12,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.plugin.campus.CampusPlugin",
       "size": 236964,
+      "sha256": "8bc31c272998e3425c34f8bdeaf741abd68b1d4f0ea900efef5d2c0ca401129e",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/campus-core-v0.1.1/campus-core.dex",
       "tags": [
         "HITA",
         "official",
@@ -30,10 +58,13 @@
       "provides": [
         "hita.core.campus"
       ],
+      "capabilities": [
+        "hita.core.campus"
+      ],
       "dependencies": [],
+      "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/official-plugins",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "core/campus-core"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.plugin.todo",
@@ -41,10 +72,19 @@
       "version": "0.1.1",
       "description": "T1 待办聚合：Grader 作业与 GeniusTA 导入。",
       "type": "dex",
+      "channel": "dex",
       "tier": "T1",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 12,
       "requiresApi": 12,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.plugin.todo.TodoPlugin",
       "size": 184080,
+      "sha256": "ab438a2b2050fe842612a58fa6a3c5af122d87761c2b4e30ecd6ea70ff2b684a",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/todo-core-v0.1.1/todo-core.dex",
       "tags": [
         "HITA",
         "official",
@@ -54,10 +94,13 @@
       "provides": [
         "hita.core.todo"
       ],
+      "capabilities": [
+        "hita.core.todo"
+      ],
       "dependencies": [],
+      "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/official-plugins",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "core/todo-core"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hitax.eas",
@@ -65,10 +108,19 @@
       "version": "0.3.6",
       "description": "T1 教务 headless 核心（认证/成绩/考试/空教室/培养计划/选课池）",
       "type": "dex",
+      "channel": "dex",
       "tier": "T1",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 14,
       "requiresApi": 14,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hitax.plugin.EasCorePlugin",
       "size": 613388,
+      "sha256": "60dc6e18e7a6e692f8def4bebdcee20a56d074d19b6ecc186d1a41218a71cbf8",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/eas-core-v0.3.6/eas-core.dex",
       "tags": [
         "HITA",
         "official",
@@ -78,10 +130,14 @@
         "hita.core.eas",
         "hita.core.courseCatalog"
       ],
+      "capabilities": [
+        "hita.core.eas",
+        "hita.core.courseCatalog"
+      ],
       "dependencies": [],
+      "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/official-plugins",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "core/eas-core"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hitax.resource",
@@ -89,10 +145,19 @@
       "version": "0.1.0",
       "description": "T1 课程资源/教师数据核心",
       "type": "dex",
+      "channel": "dex",
       "tier": "T1",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 11,
       "requiresApi": 11,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hitax.plugin.ResourceCorePlugin",
       "size": 48664,
+      "sha256": "7401052726ffcd75bee351b608932f3903cc6e1b511cbfd8ce7191e7ad4bf418",
+      "downloadUrl": "https://github.com/oh-my-hita/resource-core/releases/download/v0.1.0/resource-core.dex",
       "tags": [
         "HITA",
         "official",
@@ -101,10 +166,13 @@
       "provides": [
         "hita.core.resource"
       ],
+      "capabilities": [
+        "hita.core.resource"
+      ],
       "dependencies": [],
+      "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/resource-core",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "core/resource-core"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hitax.theta",
@@ -112,10 +180,19 @@
       "version": "0.1.3",
       "description": "T1 社区话题数据核心 preview",
       "type": "dex",
+      "channel": "dex",
       "tier": "T1",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 11,
       "requiresApi": 11,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hitax.plugin.ThetaCorePlugin",
       "size": 59284,
+      "sha256": "d73d96fa10ef1cd9a848e452b34a6fe7429b5794c51314edc03194d6451c1fe2",
+      "downloadUrl": "https://github.com/oh-my-hita/theta-core/releases/download/v0.1.3/theta-core.dex",
       "tags": [
         "HITA",
         "official",
@@ -124,10 +201,13 @@
       "provides": [
         "hita.core.theta"
       ],
+      "capabilities": [
+        "hita.core.theta"
+      ],
       "dependencies": [],
+      "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/theta-core",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "core/theta-core"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hitax.timetable",
@@ -135,10 +215,19 @@
       "version": "0.2.0",
       "description": "T1 课表核心：数据库、ICS、同步与 TimetableService，无 UI。",
       "type": "dex",
+      "channel": "dex",
       "tier": "T1",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 14,
       "requiresApi": 14,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hitax.plugin.TimetableCorePlugin",
       "size": 172300,
+      "sha256": "32cfd8a4c2a12f8f5af7e55c437d4036d15cc2b16d8af36bf16706aeb46a4e74",
+      "downloadUrl": "https://github.com/oh-my-hita/timetable-core/releases/download/v0.2.0/timetable-core.dex",
       "tags": [
         "HITA",
         "official",
@@ -147,10 +236,13 @@
       "provides": [
         "hita.core.timetable"
       ],
+      "capabilities": [
+        "hita.core.timetable"
+      ],
       "dependencies": [],
+      "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/timetable-core",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "core/timetable-core"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hitax.user",
@@ -158,10 +250,19 @@
       "version": "0.1.1",
       "description": "T1 本地用户会话 preview",
       "type": "dex",
+      "channel": "dex",
       "tier": "T1",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 11,
       "requiresApi": 11,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hitax.plugin.UserCorePlugin",
       "size": 5476,
+      "sha256": "de481603c1b6b8f432cfbc6b9957bd8366f7058cd293c4fbb26b124b86af6b78",
+      "downloadUrl": "https://github.com/oh-my-hita/user-core/releases/download/v0.1.1/user-core.dex",
       "tags": [
         "HITA",
         "official",
@@ -170,10 +271,13 @@
       "provides": [
         "hita.core.user"
       ],
+      "capabilities": [
+        "hita.core.user"
+      ],
       "dependencies": [],
+      "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/user-core",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "core/user-core"
+      "author": "OH-MY-HITA"
     }
   ],
   "t2Plugins": [
@@ -183,16 +287,28 @@
       "version": "0.1.0",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.kajimi.hita.ui.mudpig.MudPigUiPlugin",
       "size": 357183,
+      "sha256": "e7cb3cb70480d036d566c17e7a7cee5285dfd0c884241c468e72bec77be1781b",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-mudpig/releases/download/v0.1.0/mudpig-0.1.0.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.mainTab",
+        "com.kajimi.hita.ui.mudpig.play"
+      ],
+      "capabilities": [
         "hita.ui.mainTab",
         "com.kajimi.hita.ui.mudpig.play"
       ],
@@ -206,8 +322,7 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-mudpig",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-mudpig"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.ai",
@@ -215,11 +330,19 @@
       "version": "0.11.3",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.ai.AiUiPlugin",
       "size": 912044,
+      "sha256": "7c9c8ed61e33bca1f9bad34f059a0b8764221ecd6e34a0c4499cab986ff07c01",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-ai/releases/download/v0.11.3/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -227,26 +350,10 @@
       "provides": [
         "hita.ui.ai"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.timetable",
-          "version": "^0.2.0",
-          "optional": true,
-          "reason": "读取课表上下文"
-        },
-        {
-          "capability": "hita.core.eas",
-          "version": "^0.3.0",
-          "optional": true,
-          "reason": "查询成绩与教务数据"
-        },
-        {
-          "capability": "hita.core.resource",
-          "version": "^0.1.0",
-          "optional": true,
-          "reason": "检索课程资料"
-        }
+      "capabilities": [
+        "hita.ui.ai"
       ],
+      "dependencies": [],
       "mainTabs": [
         {
           "id": "ai",
@@ -255,8 +362,7 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-ai",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-ai"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.announcement",
@@ -264,11 +370,19 @@
       "version": "0.1.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.announcement.AnnouncementUiPlugin",
       "size": 876692,
+      "sha256": "d8cf19dc87f20ecb77faf3894a3a97b2ef78c65c88663b534c3ba3effa9ac503",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-announcement/releases/download/v0.1.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -276,11 +390,13 @@
       "provides": [
         "hita.ui.announcement"
       ],
+      "capabilities": [
+        "hita.ui.announcement"
+      ],
       "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-announcement",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-announcement"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.appearance",
@@ -288,11 +404,19 @@
       "version": "0.1.3",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.appearance.AppearanceUiPlugin",
       "size": 871179,
+      "sha256": "f2a98c1d1565e05dd19e6febd7d2f967a243300adb0145a6e928a2b72f90a5f1",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-appearance/releases/download/v0.1.3/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -300,11 +424,13 @@
       "provides": [
         "hita.ui.appearance"
       ],
+      "capabilities": [
+        "hita.ui.appearance"
+      ],
       "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-appearance",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-appearance"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.campus",
@@ -312,17 +438,28 @@
       "version": "0.1.0",
       "description": "校园卡、静音仓、图书馆与实验中心（3.3.x）",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 15,
       "requiresApi": 15,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.plugin.campusui.CampusUiPlugin",
       "size": 758992,
+      "sha256": "ba229ebfe65e4b28cc08a3e39cf5e2e76388f84e41feeabf7faba901b15c753d",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-campus-v0.1.0/ui-campus.apk",
       "tags": [
         "HITA",
         "official",
         "campus"
       ],
       "provides": [
+        "hita.ui.campus"
+      ],
+      "capabilities": [
         "hita.ui.campus"
       ],
       "dependencies": [
@@ -335,8 +472,7 @@
       ],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/official-plugins",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-campus"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.community",
@@ -344,11 +480,19 @@
       "version": "0.1.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.community.CommunityUiPlugin",
       "size": 889116,
+      "sha256": "e945e8e4ebedaaba252009f33d3e855e0ddb6569201ac25c40863f6300b65f22",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-community/releases/download/v0.1.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -356,18 +500,13 @@
       "provides": [
         "hita.ui.community"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.eas",
-          "version": "^0.3.0",
-          "optional": true,
-          "reason": "加载课程目录（缺失时静默降级）"
-        }
+      "capabilities": [
+        "hita.ui.community"
       ],
+      "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-community",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-community"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.compare",
@@ -375,11 +514,19 @@
       "version": "0.1.2",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.compare.CompareUiPlugin",
       "size": 871784,
+      "sha256": "05f1109f047af461057f91d7d5481649cc3185d735efb0d699d9440e6a889647",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-compare/releases/download/v0.1.2/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -387,17 +534,13 @@
       "provides": [
         "hita.ui.compare"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.timetable",
-          "version": "^0.2.0",
-          "reason": "读取待对比课表"
-        }
+      "capabilities": [
+        "hita.ui.compare"
       ],
+      "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-compare",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-compare"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.credit",
@@ -405,11 +548,19 @@
       "version": "0.1.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.credit.CreditUiPlugin",
       "size": 868049,
+      "sha256": "0b2c4fd1d6d6962a151e3d18f965e705b3aa015c5e5758e9c4eeded26adc330f",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-credit/releases/download/v0.1.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -417,17 +568,13 @@
       "provides": [
         "hita.ui.credit"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.timetable",
-          "version": "^0.2.0",
-          "reason": "汇总课程与学分统计"
-        }
+      "capabilities": [
+        "hita.ui.credit"
       ],
+      "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-credit",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-credit"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.eas",
@@ -435,11 +582,19 @@
       "version": "0.2.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.eas.EasUiPlugin",
       "size": 885422,
+      "sha256": "0d637e475bf147000fa406ffb27a28f2f120c17f7056188ee25ca00c9c211e04",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-eas/releases/download/v0.2.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -447,13 +602,10 @@
       "provides": [
         "hita.ui.eas"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.eas",
-          "version": "^0.3.0",
-          "reason": "教务登录、课表同步、成绩与考表查询"
-        }
+      "capabilities": [
+        "hita.ui.eas"
       ],
+      "dependencies": [],
       "mainTabs": [
         {
           "id": "eas",
@@ -462,8 +614,7 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-eas",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-eas"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.group",
@@ -471,11 +622,19 @@
       "version": "0.1.2",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.group.GroupUiPlugin",
       "size": 880121,
+      "sha256": "5ddd9541a80201299542c63393e519f5bf35f2938d513931ca89053b42b6dea8",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-group/releases/download/v0.1.2/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -483,17 +642,13 @@
       "provides": [
         "hita.ui.group"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.timetable",
-          "version": "^0.2.0",
-          "reason": "读写多课表分组"
-        }
+      "capabilities": [
+        "hita.ui.group"
       ],
+      "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-group",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-group"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.homework",
@@ -501,16 +656,27 @@
       "version": "0.1.2",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.homework.HomeworkUiPlugin",
       "size": 882015,
+      "sha256": "51375a7fdc33767e86a292086282e6157d9a16d32e64acb949d9e6a469e6f8ad",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-homework/releases/download/v0.1.2/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.homework"
+      ],
+      "capabilities": [
         "hita.ui.homework"
       ],
       "dependencies": [],
@@ -522,8 +688,7 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-homework",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-homework"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.links",
@@ -531,11 +696,19 @@
       "version": "0.1.2",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.links.LinksUiPlugin",
       "size": 862859,
+      "sha256": "13689583eea97e913f92313ddae630ccffd128d7c52688394d2bf60116ec5917",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-links/releases/download/v0.1.2/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -543,11 +716,13 @@
       "provides": [
         "hita.ui.links"
       ],
+      "capabilities": [
+        "hita.ui.links"
+      ],
       "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-links",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-links"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.live",
@@ -555,11 +730,19 @@
       "version": "0.2.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.live.LiveUiPlugin",
       "size": 869939,
+      "sha256": "3a0cb3c3e1cc8d5c56bbe65a0dd6594bc9a6a2825266d0b87950bef6767f5b5b",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-live/releases/download/v0.2.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -567,17 +750,13 @@
       "provides": [
         "hita.ui.live"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.timetable",
-          "version": "^0.2.0",
-          "reason": "关联当日课程日程"
-        }
+      "capabilities": [
+        "hita.ui.live"
       ],
+      "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-live",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-live"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.news",
@@ -585,16 +764,27 @@
       "version": "0.1.4",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.news.NewsUiPlugin",
       "size": 877264,
+      "sha256": "35907ac2dfb996a7c46ace97f591d62b1c6b7c81a426c4a6e1296c38a17ac01e",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-news/releases/download/v0.1.4/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.news"
+      ],
+      "capabilities": [
         "hita.ui.news"
       ],
       "dependencies": [],
@@ -606,8 +796,211 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-news",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-news"
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.next.profile",
+      "name": "我的",
+      "version": "0.1.0",
+      "description": "OH-MY-HITA Next 原创整合包「我的与外观中心」：个人账号资料卡、可视化配色与主题风格切换、字体缩放实时预览及核心服务自检。",
+      "type": "ui",
+      "channel": "ui",
+      "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 15,
+      "requiresApi": 15,
+      "minHostVersion": null,
+      "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.next.profile.NextProfileUiPlugin",
+      "size": 787248,
+      "sha256": "dadf07c685f2b1e9d68971f7fb231b417e98a480df0e4ed2bc22ec35ffbb2cac",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-profile-v0.1.0/ui-next-profile.apk",
+      "tags": [],
+      "provides": [
+        "hita.ui.next.profile"
+      ],
+      "capabilities": [
+        "hita.ui.next.profile"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.user",
+          "version": "^0.1.0",
+          "optional": true,
+          "reason": "展示并编辑个人账号资料，未安装时仍可正常使用外观与主题中心"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.next.study",
+      "name": "学习",
+      "version": "0.1.0",
+      "description": "",
+      "type": "ui",
+      "channel": "ui",
+      "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 15,
+      "requiresApi": 15,
+      "minHostVersion": null,
+      "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.next.study.NextStudyUiPlugin",
+      "size": 832752,
+      "sha256": "7583135ea1b923b46e88d60131deeb65582309d0c969aac195d45f230f8b7fd4",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-study-v0.1.0/ui-next-study.apk",
+      "tags": [],
+      "provides": [
+        "hita.ui.next.study"
+      ],
+      "capabilities": [
+        "hita.ui.next.study"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "reason": "查询成绩、培养方案与空教室等教务信息"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.next.timetable",
+      "name": "现代周课表",
+      "version": "0.1.0",
+      "description": "OH-MY-HITA Next 原创现代周课表插件：支持手势切周、8 色矿物墨色课程块、重叠冲突标识、今日实时时间线与课程详情抽屉。",
+      "type": "ui",
+      "channel": "ui",
+      "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 15,
+      "requiresApi": 15,
+      "minHostVersion": null,
+      "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.next.timetable.NextTimetableUiPlugin",
+      "size": 787988,
+      "sha256": "f5f611ea5a2e3b6cb3d33497154531e277ae210a52e9a41bdad0dc9acf828d71",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-timetable-v0.1.0/ui-next-timetable.apk",
+      "tags": [],
+      "provides": [
+        "hita.ui.next.timetable"
+      ],
+      "capabilities": [
+        "hita.ui.next.timetable"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "读取学期课表、节次时间轴与每周课程安排"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.next.today",
+      "name": "今日",
+      "version": "0.1.0",
+      "description": "",
+      "type": "ui",
+      "channel": "ui",
+      "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 15,
+      "requiresApi": 15,
+      "minHostVersion": null,
+      "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.next.today.NextTodayUiPlugin",
+      "size": 798592,
+      "sha256": "2fd48d8a48e922fed659d39809224d0c4bdea13da11c08d0d7ae5d6b6f8d3471",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-today-v0.1.0/ui-next-today.apk",
+      "tags": [],
+      "provides": [
+        "hita.ui.next.today"
+      ],
+      "capabilities": [
+        "hita.ui.next.today"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "读取今日课程时间线与当前周次"
+        },
+        {
+          "capability": "hita.core.todo",
+          "version": "^0.1.0",
+          "optional": true,
+          "reason": "展示临近截止作业与实验提醒"
+        },
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "optional": true,
+          "reason": "展示近期考试安排速览"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.ui.next.todo",
+      "name": "作业与实验",
+      "version": "0.1.0",
+      "description": "",
+      "type": "ui",
+      "channel": "ui",
+      "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 15,
+      "requiresApi": 15,
+      "minHostVersion": null,
+      "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.next.todo.NextTodoUiPlugin",
+      "size": 824408,
+      "sha256": "54fc7f4192795897e3fbd30dca98f22acf2f6ccfb9f996e5a9d3e8ddae347470",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-todo-v0.1.0/ui-next-todo.apk",
+      "tags": [],
+      "provides": [
+        "hita.ui.next.todo"
+      ],
+      "capabilities": [
+        "hita.ui.next.todo"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.todo",
+          "version": "^0.1.0",
+          "reason": "聚合 Grader 与 GeniusTA 作业及实验待办"
+        },
+        {
+          "capability": "hita.core.resource",
+          "version": "^0.1.0",
+          "optional": true,
+          "reason": "按作业课程关键词快捷检索课程资料"
+        }
+      ],
+      "mainTabs": [],
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.notice",
@@ -615,11 +1008,19 @@
       "version": "0.1.2",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.notice.NoticeUiPlugin",
       "size": 880574,
+      "sha256": "326ce8ae339e564862a2512039d4ce2517290c328bbda2b2f83aec8c7987bd2d",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-notice/releases/download/v0.1.2/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -627,11 +1028,13 @@
       "provides": [
         "hita.ui.notice"
       ],
+      "capabilities": [
+        "hita.ui.notice"
+      ],
       "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-notice",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-notice"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.reminder",
@@ -639,11 +1042,19 @@
       "version": "0.1.3",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.reminder.ReminderUiPlugin",
       "size": 873653,
+      "sha256": "3ccaf56521b1fa5c8f679874135031ff545f4b6f4e3e65f05520412ca98f488e",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-reminder/releases/download/v0.1.3/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -651,17 +1062,13 @@
       "provides": [
         "hita.ui.reminder"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.timetable",
-          "version": "^0.2.0",
-          "reason": "计算上课提醒时间"
-        }
+      "capabilities": [
+        "hita.ui.reminder"
       ],
+      "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-reminder",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-reminder"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.resource",
@@ -669,16 +1076,27 @@
       "version": "0.4.10",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.resource.ResourceUiPlugin",
       "size": 915816,
+      "sha256": "a45d4e8b56ddcf613283ba09ed1d2468876229432c16e13b87e3b6b1e993291c",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-resource/releases/download/v0.4.10/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.resourceSearch"
+      ],
+      "capabilities": [
         "hita.ui.resourceSearch"
       ],
       "dependencies": [
@@ -697,8 +1115,7 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-resource",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-resource"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.score",
@@ -706,16 +1123,27 @@
       "version": "0.1.2",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.score.ScoreUiPlugin",
       "size": 865633,
+      "sha256": "b1437346c7de4abc416aff1c990fdf3a823fc3e558beaa763b33a792a49488c6",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-score/releases/download/v0.1.2/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.score"
+      ],
+      "capabilities": [
         "hita.ui.score"
       ],
       "dependencies": [
@@ -728,8 +1156,7 @@
       ],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-score",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-score"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.share",
@@ -737,11 +1164,19 @@
       "version": "0.2.4",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.share.ShareUiPlugin",
       "size": 915403,
+      "sha256": "c4b066fbfb33a044a50362e013c94f19649f99acbceeee8ce92517409b4d2486",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-share/releases/download/v0.2.4/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -749,17 +1184,13 @@
       "provides": [
         "hita.ui.share"
       ],
-      "dependencies": [
-        {
-          "capability": "hita.core.timetable",
-          "version": "^0.2.0",
-          "reason": "导出课表快照/ICS"
-        }
+      "capabilities": [
+        "hita.ui.share"
       ],
+      "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-share",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-share"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.theta",
@@ -767,16 +1198,27 @@
       "version": "0.1.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.theta.ThetaUiPlugin",
       "size": 879990,
+      "sha256": "b8b77735196fd9b78ef8b4c73702318893ccc684992c0687d89068b0041f25d2",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-theta/releases/download/v0.1.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.theta"
+      ],
+      "capabilities": [
         "hita.ui.theta"
       ],
       "dependencies": [
@@ -795,8 +1237,7 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-theta",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-theta"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.timetable",
@@ -804,16 +1245,27 @@
       "version": "0.1.2",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.timetable.TimetableUiPlugin",
       "size": 880949,
+      "sha256": "7eb39169053e3b2079c45ae198176197a7b1fd4c070d321a4a7270645c76c071",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-timetable/releases/download/v0.1.2/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.timetable"
+      ],
+      "capabilities": [
         "hita.ui.timetable"
       ],
       "dependencies": [
@@ -832,8 +1284,7 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-timetable",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-timetable"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.todo",
@@ -841,17 +1292,28 @@
       "version": "0.1.0",
       "description": "Grader 与 GeniusTA 合并待办（3.3.x）",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 15,
       "requiresApi": 15,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.plugin.todoui.TodoUiPlugin",
       "size": 709932,
+      "sha256": "b47545ffaece3a2a31deab2ab55d563dffd27b40dc2b51a5ab72e9f397a64bd4",
+      "downloadUrl": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-todo-v0.1.0/ui-todo.apk",
       "tags": [
         "HITA",
         "official",
         "todo"
       ],
       "provides": [
+        "hita.ui.todo"
+      ],
+      "capabilities": [
         "hita.ui.todo"
       ],
       "dependencies": [
@@ -864,8 +1326,7 @@
       ],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/official-plugins",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-todo"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.training",
@@ -873,16 +1334,27 @@
       "version": "0.1.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.training.TrainingUiPlugin",
       "size": 871440,
+      "sha256": "b34efdddf13a3307ef567062655fa0037af77ea5ca96b8f26d26348428e55352",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-training/releases/download/v0.1.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.training"
+      ],
+      "capabilities": [
         "hita.ui.training"
       ],
       "dependencies": [
@@ -895,8 +1367,7 @@
       ],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-training",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-training"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.update",
@@ -904,11 +1375,19 @@
       "version": "0.1.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.update.UpdateUiPlugin",
       "size": 866312,
+      "sha256": "fd2eed30a8606d1fe4765af553ff3d6b96ecce8fbf8a08d075cdb25dafed523f",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-update/releases/download/v0.1.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
@@ -916,11 +1395,13 @@
       "provides": [
         "hita.ui.update"
       ],
+      "capabilities": [
+        "hita.ui.update"
+      ],
       "dependencies": [],
       "mainTabs": [],
       "repo": "https://github.com/oh-my-hita/ui-update",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-update"
+      "author": "OH-MY-HITA"
     },
     {
       "id": "com.stupidtree.hita.ui.user",
@@ -928,16 +1409,27 @@
       "version": "0.1.1",
       "description": "OH-MY-HITA 官方界面插件",
       "type": "ui",
+      "channel": "ui",
       "tier": "T2",
+      "platform": "android",
+      "source": "registry",
+      "trustTier": "official",
       "minHostApi": 10,
       "requiresApi": 11,
+      "minHostVersion": null,
       "composeVersion": "1.9.4",
+      "entryClass": "com.stupidtree.hita.ui.user.UserUiPlugin",
       "size": 873888,
+      "sha256": "7e2aeacecc3ab16791329ea923de08cb58f7455e4691f8d192fb31d20d079c81",
+      "downloadUrl": "https://github.com/oh-my-hita/ui-user/releases/download/v0.1.1/plugin.apk",
       "tags": [
         "HITA",
         "official"
       ],
       "provides": [
+        "hita.ui.profile"
+      ],
+      "capabilities": [
         "hita.ui.profile"
       ],
       "dependencies": [
@@ -956,8 +1448,221 @@
         }
       ],
       "repo": "https://github.com/oh-my-hita/ui-user",
-      "author": "OH-MY-HITA",
-      "monorepoDir": "ui/ui-user"
+      "author": "OH-MY-HITA"
+    }
+  ],
+  "extraPlugins": [
+    {
+      "id": "com.stupidtree.hita.desktop.eas.hitsz",
+      "name": "深圳教务",
+      "version": "0.1.0",
+      "description": "HITSZ 深圳教务桌面端官方插件：支持教务系统登录、会话持久化与一键导入当前学期课表。",
+      "type": "jar",
+      "channel": "jar",
+      "tier": null,
+      "platform": "desktop",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 2,
+      "requiresApi": 2,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.desktop.eas.hitsz.HitszEasDesktopPlugin",
+      "size": 171494,
+      "sha256": "38f65f9a243bcce6d32d6ab147e5f279deffaf712b4daf8c813a151cd0ee9be7",
+      "downloadUrl": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.1.0/desktop-eas-hitsz.jar",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "eas",
+        "hitsz"
+      ],
+      "provides": [
+        "hita.desktop.eas.hitsz"
+      ],
+      "capabilities": [
+        "hita.desktop.eas.hitsz"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.homework",
+      "name": "作业与实验 (Grader & GeniusTA)",
+      "version": "0.1.0",
+      "description": "Grader & GeniusTA 桌面端官方插件：支持课程作业资源浏览、实验报告提交与今日日程 DDL 同步。",
+      "type": "jar",
+      "channel": "jar",
+      "tier": null,
+      "platform": "desktop",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 2,
+      "requiresApi": 2,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.desktop.homework.HomeworkDesktopPlugin",
+      "size": 268716,
+      "sha256": "fb1edfc11a38a6eca9c1057269689249441b71dd5f43adcfbfe6a54b6dbc0cf5",
+      "downloadUrl": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.1.0/desktop-homework.jar",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "homework",
+        "grader",
+        "geniusta"
+      ],
+      "provides": [
+        "hita.desktop.homework"
+      ],
+      "capabilities": [
+        "hita.desktop.homework"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.sample",
+      "name": "Sample Desktop Plugin",
+      "version": "2.0.0",
+      "description": "仓库内的纯 JVM 桌面 JAR 示例，演示服务与导航注册；需自行打包。",
+      "type": "jar",
+      "channel": "jar",
+      "tier": null,
+      "platform": "desktop",
+      "source": "sample",
+      "trustTier": "official",
+      "minHostApi": 2,
+      "requiresApi": 2,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.desktop.sample.SampleDesktopPlugin",
+      "size": 0,
+      "sha256": null,
+      "downloadUrl": "",
+      "tags": [
+        "示例",
+        "JAR"
+      ],
+      "provides": [],
+      "capabilities": [],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA/tree/master/sample-desktop-plugin",
+      "author": "OH-MY-HITA"
+    }
+  ],
+  "desktopPlugins": [
+    {
+      "id": "com.stupidtree.hita.desktop.eas.hitsz",
+      "name": "深圳教务",
+      "version": "0.1.0",
+      "description": "HITSZ 深圳教务桌面端官方插件：支持教务系统登录、会话持久化与一键导入当前学期课表。",
+      "type": "jar",
+      "channel": "jar",
+      "tier": null,
+      "platform": "desktop",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 2,
+      "requiresApi": 2,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.desktop.eas.hitsz.HitszEasDesktopPlugin",
+      "size": 171494,
+      "sha256": "38f65f9a243bcce6d32d6ab147e5f279deffaf712b4daf8c813a151cd0ee9be7",
+      "downloadUrl": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.1.0/desktop-eas-hitsz.jar",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "eas",
+        "hitsz"
+      ],
+      "provides": [
+        "hita.desktop.eas.hitsz"
+      ],
+      "capabilities": [
+        "hita.desktop.eas.hitsz"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.homework",
+      "name": "作业与实验 (Grader & GeniusTA)",
+      "version": "0.1.0",
+      "description": "Grader & GeniusTA 桌面端官方插件：支持课程作业资源浏览、实验报告提交与今日日程 DDL 同步。",
+      "type": "jar",
+      "channel": "jar",
+      "tier": null,
+      "platform": "desktop",
+      "source": "registry",
+      "trustTier": "official",
+      "minHostApi": 2,
+      "requiresApi": 2,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.desktop.homework.HomeworkDesktopPlugin",
+      "size": 268716,
+      "sha256": "fb1edfc11a38a6eca9c1057269689249441b71dd5f43adcfbfe6a54b6dbc0cf5",
+      "downloadUrl": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.1.0/desktop-homework.jar",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "homework",
+        "grader",
+        "geniusta"
+      ],
+      "provides": [
+        "hita.desktop.homework"
+      ],
+      "capabilities": [
+        "hita.desktop.homework"
+      ],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "author": "OH-MY-HITA"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.sample",
+      "name": "Sample Desktop Plugin",
+      "version": "2.0.0",
+      "description": "仓库内的纯 JVM 桌面 JAR 示例，演示服务与导航注册；需自行打包。",
+      "type": "jar",
+      "channel": "jar",
+      "tier": null,
+      "platform": "desktop",
+      "source": "sample",
+      "trustTier": "official",
+      "minHostApi": 2,
+      "requiresApi": 2,
+      "minHostVersion": null,
+      "composeVersion": null,
+      "entryClass": "com.stupidtree.hita.desktop.sample.SampleDesktopPlugin",
+      "size": 0,
+      "sha256": null,
+      "downloadUrl": "",
+      "tags": [
+        "示例",
+        "JAR"
+      ],
+      "provides": [],
+      "capabilities": [],
+      "dependencies": [],
+      "mainTabs": [],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA/tree/master/sample-desktop-plugin",
+      "author": "OH-MY-HITA"
     }
   ],
   "presets": [
@@ -1517,6 +2222,115 @@
         }
       ],
       "tabs": []
+    },
+    {
+      "id": "oh-my-hita-next",
+      "name": "OH-MY-HITA Next",
+      "version": "0.1.0",
+      "source": "OH-MY-HITA Original",
+      "description": "OH-MY-HITA 原创现代整合包：采用 Quiet Craft 学院视觉语言与精简 4-Tab 架构（今日 / 课表 / 学习 / 我的），聚合课表、教务成绩、培养方案、空教室与作业实验。",
+      "family": null,
+      "shell": "oh-my-hita-next",
+      "minHostApi": 15,
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "tags": [
+        "OH-MY-HITA",
+        "next",
+        "material3",
+        "整合包"
+      ],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.plugin.todo",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hitax.resource",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.today",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.timetable",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.study",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.profile",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.todo",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.ai",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.resource",
+          "kind": "ui",
+          "required": false
+        }
+      ],
+      "tabs": [
+        {
+          "id": "com.stupidtree.hita.ui.next.today",
+          "title": "今日",
+          "order": 0,
+          "iconAsset": "builtin:today",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.timetable",
+          "title": "课表",
+          "order": 1,
+          "iconAsset": "builtin:timetable",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.study",
+          "title": "学习",
+          "order": 2,
+          "iconAsset": "builtin:blog",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.profile",
+          "title": "我的",
+          "order": 3,
+          "iconAsset": "builtin:navigation",
+          "required": true
+        }
+      ]
     }
   ]
 }

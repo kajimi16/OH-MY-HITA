@@ -143,26 +143,36 @@ export interface PluginMainTab {
   iconAsset?: string
 }
 
+export type TrustTier = 'official' | 'verified' | 'community'
+export type PluginChannel = 'dex' | 'ui' | 'apk' | 'jar'
+
 export interface PluginItem {
   id: string
   name: string
   version: string
   description: string
-  type: 'dex' | 'ui' | 'apk' | 'jar'
+  type: PluginChannel
+  channel?: PluginChannel
   tier: 'T1' | 'T2' | 'T3' | null
   platform?: 'android' | 'desktop'
   source?: 'registry' | 'sample'
+  trustTier?: TrustTier
   minHostApi: number | null
   requiresApi: number | null
+  minHostVersion?: string | null
   composeVersion?: string | null
+  entryClass?: string | null
   size: number
+  sha256?: string | null
+  downloadUrl?: string
   tags: string[]
   provides: string[]
+  capabilities?: string[]
   dependencies: PluginDependency[]
   mainTabs?: PluginMainTab[]
   repo: string
   author: string
-  monorepoDir?: string
+  monorepoDir?: string | null
 }
 
 export interface PresetPluginRef {
@@ -192,16 +202,22 @@ export interface PluginsSnapshot {
   officialPluginsRepo: string
   summary: {
     total: number
+    androidCount?: number
     t1Count: number
     t2Count: number
     t3Count?: number
     desktopCount?: number
+    desktopRegistryCount?: number
+    desktopSampleCount?: number
+    trustCounts?: Record<TrustTier, number>
     presetCount: number
+    presetNames?: string[]
     hostApiVersion: number
     desktopApiVersion: number
   }
   t1Plugins: PluginItem[]
   t2Plugins: PluginItem[]
   extraPlugins?: PluginItem[]
+  desktopPlugins?: PluginItem[]
   presets: PresetItem[]
 }
