@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.Button
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
+import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import com.stupidtree.hita.desktop.host.InstalledPluginInfo
@@ -53,6 +55,7 @@ internal data class DesktopMarketUiState(
     val error: String? = null,
     val installingPluginId: String? = null,
     val installProgress: String? = null,
+    val installError: String? = null,
 )
 
 @Composable
@@ -68,6 +71,7 @@ internal fun DesktopMarketView(
     snackbar: SnackbarHostState,
     client: DesktopMarketClient = remember { DesktopMarketClient() },
     resolver: DesktopMarketResolver = remember { DesktopMarketResolver(DESKTOP_API_VERSION) },
+    logger: DesktopLogger? = null,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -111,6 +115,7 @@ internal fun DesktopMarketView(
                 )
             }.onFailure { err ->
                 val message = err.message ?: err.javaClass.simpleName
+                logger?.error("[market] fetchIndex failed: $message", err)
                 state = state.copy(
                     loading = false,
                     error = message,
@@ -125,6 +130,7 @@ internal fun DesktopMarketView(
         state = state.copy(
             installingPluginId = targetId,
             installProgress = "正在准备安装 ${preview.plugin.name}…",
+            installError = null,
         )
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -150,9 +156,13 @@ internal fun DesktopMarketView(
                     val verb = if (item.updated) "更新" else "安装"
                     "$verb ${item.displayName} v${item.version}"
                 }
+                logger?.info("[market] installed id=$targetId: $summary")
                 snackbar.showSnackbar("市场操作完成：$summary")
             }.onFailure { err ->
-                snackbar.showSnackbar("安装失败：${err.message ?: err.javaClass.simpleName}")
+                val message = err.message ?: err.javaClass.simpleName
+                state = state.copy(installError = message)
+                logger?.error("[market] install failed id=$targetId: $message", err)
+                snackbar.showSnackbar("安装失败：$message")
             }
         }
     }
@@ -191,6 +201,7 @@ internal fun DesktopMarketView(
                 executeInstall(preview)
             }
         },
+        onDismissInstallError = { state = state.copy(installError = null) },
         modifier = modifier,
     )
 
@@ -220,6 +231,7 @@ internal fun DesktopMarketContent(
     onPickLocalIndex: () -> Unit,
     onSwitchToInstalled: () -> Unit,
     onRequestInstall: (DesktopMarketPluginPreview) -> Unit,
+    onDismissInstallError: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val mutedColor = MaterialTheme.colors.onSurface.copy(alpha = 0.68f)
@@ -331,6 +343,29 @@ internal fun DesktopMarketContent(
                 )
                 OutlinedButton(onClick = onRefresh, enabled = !busy) {
                     Text("重试")
+                }
+            }
+        }
+
+        state.installError?.let { installErr ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colors.error.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                    .border(1.dp, MaterialTheme.colors.error.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SelectionContainer(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "安装插件失败：$installErr",
+                        style = MaterialTheme.typography.body2,
+                        color = MaterialTheme.colors.error,
+                    )
+                }
+                OutlinedButton(onClick = onDismissInstallError) {
+                    Text("关闭")
                 }
             }
         }

@@ -75,6 +75,7 @@ tasks.named('processResources') {
 compose.desktop {
     application {
         mainClass = 'com.stupidtree.hita.desktop.MainKt'
+        jvmArgs '-Djava.net.useSystemProxies=true'
 
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)

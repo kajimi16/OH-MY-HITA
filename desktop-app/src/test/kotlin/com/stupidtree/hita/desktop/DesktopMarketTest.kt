@@ -23,6 +23,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.InetSocketAddress
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 class DesktopMarketTest {
@@ -528,6 +529,14 @@ class DesktopMarketTest {
             Triple(DesktopMarketUiState(index = populatedIndex), previews, false),
             Triple(DesktopMarketUiState(index = emptyIndex), emptyList(), false),
             Triple(DesktopMarketUiState(error = "拉取索引超时", index = null), emptyList(), true),
+            Triple(
+                DesktopMarketUiState(
+                    index = populatedIndex,
+                    installError = "请求失败（HTTP 502）：https://github.com/example/plugin.jar",
+                ),
+                previews,
+                false,
+            ),
         )
 
         for (mode in DesktopThemeMode.entries) {
@@ -544,6 +553,7 @@ class DesktopMarketTest {
                             onPickLocalIndex = {},
                             onSwitchToInstalled = {},
                             onRequestInstall = {},
+                            onDismissInstallError = {},
                         )
                     }
                 }
@@ -553,6 +563,135 @@ class DesktopMarketTest {
                     scene.close()
                 }
             }
+        }
+    }
+
+    @Test
+    fun marketClientUsesExpandedNetworkTimeouts() {
+        assertEquals(15_000, DesktopMarketClient.DEFAULT_CONNECT_TIMEOUT_MS)
+        assertEquals(60_000, DesktopMarketClient.DEFAULT_READ_TIMEOUT_MS)
+    }
+
+    @Test
+    fun diagnosticLoggerWritesThreadSafelyToDesktopLogOnAllPlatforms() {
+        val xdgRoot = temp.newFolder("xdg-logs")
+        val winLog = resolveDesktopLogFile(
+            osName = "Windows 11",
+            env = mapOf("XDG_DATA_HOME" to xdgRoot.absolutePath),
+            userHome = temp.root.absolutePath,
+        )
+        assertNotNull(winLog)
+        assertEquals("desktop.log", winLog!!.name)
+        assertTrue(winLog.absolutePath.startsWith(xdgRoot.absolutePath))
+
+        val fallbackWinLog = resolveDesktopLogFile(
+            osName = "Windows 11",
+            env = mapOf("LOCALAPPDATA" to xdgRoot.absolutePath),
+            userHome = temp.root.absolutePath,
+        )
+        assertNotNull(fallbackWinLog)
+        assertTrue(fallbackWinLog!!.absolutePath.contains("oh-my-hita"))
+
+        val logger = DesktopFileAndConsoleLogger(winLog)
+        logger.resetSession("START version=test")
+        val threads = (1..4).map { worker ->
+            Thread {
+                repeat(10) { idx ->
+                    logger.info("worker=$worker item=$idx")
+                }
+            }.apply { start() }
+        }
+        threads.forEach { it.join() }
+        logger.error("boom", IllegalStateException("root-cause-trace"))
+
+        val content = winLog.readText(Charsets.UTF_8)
+        assertTrue(content.contains("START version=test"))
+        assertTrue(content.contains("INFO  worker=4 item=9"))
+        assertTrue(content.contains("ERROR boom"))
+        assertTrue(content.contains("IllegalStateException: root-cause-trace"))
+    }
+
+    @Test
+    fun smokeMarketInstallsAllCompatiblePluginsAndReportsFailures() {
+        val jar = requireSamplePluginJar()
+        val serverDir = temp.newFolder("smoke-market-repo")
+        val copiedJar = File(serverDir, "sample-desktop-plugin.jar")
+        jar.copyTo(copiedJar, overwrite = true)
+        val sha = MessageDigest.getInstance("SHA-256")
+            .digest(copiedJar.readBytes())
+            .joinToString("") { "%02x".format(it) }
+
+        val indexFile = File(serverDir, "index.json")
+        indexFile.writeText(
+            """
+            {
+              "desktopPlugins": [
+                {
+                  "schema": 2,
+                  "id": "com.stupidtree.hita.desktop.sample",
+                  "type": "jar",
+                  "name": "示例桌面插件",
+                  "version": "1.0.0",
+                  "requiresApi": 2,
+                  "entryClass": "com.stupidtree.hita.desktop.sample.SampleDesktopPlugin",
+                  "trustTier": "official",
+                  "url": "sample-desktop-plugin.jar",
+                  "sha256": "$sha",
+                  "size": ${copiedJar.length()}
+                },
+                {
+                  "schema": 2,
+                  "id": "com.example.future.incompatible",
+                  "type": "jar",
+                  "name": "未来 API 插件",
+                  "version": "9.0.0",
+                  "requiresApi": ${DESKTOP_API_VERSION + 10},
+                  "entryClass": "com.example.Future",
+                  "trustTier": "official",
+                  "url": "sample-desktop-plugin.jar",
+                  "sha256": "$sha"
+                }
+              ]
+            }
+            """.trimIndent(),
+            Charsets.UTF_8,
+        )
+
+        val logFile = File(temp.newFolder("smoke-logs"), "desktop.log")
+        val logger = DesktopFileAndConsoleLogger(logFile).apply { resetSession("START smoke-test") }
+        val pluginsDir = temp.newFolder("smoke-market-plugins")
+        val host = DesktopPluginHost(pluginsDir, logger)
+        val outputs = mutableListOf<String>()
+        try {
+            val ok = runSmokeMarket(
+                host = host,
+                pluginsDir = pluginsDir,
+                indexUrl = indexFile.toURI().toString(),
+                logger = logger,
+                out = { outputs += it },
+            )
+            assertTrue("expected compatible smoke-market run to succeed", ok)
+            assertTrue(host.isInstalled("com.stupidtree.hita.desktop.sample"))
+            assertFalse(host.isInstalled("com.example.future.incompatible"))
+            assertTrue(outputs.any { it.startsWith("SMOKE_MARKET_OK id=com.stupidtree.hita.desktop.sample") })
+
+            val missingOutputs = mutableListOf<String>()
+            val missingOk = runSmokeMarket(
+                host = host,
+                pluginsDir = pluginsDir,
+                indexUrl = indexFile.toURI().toString(),
+                targetPluginId = "com.example.does.not.exist",
+                logger = logger,
+                out = { missingOutputs += it },
+            )
+            assertFalse(missingOk)
+            assertTrue(missingOutputs.any { it.startsWith("SMOKE_MARKET_FAIL id=com.example.does.not.exist") })
+
+            val logText = logFile.readText(Charsets.UTF_8)
+            assertTrue(logText.contains("SMOKE_MARKET_OK id=com.stupidtree.hita.desktop.sample"))
+            assertTrue(logText.contains("SMOKE_MARKET_FAIL id=com.example.does.not.exist"))
+        } finally {
+            host.close()
         }
     }
 
