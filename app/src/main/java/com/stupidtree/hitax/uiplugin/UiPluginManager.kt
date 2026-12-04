@@ -190,54 +190,52 @@ class UiPluginManager(private val context: Context) {
         installedById: Map<String, InstalledUiPlugin> = installed().associateBy { it.id },
     ): UiCompatibility {
         val app = context.applicationContext as? com.stupidtree.hitax.HApplication
-        val reasons = mutableListOf<String>()
-        var optionalMissing = false
+        return compatibilityFrom(
+            record,
+            installedById,
+            hasService = { app?.pluginHost?.hasService(it) == true },
+            activePreset = com.stupidtree.hitax.market.PresetStateStore.activeId(context),
+        )
+    }
 
-        record.requiresServices.orEmpty().sorted().forEach { service ->
-            if (app?.pluginHost?.hasService(service) != true) {
-                reasons += "缺少服务 $service"
-            }
+    internal fun compatibilityFrom(
+        record: InstalledUiPlugin,
+        installedById: Map<String, InstalledUiPlugin>,
+        hasService: (String) -> Boolean,
+        activePreset: String?,
+    ): UiCompatibility {
+        val issues = mutableListOf<DependencyIssue>()
+        record.requiresServices.orEmpty().sorted().filterNot(hasService).forEach {
+            issues += DependencyIssue(DependencyIssueKind.MISSING_SERVICE, it)
         }
         record.requiresPlugins.orEmpty().forEach { requirement ->
             val dep = installedById[requirement.id]
-            val present = dep != null && dep.enabled
-            val versionOk = present && (requirement.minVersion == null ||
-                com.stupidtree.hitax.market.PluginVersion.compare(
-                    dep?.version.orEmpty(), requirement.minVersion,
-                ) >= 0)
-            if (!present || !versionOk) {
-                if (requirement.optional) {
-                    optionalMissing = true
-                    reasons += "可选依赖未满足：${requirement.id}"
-                } else {
-                    reasons += "缺少依赖：${requirement.id}"
-                }
+            if (dep == null || !dep.enabled || (requirement.minVersion != null &&
+                    com.stupidtree.hitax.market.PluginVersion.compare(dep.version, requirement.minVersion) < 0)
+            ) {
+                val kind = if (requirement.optional) DependencyIssueKind.OPTIONAL_PLUGIN
+                    else DependencyIssueKind.MISSING_PLUGIN
+                issues += DependencyIssue(kind, requirement.id)
             }
         }
 
-        val activePreset = com.stupidtree.hitax.market.PresetStateStore.activeId(context)
-        val target = (record.uiContract ?: UiPluginContract()).targetPreset
-        val supported = (record.uiContract ?: UiPluginContract()).supportedPresets
-        val presetVerified = target == null || target == activePreset ||
-            (supported.isNotEmpty() && activePreset in supported)
-        if (!presetVerified) reasons += "未验证的整合包：$activePreset"
-
-        val requiredMissing = record.requiresServices.orEmpty().any { service ->
-            app?.pluginHost?.hasService(service) != true
-        } || record.requiresPlugins.orEmpty().any { requirement ->
-            if (requirement.optional) false else {
-                val dep = installedById[requirement.id]
-                dep == null || !dep.enabled || (requirement.minVersion != null &&
-                    com.stupidtree.hitax.market.PluginVersion.compare(
-                        dep.version, requirement.minVersion,
-                    ) < 0)
-            }
-        }
+        val contract = record.uiContract ?: UiPluginContract()
+        val presetVerified = contract.targetPreset == null || contract.targetPreset == activePreset ||
+            activePreset in contract.supportedPresets
+        if (!presetVerified) issues += DependencyIssue(DependencyIssueKind.PRESET_UNVERIFIED, null)
         return UiCompatibility(
-            satisfied = !requiredMissing,
-            degraded = optionalMissing || !presetVerified,
+            satisfied = issues.none { it.kind == DependencyIssueKind.MISSING_SERVICE || it.kind == DependencyIssueKind.MISSING_PLUGIN },
+            degraded = issues.any { it.kind == DependencyIssueKind.OPTIONAL_PLUGIN || it.kind == DependencyIssueKind.PRESET_UNVERIFIED },
             presetVerified = presetVerified,
-            reasons = reasons,
+            reasons = issues.map {
+                when (it.kind) {
+                    DependencyIssueKind.MISSING_SERVICE -> "缺少服务 ${it.target}"
+                    DependencyIssueKind.MISSING_PLUGIN -> "缺少依赖：${it.target}"
+                    DependencyIssueKind.OPTIONAL_PLUGIN -> "可选依赖未满足：${it.target}"
+                    DependencyIssueKind.PRESET_UNVERIFIED -> "未验证的整合包：$activePreset"
+                }
+            },
+            issues = issues,
         )
     }
 
@@ -286,11 +284,15 @@ class UiPluginManager(private val context: Context) {
         val uiContract: UiPluginContract = UiPluginContract(),
     )
 
+    enum class DependencyIssueKind { MISSING_SERVICE, MISSING_PLUGIN, OPTIONAL_PLUGIN, PRESET_UNVERIFIED }
+    data class DependencyIssue(val kind: DependencyIssueKind, val target: String?)
+
     data class UiCompatibility(
         val satisfied: Boolean,
         val degraded: Boolean,
         val presetVerified: Boolean,
         val reasons: List<String> = emptyList(),
+        val issues: List<DependencyIssue> = emptyList(),
     )
 
     private fun requireValidId(id: String) {

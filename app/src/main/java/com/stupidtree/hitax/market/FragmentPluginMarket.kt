@@ -80,6 +80,10 @@ class FragmentPluginMarket :
                     viewModel.refresh()
                     true
                 }
+                R.id.action_plugin_diagnostics -> {
+                    startActivity(android.content.Intent(requireContext(), PluginDiagnosticsActivity::class.java))
+                    true
+                }
                 R.id.action_sources -> {
                     showSources()
                     true
