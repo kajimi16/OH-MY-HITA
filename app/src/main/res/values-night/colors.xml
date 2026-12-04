@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- 小部件夜间模式颜色 -->
+    <!-- 插件市场信任等级与提示颜色（夜间） -->
+    <color name="market_trust_official_bg">#2E64B5F6</color>
+    <color name="market_trust_official_fg">#90CAF9</color>
+    <color name="market_trust_verified_bg">#2E81C784</color>
+    <color name="market_trust_verified_fg">#A5D6A7</color>
+    <color name="market_trust_community_bg">#2EFFB74D</color>
+    <color name="market_trust_community_fg">#FFCC80</color>
+    <color name="market_warning_banner_bg">#2EFFB74D</color>
+    <color name="market_warning_banner_fg">#FFCC80</color>
 </resources>

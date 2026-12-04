@@ -71,6 +71,7 @@ data class MarketState(
     val apk: List<ApkPlugin> = emptyList(),
     val apkDisabled: Set<String> = emptySet(),
     val pendingUpdates: Int = 0,
+    val localInstalledIds: Set<String> = emptySet(),
 )
 
 sealed class MarketItem {
@@ -146,7 +147,8 @@ object MarketListBuilder {
             if (f.kind in setOf(MarketKind.ALL, MarketKind.UI)) {
                 s.availableUi.forEach { plugin ->
                     val installed = installedUi[plugin.id] ?: return@forEach
-                    if (PluginVersion.isNewer(plugin.version, installed.version) &&
+                    if (plugin.id !in s.localInstalledIds &&
+                        PluginVersion.isNewer(plugin.version, installed.version) &&
                         matches(q, plugin, "界面插件 ui")
                     ) {
                         add(MarketItem.Ui(plugin, installed, true, MarketTab.EXPLORE))
@@ -154,7 +156,7 @@ object MarketListBuilder {
                 }
             }
             if (f.kind in setOf(MarketKind.ALL, MarketKind.DEX)) {
-                s.dex.filter { it.update && matches(q, it, "逻辑插件 dex") }
+                s.dex.filter { !it.localOnly && it.update && matches(q, it, "逻辑插件 dex") }
                     .forEach { add(MarketItem.Dex(it, MarketTab.EXPLORE)) }
             }
         }.sortedBy { it.nameForSort() }
@@ -184,7 +186,9 @@ object MarketListBuilder {
                 if (f.kind in setOf(MarketKind.ALL, MarketKind.UI)) {
                     s.availableUi.forEach { plugin ->
                         val installed = installedUi[plugin.id]
-                        val update = installed != null && PluginVersion.isNewer(plugin.version, installed.version)
+                        val update = installed != null &&
+                            plugin.id !in s.localInstalledIds &&
+                            PluginVersion.isNewer(plugin.version, installed.version)
                         if (showUpdates && update) return@forEach
                         if (matches(q, plugin, "界面插件 ui") && statusMatches(installed != null, update, f.status)) {
                             add(MarketItem.Ui(plugin, installed, update, MarketTab.EXPLORE))
@@ -192,7 +196,7 @@ object MarketListBuilder {
                     }
                 }
                 if (f.kind in setOf(MarketKind.ALL, MarketKind.DEX)) {
-                    s.dex.forEach { item ->
+                    s.dex.filterNot { it.localOnly }.forEach { item ->
                         if (showUpdates && item.update) return@forEach
                         if (matches(q, item, "逻辑插件 dex") && statusMatches(item.installed, item.update, f.status)) {
                             add(MarketItem.Dex(item, MarketTab.EXPLORE))
@@ -224,7 +228,9 @@ object MarketListBuilder {
             if (f.kind in setOf(MarketKind.ALL, MarketKind.UI)) {
                 s.installedUi.filter { matches(q, it.name, it.id, "界面插件 ui") }.forEach { installed ->
                     val available = availableUi[installed.id]
-                    val update = available != null && PluginVersion.isNewer(available.version, installed.version)
+                    val update = available != null &&
+                        installed.id !in s.localInstalledIds &&
+                        PluginVersion.isNewer(available.version, installed.version)
                     add(MarketItem.Ui(
                         plugin = available ?: UiMarketPlugin(
                             id = installed.id,
@@ -306,7 +312,8 @@ object MarketListBuilder {
             if (f.kind in setOf(MarketKind.ALL, MarketKind.UI)) {
                 s.availableUi.forEach { plugin ->
                     val installed = installedUi[plugin.id] ?: return@forEach
-                    if (PluginVersion.isNewer(plugin.version, installed.version) &&
+                    if (plugin.id !in s.localInstalledIds &&
+                        PluginVersion.isNewer(plugin.version, installed.version) &&
                         matches(q, plugin, "界面插件 ui")
                     ) {
                         add(MarketItem.Ui(plugin, installed, true, MarketTab.UPDATES))

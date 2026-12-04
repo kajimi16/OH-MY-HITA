@@ -20,6 +20,11 @@
         app:showAsAction="never" />
 
     <item
+        android:id="@+id/action_import_local"
+        android:title="@string/market_import_local"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/action_guide"
         android:title="@string/market_guide"
         app:showAsAction="never" />

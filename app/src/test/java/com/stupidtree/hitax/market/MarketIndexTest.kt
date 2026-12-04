@@ -149,4 +149,33 @@ class MarketIndexTest {
         assertTrue(index.plugins.isEmpty())
         assertTrue(index.uiPlugins.isEmpty())
     }
+
+    @Test
+    fun ignoresDesktopPluginsAndParsesTrustTier() {
+        val index = gson.fromJson(
+            """
+            {
+              "plugins": [{
+                "id": "com.example.dex", "name": "Dex", "version": "1.0.0",
+                "apiVersion": 15, "url": "dex.dex", "sha256": "abc",
+                "entryClass": "com.example.Dex", "trustTier": "verified"
+              }],
+              "uiPlugins": [{
+                "id": "com.example.ui", "name": "UI", "version": "1.0.0",
+                "url": "ui.apk", "sha256": "def", "trustTier": "community"
+              }],
+              "desktopPlugins": [{
+                "id": "com.example.desktop", "name": "Desktop", "version": "1.0.0",
+                "url": "desktop.jar", "sha256": "ghi", "trustTier": "official"
+              }]
+            }
+            """.trimIndent(),
+            MarketIndex::class.java,
+        )
+
+        assertEquals(1, index.plugins.size)
+        assertEquals(TrustTier.VERIFIED, index.plugins.single().effectiveTrustTier())
+        assertEquals(1, index.uiPlugins.size)
+        assertEquals(TrustTier.COMMUNITY, index.uiPlugins.single().effectiveTrustTier())
+    }
 }

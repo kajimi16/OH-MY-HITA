@@ -55,6 +55,8 @@ class PluginDependencyManager(
         val index: MarketIndex,
         val indexBase: String?,
         val sourceUrl: String,
+        /** 多源聚合时传入全部已启用源；为空时退回单源 `index`。 */
+        val sources: List<PluginCatalogRepository.IndexedSource>? = null,
     )
 
     sealed interface Outcome {
@@ -155,13 +157,17 @@ class PluginDependencyManager(
                 return when (node.manifest.type) {
                     PluginType.DEX -> {
                         val dex = entry.dex ?: error("索引条目类型不符：${node.manifest.id.value}")
-                        installer.install(dex, primaryJob.indexBase)
-                        MarketSources.recordInstall(context, dex.id, primaryJob.sourceUrl)
+                        val nodeBase = entry.indexBase ?: primaryJob.indexBase
+                        val nodeSource = entry.sourceUrl ?: primaryJob.sourceUrl
+                        installer.install(dex, nodeBase)
+                        MarketSources.recordInstall(context, dex.id, nodeSource)
                         true
                     }
                     PluginType.UI -> {
                         val ui = entry.ui ?: error("索引条目类型不符：${node.manifest.id.value}")
-                        installUi(ui, primaryJob.indexBase, primaryJob.sourceUrl)
+                        val nodeBase = entry.indexBase ?: primaryJob.indexBase
+                        val nodeSource = entry.sourceUrl ?: primaryJob.sourceUrl
+                        installUi(ui, nodeBase, nodeSource)
                         true
                     }
                     else -> error("不支持自动安装的类型：${node.manifest.type}")
@@ -240,14 +246,24 @@ class PluginDependencyManager(
         val primary = jobs.first()
         val dexInstalled = installer.installed()
         val uiInstalled: List<InstalledUiPlugin> = uiManager.installed()
-        val snapshot = catalog.snapshot(
-            index = primary.index,
-            sourceUrl = primary.sourceUrl,
-            dexInstalled = dexInstalled,
-            uiInstalled = uiInstalled,
-            dexEnabled = dexInstalled.filter { installer.isEnabled(it.id) }.map { it.id }.toSet(),
-            uiEnabled = uiInstalled.filter { it.enabled }.map { it.id }.toSet(),
-        )
+        val snapshot = if (!primary.sources.isNullOrEmpty()) {
+            catalog.snapshot(
+                sources = primary.sources,
+                dexInstalled = dexInstalled,
+                uiInstalled = uiInstalled,
+                dexEnabled = dexInstalled.filter { installer.isEnabled(it.id) }.map { it.id }.toSet(),
+                uiEnabled = uiInstalled.filter { it.enabled }.map { it.id }.toSet(),
+            )
+        } else {
+            catalog.snapshot(
+                index = primary.index,
+                sourceUrl = primary.sourceUrl,
+                dexInstalled = dexInstalled,
+                uiInstalled = uiInstalled,
+                dexEnabled = dexInstalled.filter { installer.isEnabled(it.id) }.map { it.id }.toSet(),
+                uiEnabled = uiInstalled.filter { it.enabled }.map { it.id }.toSet(),
+            )
+        }
         val hostProfile = PluginCatalogRepository.hostProfile()
         val candidateIndex = CandidateIndex.build(snapshot.candidates(), snapshot.installed, hostProfile)
         val pinned = jobs.associate { PluginId(it.rootId) to it.rootVersion }

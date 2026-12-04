@@ -1,6 +1,7 @@
 package com.stupidtree.hitax.market
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.MutableLiveData
 import com.google.gson.Gson
@@ -33,6 +34,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         val installed: Boolean,
         val enabled: Boolean,
         val update: Boolean = false,
+        val localOnly: Boolean = false,
     )
 
     data class SwitchProgress(val percent: Int, val message: String)
@@ -46,6 +48,12 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
     val items = MutableLiveData<List<Item>>(emptyList())
     val message = MutableLiveData<String?>(null)
     val status = MutableLiveData<String?>(null)
+    /** 部分自定义源读取失败时的非致命警告（官方插件仍正常展示）。 */
+    val sourceWarning = MutableLiveData<String?>(null)
+    /** 通过本地侧载安装的插件 id 集合。 */
+    val localInstalledIds = MutableLiveData<Set<String>>(emptySet())
+    /** 本地导入文件解析完成后的预览，供 Fragment 弹出确认弹窗。 */
+    val localImportPreview = MutableLiveData<LocalPluginInspection?>(null)
     val loading = MutableLiveData(true)
     val loadError = MutableLiveData<String?>(null)
     val apkPlugins = MutableLiveData<List<ApkPlugin>>(emptyList())
@@ -66,10 +74,12 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
      * 异步清理 cache/ui-staging，大整合包下载中途会触发 ENOENT。
      */
     private val uiStagingRoot = File(application.filesDir, "ui-staging")
+    private val localImportRoot = File(application.filesDir, "local-import-staging")
 
     init {
         // 清理旧版本遗留在 cache 的 staging。
         File(application.cacheDir, "ui-staging").deleteRecursively()
+        localImportRoot.deleteRecursively()
     }
 
     /** 运行时界面插件（Compose 容器，独立 APK）。 */
@@ -117,9 +127,12 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         )
     }
 
-    /** 最近一次成功读取的索引；单插件安装的依赖解析必须基于同一份快照。 */
+    /** 最近一次成功读取的合并索引与多源归属；单插件安装的依赖解析必须基于同一份快照。 */
     @Volatile
     private var lastIndex: MarketIndex? = null
+
+    @Volatile
+    private var lastMergedCatalog: PluginCatalogRepository.MergedCatalog? = null
 
     @Volatile
     private var pendingDependencyInstall: PendingDependencyInstall? = null
@@ -139,11 +152,20 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         val unverified: List<String>,
     )
 
-    /** 当前索引位置（远端 URL 或本地目录），供相对地址解析。 */
+    /** 当前默认索引位置（远端 URL 或本地目录），供相对地址解析。 */
     @Volatile
     private var lastIndexBase: String? = null
 
     fun indexBase(): String? = lastIndexBase
+
+    fun originOf(pluginId: String): PluginCatalogRepository.SourceOrigin? =
+        lastMergedCatalog?.originOf(pluginId)
+
+    fun indexBaseFor(pluginId: String): String? =
+        originOf(pluginId)?.indexBase ?: lastIndexBase
+
+    fun isFromCustomSource(pluginId: String): Boolean =
+        originOf(pluginId)?.isCustom == true
 
     /** 从持久化同步当前整合包；首启在别的 ViewModel 应用后，市场需要重新读取。 */
     fun syncActivePreset() {
@@ -164,10 +186,11 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         refresh()
     }
 
-    /** 索引可能在远端，读取放到后台线程。 */
+    /** 索引可能在远端，读取放到后台线程；按优先级聚合全部已启用插件源。 */
     fun refresh() {
         loading.postValue(true)
         loadError.postValue(null)
+        sourceWarning.postValue(null)
         status.postValue("正在读取插件索引…")
         presetsLoaded.postValue(false)
         executor.execute {
@@ -178,45 +201,124 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                     .getOrDefault(emptyList())
             )
             builtinPlugins.postValue(builtin.rows())
-            sources.postValue(MarketSources.all(ctx()))
+            val allSources = MarketSources.all(ctx())
+            sources.postValue(allSources)
+            val enabledSources = MarketSources.enabledSources(ctx())
             uiPlugins.postValue(uiPluginManager.installed())
             availableUiPlugins.postValue(emptyList())
             val installedList = installer.installed()
             val installed = installedList.map { it.id }.toSet()
             val enabled = installedList.filter { installer.isEnabled(it.id) }.map { it.id }.toSet()
             val installedVersions = installedList.associate { it.id to it.version }
-            runCatching { readIndex() }
-                .onSuccess { (index, base, offline) ->
-                    lastIndexBase = base
-                    lastIndex = index
-                    items.postValue(
-                        index.plugins.map {
-                            Item(
-                                it,
-                                it.id in installed,
-                                it.id in enabled,
-                                it.id in installedVersions &&
-                                    PluginVersion.isNewer(it.version, installedVersions.getValue(it.id)),
-                            )
+            val localIds = MarketSources.localInstalledIds(ctx())
+            localInstalledIds.postValue(localIds)
+
+            val loadedSources = mutableListOf<PluginCatalogRepository.IndexedSource>()
+            val failedCustomNames = mutableListOf<String>()
+            var anyOffline = false
+            var firstError: Throwable? = null
+
+            enabledSources.forEachIndexed { priority, source ->
+                val isCustom = priority > 0
+                runCatching { readIndex(source) }
+                    .onSuccess { (index, base, offline) ->
+                        if (offline) anyOffline = true
+                        loadedSources += PluginCatalogRepository.IndexedSource(
+                            index = index,
+                            sourceUrl = source.url,
+                            indexBase = base,
+                            priority = priority,
+                            sourceName = source.name,
+                            isCustom = isCustom,
+                        )
+                    }
+                    .onFailure { error ->
+                        if (firstError == null) firstError = error
+                        android.util.Log.w(
+                            "PluginMarket",
+                            "readIndex failed for ${source.name} (${source.url}): ${error.message}",
+                        )
+                        if (isCustom) {
+                            failedCustomNames += source.name
+                        } else {
+                            failedCustomNames += source.name
                         }
+                    }
+            }
+
+            if (loadedSources.isNotEmpty()) {
+                val merged = dependencyCatalog.mergeCatalog(loadedSources)
+                val index = merged.index
+                lastMergedCatalog = merged
+                lastIndexBase = loadedSources.first().indexBase
+                lastIndex = index
+
+                val marketDexIds = index.plugins.map { it.id }.toSet()
+                val dexItems = index.plugins.map {
+                    Item(
+                        entry = it,
+                        installed = it.id in installed,
+                        enabled = it.id in enabled,
+                        update = it.id in installedVersions &&
+                            it.id !in localIds &&
+                            PluginVersion.isNewer(it.version, installedVersions.getValue(it.id)),
+                        localOnly = false,
                     )
-                    availableUiPlugins.postValue(index.uiPlugins)
-                    presets.postValue(index.presets.orEmpty())
-                    backfillLayoutIfNeeded(index.presets.orEmpty())
-                    presetsLoaded.postValue(true)
-                    status.postValue(if (offline) "网络不可用，正在显示缓存索引" else null)
-                    pendingUpdates.postValue(countUpdatesOutsideActive())
-                    loading.postValue(false)
+                } + installedList
+                    .filter { it.id !in marketDexIds }
+                    .map {
+                        Item(
+                            entry = it,
+                            installed = true,
+                            enabled = it.id in enabled,
+                            update = false,
+                            localOnly = true,
+                        )
+                    }
+
+                items.postValue(dexItems)
+                availableUiPlugins.postValue(index.uiPlugins)
+                presets.postValue(index.presets.orEmpty())
+                backfillLayoutIfNeeded(index.presets.orEmpty())
+                presetsLoaded.postValue(true)
+
+                val warningText = if (failedCustomNames.isNotEmpty()) {
+                    ctx().getString(
+                        com.stupidtree.hitax.R.string.market_source_partial_error,
+                        failedCustomNames.joinToString("、"),
+                    )
+                } else {
+                    null
                 }
-                .onFailure {
-                    items.postValue(emptyList())
-                    availableUiPlugins.postValue(emptyList())
-                    presets.postValue(emptyList())
-                    presetsLoaded.postValue(true)
-                    loadError.postValue(it.message ?: "未知错误")
-                    status.postValue("读取索引失败：${it.message}")
-                    loading.postValue(false)
+                sourceWarning.postValue(warningText)
+                status.postValue(
+                    when {
+                        warningText != null -> warningText
+                        anyOffline -> "网络不可用，正在显示缓存索引"
+                        else -> null
+                    },
+                )
+                pendingUpdates.postValue(countUpdatesOutsideActive())
+                loading.postValue(false)
+            } else {
+                val localOnlyDex = installedList.map {
+                    Item(
+                        entry = it,
+                        installed = true,
+                        enabled = it.id in enabled,
+                        update = false,
+                        localOnly = true,
+                    )
                 }
+                items.postValue(localOnlyDex)
+                availableUiPlugins.postValue(emptyList())
+                presets.postValue(emptyList())
+                presetsLoaded.postValue(true)
+                val errMsg = firstError?.message ?: "未知错误"
+                loadError.postValue(errMsg)
+                status.postValue("读取索引失败：$errMsg")
+                loading.postValue(false)
+            }
         }
     }
 
@@ -264,23 +366,25 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         reloadUi.postValue(true)
     }
 
-    /** 统计安装来源不是当前源、但在原来源里有新版本的插件数量。 */
+    /** 统计安装来源不在当前启用源列表中、且非本地侧载、但在原来源里有新版本的插件数量。 */
     private fun countUpdatesOutsideActive(): Int {
-        val active = MarketSources.active(ctx())
+        val enabledUrls = MarketSources.enabledSources(ctx()).map { it.url }.toSet()
         val ui = uiPluginManager.installed()
+            .filterNot { MarketSources.isLocalInstall(ctx(), it.id) }
         val dex = installer.installed()
+            .filterNot { MarketSources.isLocalInstall(ctx(), it.id) }
         val sources = (ui.map { it.id } + dex.map { it.id })
-            .map { id -> sourceFor(id) }
-            .filter { it.url.isNotBlank() && it.url != active.url }
+            .mapNotNull { id -> sourceForRemote(id) }
+            .filter { it.url.isNotBlank() && it.url !in enabledUrls }
             .distinctBy { it.url }
         var count = 0
         sources.forEach { source ->
             val index = runCatching { readIndex(source) }.getOrNull() ?: return@forEach
-            ui.filter { sourceFor(it.id).url == source.url }.forEach { installed ->
+            ui.filter { sourceForRemote(it.id)?.url == source.url }.forEach { installed ->
                 val entry = index.first.uiPlugins.firstOrNull { it.id == installed.id }
                 if (entry != null && PluginVersion.isNewer(entry.version, installed.version)) count++
             }
-            dex.filter { sourceFor(it.id).url == source.url }.forEach { installed ->
+            dex.filter { sourceForRemote(it.id)?.url == source.url }.forEach { installed ->
                 val entry = index.first.plugins.firstOrNull { it.id == installed.id }
                 if (entry != null && PluginVersion.isNewer(entry.version, installed.version)) count++
             }
@@ -288,12 +392,19 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         return count
     }
 
-    private fun sourceFor(id: String): MarketSource {
+    private fun sourceForRemote(id: String): MarketSource? {
         val recorded = MarketSources.installSource(ctx(), id)
-        return if (recorded.isNullOrBlank()) MarketSources.active(ctx()) else MarketSource("recorded", recorded)
+        if (recorded == MarketSources.LOCAL_INSTALL_SOURCE) return null
+        return if (recorded.isNullOrBlank()) MarketSources.defaultSource() else MarketSource("recorded", recorded)
     }
 
-    fun activeSource(): MarketSource = MarketSources.active(ctx())
+    fun activeSource(): MarketSource = MarketSources.defaultSource()
+
+    fun toggleSource(source: MarketSource, enabled: Boolean) {
+        MarketSources.setEnabled(ctx(), source, enabled)
+        sources.postValue(MarketSources.all(ctx()))
+        refresh()
+    }
 
     fun selectSource(source: MarketSource) {
         MarketSources.setActive(ctx(), source)
@@ -303,8 +414,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
     fun addSource(name: String, url: String): String? {
         val error = MarketSources.add(ctx(), name, url)
         if (error == null) {
-            MarketSources.all(ctx()).lastOrNull { it.url == url.trim() }
-                ?.let { MarketSources.setActive(ctx(), it) }
+            sources.postValue(MarketSources.all(ctx()))
             refresh()
         }
         return error
@@ -312,6 +422,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
 
     fun removeSource(source: MarketSource) {
         MarketSources.remove(ctx(), source)
+        sources.postValue(MarketSources.all(ctx()))
         refresh()
     }
 
@@ -341,13 +452,15 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             post(error?.let { "安装失败：${it.message}" } ?: "已安装 ${entry.name}")
             return
         }
+        val origin = originOf(entry.id)
         val job = PluginDependencyManager.Job(
             rootId = entry.id,
             rootVersion = entry.version,
             type = PluginType.DEX,
             index = index,
-            indexBase = lastIndexBase,
-            sourceUrl = activeSource().url,
+            indexBase = origin?.indexBase ?: lastIndexBase,
+            sourceUrl = origin?.sourceUrl ?: activeSource().url,
+            sources = lastMergedCatalog?.sources,
         )
         runInstallJob(job, entry.name, confirmed, isUiRoot = false)
     }
@@ -357,8 +470,9 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         require(minApi <= HITA_API_VERSION) {
             "插件需要宿主 API $minApi，当前 ${HITA_API_VERSION}"
         }
-        installer.install(entry, lastIndexBase)
-        MarketSources.recordInstall(ctx(), entry.id, activeSource().url)
+        val origin = originOf(entry.id)
+        installer.install(entry, origin?.indexBase ?: lastIndexBase)
+        MarketSources.recordInstall(ctx(), entry.id, origin?.sourceUrl ?: activeSource().url)
     }
 
     fun uninstall(entry: MarketPlugin) {
@@ -451,8 +565,11 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
     private fun installUi(entry: UiMarketPlugin, indexBase: String?, confirmed: Set<String>) {
         val app = getApplication<Application>()
         val index = lastIndex
+        val origin = originOf(entry.id)
+        val effectiveBase = origin?.indexBase ?: indexBase ?: lastIndexBase
+        val effectiveSourceUrl = origin?.sourceUrl ?: activeSource().url
         if (index == null) {
-            val error = runCatching { installUiBlocking(entry, indexBase) }.exceptionOrNull()
+            val error = runCatching { installUiBlocking(entry, effectiveBase, sourceUrl = effectiveSourceUrl) }.exceptionOrNull()
             message.postValue(
                 error?.let { app.getString(com.stupidtree.hitax.R.string.plugin_ui_install_failed, it.message ?: "") }
                     ?: app.getString(com.stupidtree.hitax.R.string.plugin_ui_installed, entry.name),
@@ -465,8 +582,9 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             rootVersion = entry.version,
             type = PluginType.UI,
             index = index,
-            indexBase = indexBase ?: lastIndexBase,
-            sourceUrl = activeSource().url,
+            indexBase = effectiveBase,
+            sourceUrl = effectiveSourceUrl,
+            sources = lastMergedCatalog?.sources,
         )
         runInstallJob(job, entry.name, confirmed, isUiRoot = true)
     }
@@ -629,10 +747,11 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         entry: UiMarketPlugin,
         indexBase: String?,
         reloadOnMainTab: Boolean = true,
+        sourceUrl: String = activeSource().url,
     ): InstalledUiPlugin {
         val file = prepareUi(entry, indexBase)
         return try {
-            attachUi(entry, file, reloadOnMainTab)
+            attachUi(entry, file, reloadOnMainTab, sourceUrl)
         } finally {
             file.parentFile?.deleteRecursively()
         }
@@ -792,7 +911,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                     when (kind) {
                         CompositionKind.UI -> {
                             val entry = ui[id] ?: error("索引缺失")
-                            val file = prepareUi(entry, lastIndexBase)
+                            val file = prepareUi(entry, indexBaseFor(entry.id))
                             PreparedArtifact.Ui(entry, file, entry.sha256)
                         }
                         CompositionKind.DEX -> {
@@ -800,7 +919,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                             if (!trustStore.isVerified(entry.id)) {
                                 error("未受信任，需手动安装")
                             }
-                            installer.prepare(entry, lastIndexBase)
+                            installer.prepare(entry, indexBaseFor(entry.id))
                         }
                         CompositionKind.BUILTIN -> error("内置插件不需要 artifact")
                     }
@@ -823,7 +942,12 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                                 as? PreparedArtifact.Ui
                                 ?: return Result.failure(IllegalStateException("界面插件未准备"))
                             runCatching {
-                                attachUi(artifact.entry, artifact.file, reloadOnMainTab = false)
+                                attachUi(
+                                    artifact.entry,
+                                    artifact.file,
+                                    reloadOnMainTab = false,
+                                    sourceUrl = originOf(artifact.entry.id)?.sourceUrl ?: activeSource().url,
+                                )
                             }.map { hasMainTab(it) }
                         }
                         CompositionKind.DEX -> {
@@ -973,17 +1097,19 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /** 一键更新：每个插件优先回到它安装时的索引源解析新版本。 */
+    /** 一键更新：每个插件优先回到它安装时的索引源解析新版本，跳过本地侧载插件。 */
     fun updateAll() {
         executor.execute {
             val app = getApplication<Application>()
-            val active = MarketSources.active(app)
+            val defaultSrc = MarketSources.defaultSource()
             val uiInstalled = uiPluginManager.installed()
+                .filterNot { MarketSources.isLocalInstall(app, it.id) }
             val dexInstalled = installer.installed()
+                .filterNot { MarketSources.isLocalInstall(app, it.id) }
 
             fun sourceOf(id: String): MarketSource {
                 val recorded = MarketSources.installSource(app, id)
-                return if (recorded.isNullOrBlank()) active else MarketSource("recorded", recorded)
+                return if (recorded.isNullOrBlank()) defaultSrc else MarketSource("recorded", recorded)
             }
 
             val sources = (uiInstalled.map { it.id } + dexInstalled.map { it.id })
@@ -995,7 +1121,6 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
 
             var ok = 0
             var fail = 0
-            val beforeNav = navIds()
             uiInstalled.forEach { installed ->
                 val source = sourceOf(installed.id)
                 val index = indexes[source.url] ?: return@forEach
@@ -1003,7 +1128,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                     ?: return@forEach
                 if (!PluginVersion.isNewer(entry.version, installed.version)) return@forEach
                 runCatching {
-                    val file = prepareUi(entry, source.url)
+                    val file = prepareUi(entry, index.second ?: source.url)
                     try {
                         attachUi(entry, file, reloadOnMainTab = false, sourceUrl = source.url)
                     } finally {
@@ -1022,7 +1147,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                     require(minApi <= HITA_API_VERSION) {
                         "插件需要宿主 API $minApi，当前 ${HITA_API_VERSION}"
                     }
-                    installer.install(entry, source.url)
+                    installer.install(entry, index.second ?: source.url)
                 }.onSuccess { ok++ }.onFailure { fail++ }
             }
             uiPlugins.postValue(uiPluginManager.installed())
@@ -1042,6 +1167,123 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             )
             refresh()
         }
+    }
+
+    /**
+     * 本地导入阶段 1：把 SAF 选择的 `.apk`/`.dex` 拷贝到应用私有 staging 并检查元数据与 API 兼容。
+     * 不执行插件代码，检查完成后通过 [localImportPreview] 交给 Fragment 弹确认弹窗。
+     */
+    fun inspectLocalPlugin(uri: Uri, displayName: String) {
+        val kind = LocalPluginInspector.detectKind(displayName)
+        if (kind == null) {
+            message.postValue(ctx().getString(com.stupidtree.hitax.R.string.market_import_local_unsupported))
+            return
+        }
+        executor.execute {
+            localImportRoot.deleteRecursively()
+            localImportRoot.mkdirs()
+            val ext = if (kind == LocalPluginKind.UI_APK) ".apk" else ".dex"
+            val staged = File(localImportRoot, "import-${System.currentTimeMillis()}$ext")
+            runCatching {
+                val input = ctx().contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("无法读取所选文件")
+                input.use { stream ->
+                    staged.outputStream().use { out -> stream.copyTo(out) }
+                }
+                val baseInspection = LocalPluginInspector.inspect(staged, displayName, HITA_API_VERSION)
+                if (baseInspection.kind == LocalPluginKind.DEX && !baseInspection.hasEmbeddedManifest) {
+                    val pluginClasses = installer.discoverPluginEntryClasses(
+                        staged,
+                        baseInspection.candidateEntryClasses,
+                    )
+                    if (pluginClasses.isNotEmpty()) {
+                        val best = pluginClasses.first()
+                        baseInspection.copy(
+                            entryClass = best,
+                            candidateEntryClasses = pluginClasses,
+                        )
+                    } else {
+                        baseInspection
+                    }
+                } else {
+                    baseInspection
+                }
+            }.onSuccess { inspection ->
+                localImportPreview.postValue(inspection)
+            }.onFailure { error ->
+                localImportRoot.deleteRecursively()
+                message.postValue("本地导入检查失败：${error.message ?: "未知错误"}")
+            }
+        }
+    }
+
+    /** 本地导入阶段 2：用户确认后执行安全安装，并将安装来源记录为 `"local"`。 */
+    fun confirmLocalImport(inspection: LocalPluginInspection, entryClassOverride: String? = null) {
+        localImportPreview.value = null
+        executor.execute {
+            try {
+                when (inspection.kind) {
+                    LocalPluginKind.UI_APK -> {
+                        val installed = uiPluginManager.installFile(inspection.file, inspection.sha256)
+                        MarketSources.recordInstall(
+                            ctx(),
+                            installed.id,
+                            MarketSources.LOCAL_INSTALL_SOURCE,
+                        )
+                        uiPlugins.postValue(uiPluginManager.installed())
+                        if (hasMainTab(installed)) reloadUi.postValue(true)
+                        post("已从本地导入界面插件：${installed.name} v${installed.version}")
+                    }
+                    LocalPluginKind.DEX -> {
+                        val resolvedEntryClass = entryClassOverride?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: inspection.entryClass
+                        require(resolvedEntryClass.isNotBlank()) {
+                            ctx().getString(com.stupidtree.hitax.R.string.market_import_local_entry_required)
+                        }
+                        val beforeNav = navIds()
+                        val entry = MarketPlugin(
+                            id = inspection.id,
+                            name = inspection.name,
+                            version = inspection.version,
+                            apiVersion = inspection.requiresApi,
+                            url = inspection.displayName,
+                            sha256 = inspection.sha256,
+                            entryClass = resolvedEntryClass,
+                            size = inspection.fileSize,
+                            minHostApi = inspection.minHostApi ?: inspection.requiresApi,
+                            maxHostApi = inspection.maxHostApi,
+                            apiAbi = inspection.apiAbi,
+                            minSdk = inspection.minSdk,
+                            requires = inspection.requires,
+                            provides = inspection.provides,
+                            requiresApi = inspection.requiresApi,
+                            trustTier = "community",
+                        )
+                        val installed = installer.installLocal(
+                            sourceDex = inspection.file,
+                            entry = entry,
+                            discoverFromPlugin = !inspection.hasEmbeddedManifest,
+                        )
+                        MarketSources.recordInstall(
+                            ctx(),
+                            installed.id,
+                            MarketSources.LOCAL_INSTALL_SOURCE,
+                        )
+                        if (navIds() != beforeNav) reloadUi.postValue(true)
+                        post("已从本地导入逻辑插件：${installed.name} v${installed.version}")
+                    }
+                }
+            } catch (t: Throwable) {
+                message.postValue("本地导入失败：${t.message ?: "未知错误"}")
+            } finally {
+                localImportRoot.deleteRecursively()
+            }
+        }
+    }
+
+    fun cancelLocalImport() {
+        localImportPreview.value = null
+        executor.execute { localImportRoot.deleteRecursively() }
     }
 
     fun uninstallUiPlugin(plugin: InstalledUiPlugin) {

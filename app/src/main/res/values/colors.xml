@@ -27,4 +27,13 @@
     <color name="light_blue_600">#FF039BE5</color>
     <color name="light_blue_900">#FF01579B</color>
     <!-- 小部件日间模式颜色 -->
+    <!-- 插件市场信任等级与提示颜色（日间） -->
+    <color name="market_trust_official_bg">#1A1565C0</color>
+    <color name="market_trust_official_fg">#1565C0</color>
+    <color name="market_trust_verified_bg">#1A2E7D32</color>
+    <color name="market_trust_verified_fg">#2E7D32</color>
+    <color name="market_trust_community_bg">#1AC75B00</color>
+    <color name="market_trust_community_fg">#B84C00</color>
+    <color name="market_warning_banner_bg">#1AE65100</color>
+    <color name="market_warning_banner_fg">#B84C00</color>
 </resources>

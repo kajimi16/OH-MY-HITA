@@ -1,5 +1,37 @@
 package com.stupidtree.hitax.market
 
+/**
+ * 三级插件信任分级：与 `oh-my-hita/registry` 索引契约对齐。
+ *
+ * 旧索引缺少 `trustTier` 字段时平滑回退：
+ * `tags` 含 `"official"` 或 `repo` 以 `https://github.com/oh-my-hita/` 开头视为 [OFFICIAL]，
+ * 否则视为 [COMMUNITY]。
+ */
+enum class TrustTier {
+    OFFICIAL,
+    VERIFIED,
+    COMMUNITY;
+
+    companion object {
+        const val OFFICIAL_REPO_PREFIX = "https://github.com/oh-my-hita/"
+
+        fun resolve(
+            trustTier: String?,
+            tags: List<String>?,
+            repo: String?,
+        ): TrustTier {
+            when (trustTier?.trim()?.lowercase()) {
+                "official" -> return OFFICIAL
+                "verified" -> return VERIFIED
+                "community" -> return COMMUNITY
+            }
+            val hasOfficialTag = tags.orEmpty().any { it.equals("official", ignoreCase = true) }
+            val hasOfficialRepo = repo?.trim()?.startsWith(OFFICIAL_REPO_PREFIX, ignoreCase = true) == true
+            return if (hasOfficialTag || hasOfficialRepo) OFFICIAL else COMMUNITY
+        }
+    }
+}
+
 data class MarketVersion(
     val version: String,
     val url: String = "",
@@ -86,7 +118,11 @@ data class MarketPlugin(
     val conflicts: List<MarketDependency>? = null,
     val replaces: List<String>? = null,
     val yanked: Boolean? = null,
+    /** 三级信任分级："official" | "verified" | "community"；旧索引缺省为 null。 */
+    val trustTier: String? = null,
 ) {
+    fun effectiveTrustTier(): TrustTier = TrustTier.resolve(trustTier, tags, repo)
+
     fun versionOptions(): List<MarketVersion> =
         versions?.takeIf { it.isNotEmpty() }
             ?: listOf(
@@ -176,7 +212,11 @@ data class UiMarketPlugin(
     val capabilities: List<String>? = null,
     val composeVersion: String? = null,
     val requires: Set<String>? = null,
+    /** 三级信任分级："official" | "verified" | "community"；旧索引缺省为 null。 */
+    val trustTier: String? = null,
 ) {
+    fun effectiveTrustTier(): TrustTier = TrustTier.resolve(trustTier, tags, repo)
+
     fun versionOptions(): List<MarketVersion> =
         versions?.takeIf { it.isNotEmpty() }
             ?: listOf(
