@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -102,6 +104,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.contentColorFor
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -159,7 +163,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.abs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1663,6 +1666,7 @@ private fun TodaySummaryCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TimetablePage(
     service: TimetableService?,
@@ -1676,22 +1680,27 @@ private fun TimetablePage(
             ?: androidx.lifecycle.MutableLiveData<com.stupidtree.hitax.data.model.timetable.Timetable?>(null)
     }
     val timetable by timetableLive.observeAsState(null)
-    var weekOffset by remember { mutableIntStateOf(0) }
-    val baseWeek = remember(timetable) {
+    val context = LocalContext.current
+    val hostFeedback = remember(context) {
+        (context.applicationContext as? HApplication)?.pluginHost?.service(FeedbackService.KEY)
+    }
+    val zone = java.time.ZoneId.systemDefault()
+    val anchor = timetable?.startTime?.time ?: currentWeekMondayMillis()
+    val lastWeek = lastTimetableWeek(anchor, timetable?.endTime?.time ?: anchor, zone)
+    val baseWeek = remember(timetable?.id, anchor) {
         timetable?.getWeekNumber(System.currentTimeMillis())?.takeIf { it > 0 } ?: 1
-    }
-    val week = (baseWeek + weekOffset).coerceAtLeast(1)
-    val start = remember(timetable, week) {
-        (timetable?.startTime?.time ?: currentWeekMondayMillis()) +
-            (week - 1).toLong() * 7 * 24 * 3600 * 1000
-    }
-    val eventsLive = remember(service, start, refreshTick) {
-        service?.getEventsDuringWithColor(start, start + 7L * 24 * 3600 * 1000)
-            ?: androidx.lifecycle.MutableLiveData(null)
+    }.coerceIn(1, lastWeek)
+    var requestedWeek by rememberSaveable(timetable?.id, anchor, baseWeek) { mutableIntStateOf(baseWeek) }
+    val week = requestedWeek.coerceIn(1, lastWeek)
+    fun startOfWeek(index: Int) = timetableStartDate(anchor, index, zone)
+        .atStartOfDay(zone).toInstant().toEpochMilli()
+    val start = startOfWeek(week)
+    val end = startOfWeek(week + 1) - 1
+    val eventsLive = remember(service, start, end, refreshTick) {
+        service?.getEventsDuringWithColor(start, end) ?: androidx.lifecycle.MutableLiveData(null)
     }
     val eventsState by eventsLive.observeAsState(initial = null)
     val events = eventsState.orEmpty()
-    val context = LocalContext.current
     val historyScope = androidx.compose.runtime.rememberCoroutineScope()
     val historyStore = remember(context) { TimetableHistoryStore(context) }
     val historyEnabled = remember(context) {
@@ -1754,12 +1763,25 @@ private fun TimetablePage(
         }
     }
 
+    var gridDrag by remember { mutableFloatStateOf(0f) }
+    var gridDragging by remember { mutableStateOf(false) }
+    val gridSpring by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = gridDrag,
+        animationSpec = if (motionTokens.enabled && !gridDragging) {
+            androidx.compose.animation.core.spring()
+        } else androidx.compose.animation.core.snap(),
+        label = "timetable_grid_swipe",
+    )
+    val currentWeekState = androidx.compose.runtime.rememberUpdatedState(week)
+    val lastWeekState = androidx.compose.runtime.rememberUpdatedState(lastWeek)
+
     Column(Modifier.fillMaxSize()) {
         val isAppleGlass = style == "apple_glass" || hitaIsAppleGlassSurface()
         val isDark = HitaTheme.isDark
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 13.5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "第${week}周",
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
                 fontSize = 24.sp,
                 fontFamily = MaterialTheme.typography.displayLarge.fontFamily,
@@ -1772,6 +1794,7 @@ private fun TimetablePage(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 6.dp, vertical = 3.dp),
             )
@@ -1858,6 +1881,13 @@ private fun TimetablePage(
                 )
             }
         }
+        if (week != baseWeek) {
+            TextButton(
+                onClick = { requestedWeek = baseWeek },
+                shape = CircleShape,
+                modifier = Modifier.align(Alignment.End).padding(end = 10.dp),
+            ) { Text("回到本周") }
+        }
         Spacer(Modifier.height(14.dp))
         val todayCalendar = java.util.Calendar.getInstance()
         if (todayCalendar.get(java.util.Calendar.HOUR_OF_DAY) < 5) {
@@ -1866,7 +1896,7 @@ private fun TimetablePage(
         val todayIndex = (dayOfWeek(todayCalendar.timeInMillis) - 1).coerceIn(0, 6)
         val isCurrentWeek = remember(start) {
             val nowMs = System.currentTimeMillis()
-            nowMs in start until (start + 7L * 24 * 3600 * 1000)
+            nowMs in start..end
         }
         Row(Modifier.fillMaxWidth().padding(top = 0.dp, start = 0.dp, end = 8.dp), verticalAlignment = Alignment.Bottom) {
             Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1885,7 +1915,7 @@ private fun TimetablePage(
                     MaterialTheme.colorScheme.surface
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val date = ((start + index * 24L * 3600 * 1000) / 1000L)
+                    val date = timetableStartDate(anchor, week, zone).plusDays(index.toLong())
                     Box(
                         Modifier.size(26.dp)
                             .clip(CircleShape)
@@ -1908,7 +1938,7 @@ private fun TimetablePage(
                         )
                     }
                     Text(
-                        SimpleDateFormat("d", Locale.CHINA).format(Date(date * 1000L)),
+                        date.dayOfMonth.toString(),
                         color = if (isToday) MaterialTheme.colorScheme.primary else shellTertiary(),
                         fontSize = 10.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
@@ -1933,7 +1963,34 @@ private fun TimetablePage(
             }
         }
         Box(Modifier.weight(1f)) {
-        Column(Modifier.fillMaxSize().verticalScroll(gridScroll)) {
+        Column(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    var travelled = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { travelled = 0f; gridDragging = true },
+                        onHorizontalDrag = { _, dx ->
+                            travelled += dx
+                            if (motionTokens.enabled) gridDrag = WeekGridSwipe.translation(
+                                currentWeekState.value, lastWeekState.value, travelled, size.width.toFloat(),
+                            )
+                        },
+                        onDragCancel = { gridDragging = false; gridDrag = 0f },
+                        onDragEnd = {
+                            val target = WeekGridSwipe.targetWeek(
+                                currentWeekState.value, lastWeekState.value, travelled, size.width.toFloat(),
+                            )
+                            if (target != currentWeekState.value) {
+                                requestedWeek = target
+                                hostFeedback?.haptic(HapticType.LIGHT)
+                            }
+                            gridDragging = false
+                            gridDrag = 0f
+                        },
+                    )
+                }
+                .verticalScroll(gridScroll),
+        ) {
             Spacer(Modifier.height(12.dp))
             AnimatedContent(
                 targetState = week,
@@ -1954,26 +2011,22 @@ private fun TimetablePage(
                 },
                 label = "timetable_week",
             ) { animatedWeek ->
-                val animatedStart = (timetable?.startTime?.time ?: currentWeekMondayMillis()) +
-                    (animatedWeek - 1).toLong() * 7L * 24 * 3600 * 1000
-                val animatedEvents by remember(service, animatedStart, refreshTick) {
-                    service?.getEventsDuringWithColor(animatedStart, animatedStart + 7L * 24 * 3600 * 1000)
+                val animatedStart = startOfWeek(animatedWeek)
+                val animatedEnd = startOfWeek(animatedWeek + 1) - 1
+                val animatedEvents by remember(service, animatedStart, animatedEnd, refreshTick) {
+                    service?.getEventsDuringWithColor(animatedStart, animatedEnd)
                         ?: androidx.lifecycle.MutableLiveData(emptyList<EventItem>())
                 }.observeAsState(emptyList())
                 val animatedIsCurrentWeek = remember(animatedStart) {
-                    val nowMs = System.currentTimeMillis()
-                    nowMs in animatedStart until (animatedStart + 7L * 24 * 3600 * 1000)
+                    System.currentTimeMillis() in animatedStart..animatedEnd
                 }
-        Row(Modifier.fillMaxWidth().height(hourHeight * 14).pointerInput(Unit) {
-            var drag = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { drag = 0f },
-                onHorizontalDrag = { _, amount -> drag += amount },
-                onDragEnd = {
-                    if (abs(drag) > 120) weekOffset += if (drag < 0) 1 else -1
-                },
-            )
-        }) {
+                val groupsByDay = remember(animatedEvents, animatedStart, zone) {
+                    val monday = timetableStartDate(anchor, animatedWeek, zone)
+                    List(7) { day ->
+                        groupTimetableIntervals(timetableDayIntervals(animatedEvents, monday.plusDays(day.toLong()), zone))
+                    }
+                }
+        Row(Modifier.fillMaxWidth().height(hourHeight * 14).graphicsLayer { translationX = gridSpring }) {
             Column(Modifier.width(48.dp)) {
                 repeat(14) { index ->
                     Box(Modifier.fillMaxWidth().height(hourHeight), contentAlignment = Alignment.TopStart) {
@@ -2026,14 +2079,17 @@ private fun TimetablePage(
                 Row(Modifier.fillMaxSize()) {
                     repeat(7) { dayIndex ->
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            animatedEvents.filter { dayOfWeek(it.from.time) == dayIndex + 1 }.forEach { item ->
-                                val fromMinute = minuteOfDay(item.from.time)
-                                val toMinute = minuteOfDay(item.to.time)
-                                val top = ((fromMinute - 8 * 60).coerceAtLeast(0) / 60f) * hourHeight.value
-                                val height = ((toMinute - fromMinute).coerceAtLeast(30) / 60f) * hourHeight.value
+                            groupsByDay[dayIndex].forEach { group ->
+                                val item = group.values.first()
+                                val top = ((group.start - GRID_START_MINUTE) / 60f) * hourHeight.value
+                                val height = ((group.end - group.start) / 60f) * hourHeight.value
+                                var showActions by remember(group.values.map { it.id }) { mutableStateOf(false) }
+                                val conflicts = group.values.size - 1
                                 val courseTint = if (item.color != 0) Color(item.color) else Color(0xFFC24C8C)
                                 val cardShape = hitaStyleCardShape(12.dp, 10.dp)
-                                val titleColor = if (isAppleGlass) {
+                                val titleColor = if (conflicts > 0) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else if (isAppleGlass) {
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
                                 } else {
                                     val effectiveBg = courseTint.compositeOver(MaterialTheme.colorScheme.surface)
@@ -2052,7 +2108,7 @@ private fun TimetablePage(
                                     )
                                 }
                                 val hasPlace = !item.place.isNullOrBlank()
-                                val showPlace = hasPlace && height >= 28f
+                                val showPlace = conflicts == 0 && hasPlace && height >= 28f
                                 val lengthScale = when {
                                     item.name.length <= 4 -> 1.15f
                                     item.name.length <= 6 -> 0.92f
@@ -2075,7 +2131,10 @@ private fun TimetablePage(
                                         .offset(y = top.dp)
                                         .height(height.dp)
                                         .then(
-                                            if (isAppleGlass) {
+                                            if (conflicts > 0) {
+                                                Modifier.clip(cardShape)
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                            } else if (isAppleGlass) {
                                                 Modifier.clip(cardShape).hitaCourseCrystalGlassModifier(
                                                     shape = cardShape,
                                                     tint = courseTint,
@@ -2089,7 +2148,15 @@ private fun TimetablePage(
                                                     .background(cardFillBrush)
                                             }
                                         )
-                                        .clickable { onOpenEvent(listOf(item)) },
+                                        .combinedClickable(
+                                            onClickLabel = if (conflicts > 0) "查看冲突课程" else "查看课程详情",
+                                            onLongClickLabel = "课程快捷操作",
+                                            onClick = { onOpenEvent(group.values) },
+                                            onLongClick = {
+                                                hostFeedback?.haptic(HapticType.LIGHT)
+                                                showActions = true
+                                            },
+                                        ),
                                 ) {
                                     Box(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 3.dp)) {
                                         if (showPlace) {
@@ -2110,7 +2177,7 @@ private fun TimetablePage(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
                                             Text(
-                                                item.name,
+                                                if (conflicts > 0) "冲突 +$conflicts" else item.name,
                                                 color = titleColor,
                                                 fontSize = titleFontSize,
                                                 lineHeight = (titleFontSize.value * 1.2f).sp,
@@ -2122,6 +2189,29 @@ private fun TimetablePage(
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
+                                    }
+                                    DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text(if (conflicts == 0) "查看详情" else "查看全部 ${group.values.size} 门课程") },
+                                            onClick = { showActions = false; onOpenEvent(group.values) },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("复制时间地点") },
+                                            onClick = {
+                                                showActions = false
+                                                val time = SimpleDateFormat("M月d日 HH:mm", Locale.CHINA)
+                                                val shortTime = SimpleDateFormat("HH:mm", Locale.CHINA)
+                                                val text = group.values.joinToString("\n") { event ->
+                                                    "${event.name} ${time.format(event.from)}–${shortTime.format(event.to)}" +
+                                                        event.place?.takeUnless(String::isBlank)?.let { " · $it" }.orEmpty()
+                                                }
+                                                context.getSystemService(android.content.ClipboardManager::class.java)
+                                                    ?.setPrimaryClip(android.content.ClipData.newPlainText("课程时间地点", text))
+                                                if (android.os.Build.VERSION.SDK_INT < 33) {
+                                                    android.widget.Toast.makeText(context, "已复制时间地点", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                        )
                                     }
                                 }
                             }
