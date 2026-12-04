@@ -41,26 +41,36 @@ data class DesktopConfig(
     val marketIndexUrl: String = DEFAULT_MARKET_INDEX_URL,
     val alwaysOnTop: Boolean = false,
     val compactPinMode: Boolean = false,
+    val windowX: Int? = null,
+    val windowY: Int? = null,
+    val autostartEnabled: Boolean = false,
+    val customShortcuts: Map<String, String> = emptyMap(),
 ) {
-    /** 将宽高、Tab、提醒提前量与市场索引地址约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
-    fun normalized(): DesktopConfig = copy(
-        windowWidthDp = normalizeDimension(
-            value = windowWidthDp,
-            defaultValue = DEFAULT_WINDOW_WIDTH_DP,
-            min = MIN_WINDOW_WIDTH_DP,
-            max = MAX_WINDOW_WIDTH_DP,
-        ),
-        windowHeightDp = normalizeDimension(
-            value = windowHeightDp,
-            defaultValue = DEFAULT_WINDOW_HEIGHT_DP,
-            min = MIN_WINDOW_HEIGHT_DP,
-            max = MAX_WINDOW_HEIGHT_DP,
-        ),
-        lastTab = if (lastTab in VALID_TAB_RANGE) lastTab else DEFAULT_TAB,
-        reminderLeadMinutes = reminderLeadMinutes.takeIf { it in REMINDER_LEAD_OPTIONS }
-            ?: DEFAULT_REMINDER_LEAD_MINUTES,
-        marketIndexUrl = normalizeMarketIndexUrl(marketIndexUrl),
-    )
+    /** 将宽高、窗口坐标、Tab、提醒提前量、市场索引地址与快捷键绑定约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
+    fun normalized(): DesktopConfig {
+        val hasValidCoords = windowX != null && windowY != null
+        return copy(
+            windowWidthDp = normalizeDimension(
+                value = windowWidthDp,
+                defaultValue = DEFAULT_WINDOW_WIDTH_DP,
+                min = MIN_WINDOW_WIDTH_DP,
+                max = MAX_WINDOW_WIDTH_DP,
+            ),
+            windowHeightDp = normalizeDimension(
+                value = windowHeightDp,
+                defaultValue = DEFAULT_WINDOW_HEIGHT_DP,
+                min = MIN_WINDOW_HEIGHT_DP,
+                max = MAX_WINDOW_HEIGHT_DP,
+            ),
+            lastTab = if (lastTab in VALID_TAB_RANGE) lastTab else DEFAULT_TAB,
+            reminderLeadMinutes = reminderLeadMinutes.takeIf { it in REMINDER_LEAD_OPTIONS }
+                ?: DEFAULT_REMINDER_LEAD_MINUTES,
+            marketIndexUrl = normalizeMarketIndexUrl(marketIndexUrl),
+            windowX = if (hasValidCoords) windowX!!.coerceIn(MIN_WINDOW_COORD, MAX_WINDOW_COORD) else null,
+            windowY = if (hasValidCoords) windowY!!.coerceIn(MIN_WINDOW_COORD, MAX_WINDOW_COORD) else null,
+            customShortcuts = normalizeCustomShortcuts(customShortcuts),
+        )
+    }
 
     companion object {
         const val DEFAULT_WINDOW_WIDTH_DP = 800
@@ -69,6 +79,10 @@ data class DesktopConfig(
         const val MIN_WINDOW_HEIGHT_DP = 320
         const val MAX_WINDOW_WIDTH_DP = 7680
         const val MAX_WINDOW_HEIGHT_DP = 4320
+        const val MIN_WINDOW_COORD = -32768
+        const val MAX_WINDOW_COORD = 32768
+        const val MAX_SHORTCUT_KEY_LENGTH = 64
+        const val MAX_SHORTCUT_VALUE_LENGTH = 64
 
         const val DEFAULT_REMINDER_LEAD_MINUTES = 10
         val REMINDER_LEAD_OPTIONS = listOf(1, 5, 10, 15, 20, 30)
@@ -90,6 +104,24 @@ data class DesktopConfig(
                 lower.startsWith("http://") ||
                 lower.startsWith("file://")
             return if (supportedScheme) trimmed else DEFAULT_MARKET_INDEX_URL
+        }
+
+        fun normalizeCustomShortcuts(raw: Map<String, String?>?): Map<String, String> {
+            if (raw.isNullOrEmpty()) return emptyMap()
+            val result = linkedMapOf<String, String>()
+            for ((key, value) in raw) {
+                val normalizedKey = key.trim().uppercase()
+                val normalizedValue = value?.trim().orEmpty()
+                if (normalizedKey.isEmpty() || normalizedValue.isEmpty()) continue
+                if (normalizedKey.length > MAX_SHORTCUT_KEY_LENGTH || normalizedValue.length > MAX_SHORTCUT_VALUE_LENGTH) {
+                    continue
+                }
+                if (normalizedKey.any { it.isISOControl() } || normalizedValue.any { it.isISOControl() }) {
+                    continue
+                }
+                result[normalizedKey] = normalizedValue
+            }
+            return result
         }
 
         private fun normalizeDimension(value: Int, defaultValue: Int, min: Int, max: Int): Int {
@@ -162,6 +194,10 @@ class DesktopConfigStore(private val configPath: Path) {
             marketIndexUrl = parsed.marketIndexUrl ?: DesktopConfig.DEFAULT_MARKET_INDEX_URL,
             alwaysOnTop = parsed.alwaysOnTop ?: false,
             compactPinMode = parsed.compactPinMode ?: false,
+            windowX = parsed.windowX,
+            windowY = parsed.windowY,
+            autostartEnabled = parsed.autostartEnabled ?: false,
+            customShortcuts = DesktopConfig.normalizeCustomShortcuts(parsed.customShortcuts),
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -186,6 +222,10 @@ class DesktopConfigStore(private val configPath: Path) {
                 marketIndexUrl = normalized.marketIndexUrl,
                 alwaysOnTop = normalized.alwaysOnTop,
                 compactPinMode = normalized.compactPinMode,
+                windowX = normalized.windowX,
+                windowY = normalized.windowY,
+                autostartEnabled = normalized.autostartEnabled,
+                customShortcuts = normalized.customShortcuts.takeIf { it.isNotEmpty() },
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -226,5 +266,9 @@ class DesktopConfigStore(private val configPath: Path) {
         val marketIndexUrl: String? = null,
         val alwaysOnTop: Boolean? = null,
         val compactPinMode: Boolean? = null,
+        val windowX: Int? = null,
+        val windowY: Int? = null,
+        val autostartEnabled: Boolean? = null,
+        val customShortcuts: Map<String, String?>? = null,
     )
 }

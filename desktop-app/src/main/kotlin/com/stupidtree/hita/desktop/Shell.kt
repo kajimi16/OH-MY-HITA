@@ -125,6 +125,14 @@ internal fun Shell(
     compactPinMode: Boolean = false,
     onAlwaysOnTopChanged: (Boolean) -> Unit = {},
     onToggleCompactPin: () -> Unit = {},
+    autostartSupported: Boolean = false,
+    autostartEnabled: Boolean = false,
+    autostartStatusHint: String? = null,
+    autostartBusy: Boolean = false,
+    onAutostartChanged: (Boolean) -> Unit = {},
+    shortcutBindings: DesktopShortcutBindings = DesktopShortcutBindings.DEFAULT,
+    onShortcutBindingsChanged: (DesktopShortcutBindings) -> Unit = {},
+    onShortcutRecordingChanged: (Boolean) -> Unit = {},
     shortcutEvent: Pair<Int, TimetableShortcutAction>? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -376,6 +384,7 @@ internal fun Shell(
                     onSelect = { onActiveTimetableIdChanged(it) },
                     onUpdate = ::updateTimetable,
                     onExport = ::exportTimetable,
+                    shortcutBindings = shortcutBindings,
                     shortcutEvent = shortcutEvent,
                     onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
                 )
@@ -433,7 +442,18 @@ internal fun Shell(
             onReminderLeadChanged = onReminderLeadChanged,
             alwaysOnTop = alwaysOnTop,
             onAlwaysOnTopChanged = onAlwaysOnTopChanged,
-            onDismiss = { showSettings = false },
+            autostartSupported = autostartSupported,
+            autostartEnabled = autostartEnabled,
+            autostartStatusHint = autostartStatusHint,
+            autostartBusy = autostartBusy,
+            onAutostartChanged = onAutostartChanged,
+            shortcutBindings = shortcutBindings,
+            onShortcutBindingsChanged = onShortcutBindingsChanged,
+            onShortcutRecordingChanged = onShortcutRecordingChanged,
+            onDismiss = {
+                onShortcutRecordingChanged(false)
+                showSettings = false
+            },
         )
     }
 }
@@ -467,6 +487,7 @@ private fun TimetablePage(
     onSelect: (String) -> Unit,
     onUpdate: (String, String?, (TimetableBundle) -> TimetableBundle) -> Unit,
     onExport: (String, String) -> Unit,
+    shortcutBindings: DesktopShortcutBindings,
     shortcutEvent: Pair<Int, TimetableShortcutAction>?,
     onImportClick: () -> Unit,
 ) {
@@ -560,7 +581,7 @@ private fun TimetablePage(
         }
         if (showShortcuts) {
             Text(
-                shortcutSummaryText(),
+                shortcutSummaryText(bindings = shortcutBindings),
                 style = MaterialTheme.typography.caption,
                 color = MaterialTheme.colors.primary,
                 modifier = Modifier

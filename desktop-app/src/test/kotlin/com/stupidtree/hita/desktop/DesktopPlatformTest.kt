@@ -4,8 +4,10 @@ import androidx.compose.ui.input.key.Key
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopOs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -90,5 +92,127 @@ class DesktopPlatformTest {
     fun desktopWindowIconLoadsFromStagedResource() {
         val icon = loadDesktopWindowIcon()
         assertNotNull(icon)
+    }
+
+    @Test
+    fun clampWindowPlacementPreservesValidPositionOnSingleAndNegativeSecondaryMonitors() {
+        val primary = DesktopScreenBounds(0, 0, 1920, 1040)
+        val leftSecondary = DesktopScreenBounds(-1920, 0, 1920, 1080)
+        val screens = listOf(primary, leftSecondary)
+
+        val onPrimary = clampWindowPlacement(
+            savedX = 240,
+            savedY = 160,
+            savedWidth = 800,
+            savedHeight = 600,
+            screens = screens,
+        )
+        assertEquals(SafeWindowPlacement(240, 160, 800, 600, clamped = false, usedDefaultCenter = false), onPrimary)
+
+        // 左侧副屏负坐标应完整保留，不误判为越界。
+        val onLeftSecondary = clampWindowPlacement(
+            savedX = -1500,
+            savedY = 120,
+            savedWidth = 900,
+            savedHeight = 640,
+            screens = screens,
+        )
+        assertEquals(
+            SafeWindowPlacement(-1500, 120, 900, 640, clamped = false, usedDefaultCenter = false),
+            onLeftSecondary,
+        )
+
+        // 左侧副屏边缘部分超出时仅钳制回左侧副屏内部。
+        val clippedOnLeft = clampWindowPlacement(
+            savedX = -2100,
+            savedY = -30,
+            savedWidth = 900,
+            savedHeight = 640,
+            screens = screens,
+        )
+        assertEquals(-1920, clippedOnLeft.x)
+        assertEquals(0, clippedOnLeft.y)
+        assertEquals(900, clippedOnLeft.width)
+        assertEquals(640, clippedOnLeft.height)
+        assertTrue(clippedOnLeft.clamped)
+        assertFalse(clippedOnLeft.usedDefaultCenter)
+    }
+
+    @Test
+    fun clampWindowPlacementFallsBackToPrimaryCenterWhenSecondaryMonitorDisconnects() {
+        val primaryOnly = listOf(DesktopScreenBounds(0, 0, 1920, 1040))
+
+        // 原窗口位于已断开的左侧副屏，完全不可见 -> 自动回退到主屏居中。
+        val disconnectedLeft = clampWindowPlacement(
+            savedX = -1500,
+            savedY = 120,
+            savedWidth = 800,
+            savedHeight = 600,
+            screens = primaryOnly,
+        )
+        assertEquals(560, disconnectedLeft.x)
+        assertEquals(220, disconnectedLeft.y)
+        assertEquals(800, disconnectedLeft.width)
+        assertEquals(600, disconnectedLeft.height)
+        assertTrue(disconnectedLeft.clamped)
+        assertTrue(disconnectedLeft.usedDefaultCenter)
+
+        // 配置被篡改到极远坐标 -> 同样回退主屏居中。
+        val tampered = clampWindowPlacement(
+            savedX = 9999,
+            savedY = 8888,
+            savedWidth = 800,
+            savedHeight = 600,
+            screens = primaryOnly,
+        )
+        assertEquals(560, tampered.x)
+        assertEquals(220, tampered.y)
+        assertTrue(tampered.clamped)
+        assertTrue(tampered.usedDefaultCenter)
+    }
+
+    @Test
+    fun clampWindowPlacementShrinksOversizedWindowAndHandlesNullOrHeadlessScreens() {
+        val smallScreen = listOf(DesktopScreenBounds(0, 24, 1366, 744))
+        val oversized = clampWindowPlacement(
+            savedX = 100,
+            savedY = 100,
+            savedWidth = 2560,
+            savedHeight = 1440,
+            screens = smallScreen,
+        )
+        assertEquals(0, oversized.x)
+        assertEquals(24, oversized.y)
+        assertEquals(1366, oversized.width)
+        assertEquals(744, oversized.height)
+        assertTrue(oversized.clamped)
+
+        // 首次启动无保存坐标 -> 保留 null 交给 Compose 居中，但尺寸仍钳制在屏幕内。
+        val noSavedCoords = clampWindowPlacement(
+            savedX = null,
+            savedY = null,
+            savedWidth = 1800,
+            savedHeight = 900,
+            screens = smallScreen,
+        )
+        assertNull(noSavedCoords.x)
+        assertNull(noSavedCoords.y)
+        assertEquals(1366, noSavedCoords.width)
+        assertEquals(744, noSavedCoords.height)
+        assertTrue(noSavedCoords.usedDefaultCenter)
+
+        // Headless 空屏幕集合不崩溃并安全回退居中。
+        val headless = clampWindowPlacement(
+            savedX = 200,
+            savedY = 200,
+            savedWidth = 800,
+            savedHeight = 600,
+            screens = emptyList(),
+        )
+        assertNull(headless.x)
+        assertNull(headless.y)
+        assertEquals(800, headless.width)
+        assertEquals(600, headless.height)
+        assertTrue(headless.usedDefaultCenter)
     }
 }
