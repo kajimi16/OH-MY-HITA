@@ -1,0 +1,11 @@
+<resources>
+    <color name="widget_surface_system">#FFF9F7</color>
+    <color name="widget_surface_light">#FFF9F7</color>
+    <color name="widget_surface_dark">#20232B</color>
+    <color name="widget_text_on_light">#20212A</color>
+    <color name="widget_secondary_on_light">#444B58</color>
+    <color name="widget_text_on_dark">#FFFFFF</color>
+    <color name="widget_secondary_on_dark">#EBEFF6</color>
+    <color name="widget_text_system">@color/widget_text_on_light</color>
+    <color name="widget_secondary_system">@color/widget_secondary_on_light</color>
+</resources>

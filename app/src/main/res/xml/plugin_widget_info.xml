@@ -7,5 +7,8 @@
     android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_plugin"
     android:configure="com.stupidtree.hitax.widget.PluginWidgetConfigureActivity"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="110dp"
+    android:widgetFeatures="reconfigurable"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen" />

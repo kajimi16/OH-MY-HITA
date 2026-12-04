@@ -4,95 +4,110 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
-import android.view.View
-import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ListView
+import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
-import com.stupidtree.hita.api.ComposeUiPlugin
 import com.stupidtree.hita.api.WidgetContentProvider
 import com.stupidtree.hitax.uiplugin.UiPluginManager
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
-/** 选择哪个已安装的 UI 插件来填充宿主小组件。 */
+/** 选择数据源与此实例的外观，不修改其他小组件。 */
 class PluginWidgetConfigureActivity : Activity() {
-
-    private var appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
     private val executor = Executors.newSingleThreadExecutor()
-    private lateinit var list: ListView
-    private lateinit var empty: TextView
+    private data class Source(val id: String, val title: String)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
-        appWidgetId = intent?.getIntExtra(
-            AppWidgetManager.EXTRA_APPWIDGET_ID,
-            AppWidgetManager.INVALID_APPWIDGET_ID,
-        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
-            finish(); return
+        val manager = AppWidgetManager.getInstance(this)
+        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (!PluginWidgetProvider.ownsWidget(this, manager, id)) {
+            finish()
+            return
         }
-
+        val current = PluginWidgetProvider.settings(this, id)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 48, 48, 24)
+            val padding = (24 * resources.displayMetrics.density).roundToInt()
+            setPadding(padding, padding, padding, padding)
         }
-        root.addView(TextView(this).apply {
-            text = "选择小组件插件"
-            textSize = 20f
-        })
-        empty = TextView(this).apply {
-            text = "没有支持小组件的已安装插件"
-            visibility = View.GONE
+        setContentView(ScrollView(this).apply { addView(root) })
+        root.addView(TextView(this).apply { text = "课表小组件"; textSize = 22f })
+        fun dropdown(label: String, labels: List<String>): Spinner {
+            root.addView(TextView(this).apply { text = label })
+            return Spinner(this, Spinner.MODE_DROPDOWN).also {
+                it.contentDescription = label
+                it.adapter = options(labels)
+                root.addView(it)
+            }
         }
-        root.addView(empty)
-        list = ListView(this)
-        root.addView(list, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            0,
-            1f,
-        ))
+        var sources = listOf(Source(WidgetSettings.TODAY, "宿主今日课表与倒计时"))
+        val sourceView = dropdown("数据源", sources.map { it.title })
+        val themes = WidgetTheme.entries
+        val themeView = dropdown("背景样式", listOf("跟随系统", "浅色", "深色", "半透明深色"))
+        themeView.setSelection(themes.indexOf(current.theme))
+        val opacities = WidgetSettings.opacities
+        val opacityView = dropdown("背景不透明度", opacities.map { "$it%" })
+        opacityView.setSelection(opacities.indexOf(if (current.source == null) 100 else current.opacity))
         root.addView(Button(this).apply {
-            text = "取消"
+            text = "保存"
             setOnClickListener {
-                setResult(RESULT_CANCELED)
+                if (!PluginWidgetProvider.ownsWidget(this@PluginWidgetConfigureActivity, manager, id)) {
+                    finish()
+                    return@setOnClickListener
+                }
+                PluginWidgetProvider.configure(
+                    this@PluginWidgetConfigureActivity, id, WidgetSettings(
+                        sources[sourceView.selectedItemPosition].id,
+                        themes[themeView.selectedItemPosition],
+                        opacities[opacityView.selectedItemPosition],
+                    ),
+                )
+                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                 finish()
             }
         })
-        setContentView(root)
-
+        root.addView(Button(this).apply {
+            text = "取消"
+            setOnClickListener { finish() }
+        })
+        // 编辑旧实例时在插件加载前仍显示它的已选 ID，避免快速保存误换数据源。
+        val oldSource = current.source?.takeUnless { it == WidgetSettings.TODAY }
+        if (oldSource != null) {
+            sources = sources + Source(oldSource, "当前插件（加载中）")
+            sourceView.adapter = options(sources.map { it.title })
+            sourceView.setSelection(1)
+        }
         executor.execute {
-            val providers = UiPluginManager(this).installed()
-                .filter { it.enabled }
-                .mapNotNull { record ->
-                    runCatching {
-                        val plugin: ComposeUiPlugin = UiPluginManager(this).instantiate(record)
-                        if (plugin is WidgetContentProvider) record to plugin else null
-                    }.getOrNull()
+            val plugins = UiPluginManager(applicationContext)
+            val installed = runCatching {
+                plugins.installed().filter { it.enabled }.mapNotNull { record ->
+                    if (runCatching { plugins.instantiate(record) is WidgetContentProvider }.getOrDefault(false)) {
+                        Source(record.id, record.name)
+                    } else null
                 }
+            }.getOrDefault(emptyList())
             runOnUiThread {
-                if (isFinishing) return@runOnUiThread
-                empty.visibility = if (providers.isEmpty()) View.VISIBLE else View.GONE
-                list.adapter = ArrayAdapter(
-                    this,
-                    android.R.layout.simple_list_item_1,
-                    providers.map { it.first.name },
-                )
-                list.setOnItemClickListener { _, _, position, _ ->
-                    val record = providers[position].first
-                    PluginWidgetProvider.selectPlugin(this, appWidgetId, record.id)
-                    PluginWidgetProvider.updateWidget(this, appWidgetId)
-                    setResult(
-                        RESULT_OK,
-                        Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
-                    )
-                    finish()
-                }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val selected = sources.getOrNull(sourceView.selectedItemPosition)?.id
+                val base = listOf(Source(WidgetSettings.TODAY, "宿主今日课表与倒计时")) + installed
+                sources = if (oldSource != null && base.none { it.id == oldSource }) {
+                    base + Source(oldSource, "当前插件（不可用）")
+                } else base
+                sourceView.adapter = options(sources.map { it.title })
+                sourceView.setSelection(sources.indexOfFirst { it.id == selected }.coerceAtLeast(0))
             }
         }
     }
+
+    private fun options(labels: List<String>) =
+        ArrayAdapter(this, android.R.layout.simple_spinner_item, labels).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
 
     override fun onDestroy() {
         executor.shutdownNow()
