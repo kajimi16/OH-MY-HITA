@@ -2,11 +2,15 @@ package com.stupidtree.hitax.market
 
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -47,8 +51,18 @@ class FragmentPluginMarket :
     private var latestStats: Map<String, MarketStat> = emptyMap()
     private var latestPendingUpdates = 0
     private var latestActivePresetId: String? = null
+    private var latestLocalInstalledIds: Set<String> = emptySet()
     private var pendingPluginId: String? = null
     private var pendingAutoInstall = false
+
+    private val openLocalPluginLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val displayName = resolveDisplayName(uri)
+            viewModel.inspectLocalPlugin(uri, displayName)
+        }
+    }
 
     override fun getViewModelClass(): Class<PluginMarketViewModel> = PluginMarketViewModel::class.java
 
@@ -86,6 +100,10 @@ class FragmentPluginMarket :
                 }
                 R.id.action_sources -> {
                     showSources()
+                    true
+                }
+                R.id.action_import_local -> {
+                    launchLocalPluginPicker()
                     true
                 }
                 R.id.action_guide -> {
@@ -167,9 +185,19 @@ class FragmentPluginMarket :
         viewModel.activePresetId.observe(this) { latestActivePresetId = it; render() }
         viewModel.apkPlugins.observe(this) { latestApk = it; render() }
         viewModel.pendingUpdates.observe(this) { latestPendingUpdates = it; render() }
+        viewModel.localInstalledIds.observe(this) { latestLocalInstalledIds = it; render() }
         viewModel.loading.observe(this) { loading = it; render() }
         viewModel.loadError.observe(this) { loadError = it; render() }
         viewModel.status.observe(this) { status = it }
+        viewModel.sourceWarning.observe(this) { warning ->
+            val b = binding ?: return@observe
+            b.sourceWarningCard.isVisible = !warning.isNullOrBlank()
+            b.sourceWarningText.text = warning.orEmpty()
+        }
+        viewModel.localImportPreview.observe(this) { inspection ->
+            inspection ?: return@observe
+            showLocalImportConfirmDialog(inspection)
+        }
         viewModel.applyProgress.observe(this) { renderProgress(it) }
         viewModel.reloadUi.observe(this) { reload ->
             if (reload) {
@@ -236,9 +264,11 @@ class FragmentPluginMarket :
             apk = latestApk,
             apkDisabled = apkDisabled,
             pendingUpdates = latestPendingUpdates,
+            localInstalledIds = latestLocalInstalledIds,
         )
         val items = MarketListBuilder.build(selectedTab, filters, query, state)
         adapter.indexBase = viewModel.indexBase()
+        adapter.indexBaseResolver = { id -> viewModel.indexBaseFor(id) }
         adapter.submitList(items)
         val pendingId = pendingPluginId
         if (pendingId != null) {
@@ -313,7 +343,9 @@ class FragmentPluginMarket :
         val installedUi = latestUiInstalled.associateBy { it.id }
         val uiUpdates = latestUiAvailable.count { plugin ->
             val installed = installedUi[plugin.id]
-            installed != null && PluginVersion.isNewer(plugin.version, installed.version)
+            installed != null &&
+                plugin.id !in latestLocalInstalledIds &&
+                PluginVersion.isNewer(plugin.version, installed.version)
         }
         val count = uiUpdates + latestDex.count { it.update } + latestPendingUpdates
         val tab = b.tabs.getTabAt(2) ?: return
@@ -444,11 +476,17 @@ class FragmentPluginMarket :
             installed.enabled -> MarketDetailAction(getString(R.string.market_action_open)) { openUiPlugin(installed) }
             else -> null
         }
+        val origin = viewModel.originOf(plugin.id)
         val meta = buildList {
             plugin.size.takeIf { it > 0 }?.let { add(getString(R.string.market_detail_size, formatSize(it))) }
             plugin.minHostApi?.let { add(getString(R.string.market_detail_api, it)) }
             plugin.author?.takeIf { it.isNotBlank() }?.let { add(getString(R.string.market_detail_author, it)) }
             plugin.updatedAt?.takeIf { it.isNotBlank() }?.let { add(getString(R.string.market_detail_updated, it)) }
+            if (origin != null && origin.isCustom) {
+                add(getString(R.string.market_source_origin, origin.sourceName.ifBlank { origin.sourceUrl }))
+            } else if (plugin.id in latestLocalInstalledIds) {
+                add(getString(R.string.market_source_origin, "本地导入"))
+            }
             if (installed != null) {
                 add("已安装 v${installed.version}")
             }
@@ -470,9 +508,10 @@ class FragmentPluginMarket :
                     getString(R.string.market_detail_trust_unverified)
                 },
                 trustVerified = verified,
+                trustTier = plugin.effectiveTrustTier(),
                 repo = plugin.repo,
                 logo = plugin.logo,
-                indexBase = viewModel.indexBase(),
+                indexBase = viewModel.indexBaseFor(plugin.id),
                 primaryLabel = primary?.label,
                 primary = primary?.onClick,
                 secondary = secondary,
@@ -529,12 +568,18 @@ class FragmentPluginMarket :
             }
             MarketVersionAction.Kind.NONE -> null
         }
+        val origin = viewModel.originOf(entry.id)
         val meta = buildList {
             add("API ${entry.apiVersion}")
             entry.size.takeIf { it > 0 }?.let { add(getString(R.string.market_detail_size, formatSize(it))) }
             entry.minHostApi?.let { add(getString(R.string.market_detail_api, it)) }
             entry.author?.takeIf { it.isNotBlank() }?.let { add(getString(R.string.market_detail_author, it)) }
             entry.updatedAt?.takeIf { it.isNotBlank() }?.let { add(getString(R.string.market_detail_updated, it)) }
+            if (origin != null && origin.isCustom) {
+                add(getString(R.string.market_source_origin, origin.sourceName.ifBlank { origin.sourceUrl }))
+            } else if (entry.id in latestLocalInstalledIds) {
+                add(getString(R.string.market_source_origin, "本地导入"))
+            }
         }
         lateinit var sheet: MarketDetailSheet
         sheet = MarketDetailSheet(
@@ -553,9 +598,10 @@ class FragmentPluginMarket :
                     getString(R.string.market_detail_trust_unverified)
                 },
                 trustVerified = verified,
+                trustTier = entry.effectiveTrustTier(),
                 repo = entry.repo,
                 logo = entry.logo,
-                indexBase = viewModel.indexBase(),
+                indexBase = viewModel.indexBaseFor(entry.id),
                 primaryLabel = primary?.label,
                 primary = primary?.onClick,
                 secondary = secondary,
@@ -684,6 +730,7 @@ class FragmentPluginMarket :
                     if (row.installed) getString(R.string.market_section_enabled)
                     else getString(R.string.market_status_disabled),
                 ),
+                trustTier = TrustTier.OFFICIAL,
                 primaryLabel = primary.label,
                 primary = primary.onClick,
             ),
@@ -728,21 +775,80 @@ class FragmentPluginMarket :
     // ---- 动作 ----
 
     private fun installUi(plugin: UiMarketPlugin) {
-        MaterialAlertDialogBuilder(requireContext())
-            .setMessage(R.string.plugin_ui_warning)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                viewModel.installUiPluginFromUrl(plugin, viewModel.indexBase())
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        val tier = plugin.effectiveTrustTier()
+        val origin = viewModel.originOf(plugin.id)
+        val fromCustom = origin?.isCustom == true
+        val performInstall = {
+            viewModel.installUiPluginFromUrl(plugin, viewModel.indexBaseFor(plugin.id))
+        }
+        if (tier == TrustTier.COMMUNITY || fromCustom) {
+            confirmRiskInstall(
+                name = plugin.name,
+                id = plugin.id,
+                version = plugin.version,
+                sourceUrl = origin?.sourceUrl?.takeIf { it.isNotBlank() },
+                repoUrl = plugin.repo,
+                fromCustomSource = fromCustom,
+                onConfirm = performInstall,
+            )
+        } else {
+            performInstall()
+        }
     }
 
     private fun installDex(entry: MarketPlugin) {
-        if (viewModel.isVerified(entry.id)) {
-            viewModel.install(entry)
+        val tier = entry.effectiveTrustTier()
+        val origin = viewModel.originOf(entry.id)
+        val fromCustom = origin?.isCustom == true
+        if (tier == TrustTier.COMMUNITY || fromCustom) {
+            confirmRiskInstall(
+                name = entry.name,
+                id = entry.id,
+                version = entry.version,
+                sourceUrl = origin?.sourceUrl?.takeIf { it.isNotBlank() },
+                repoUrl = entry.repo,
+                fromCustomSource = fromCustom,
+                onConfirm = { viewModel.install(entry) },
+            )
         } else {
-            confirmUntrusted(entry.name) { viewModel.install(entry) }
+            viewModel.install(entry)
         }
+    }
+
+    private fun confirmRiskInstall(
+        name: String,
+        id: String,
+        version: String,
+        sourceUrl: String?,
+        repoUrl: String?,
+        fromCustomSource: Boolean,
+        onConfirm: () -> Unit,
+    ) {
+        val details = buildString {
+            append("插件名称：").append(name).append('\n')
+            append("插件 ID：").append(id).append('\n')
+            append("版本：v").append(version).append('\n')
+            val effectiveSource = sourceUrl?.takeIf { it.isNotBlank() }
+                ?: repoUrl?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.market_source_internal)
+            append("来源：").append(effectiveSource).append('\n')
+            if (!repoUrl.isNullOrBlank() && repoUrl != effectiveSource) {
+                append("仓库：").append(repoUrl).append('\n')
+            }
+            append('\n')
+            append(
+                getString(
+                    if (fromCustomSource) R.string.market_confirm_risk_custom_note
+                    else R.string.market_confirm_risk_note,
+                ),
+            )
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.market_confirm_risk_title)
+            .setMessage(details)
+            .setPositiveButton(R.string.market_confirm_risk_install) { _, _ -> onConfirm() }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun confirmUntrusted(name: String, action: () -> Unit) {
@@ -809,11 +915,10 @@ class FragmentPluginMarket :
         MarketSourcesSheet(
             requireContext(),
             sources,
-            viewModel.activeSource(),
             status,
             object : MarketSourcesSheet.Listener {
-                override fun onSelect(source: MarketSource) {
-                    viewModel.selectSource(source)
+                override fun onToggle(source: MarketSource, enabled: Boolean) {
+                    viewModel.toggleSource(source, enabled)
                 }
 
                 override fun onRemove(source: MarketSource) {
@@ -828,8 +933,105 @@ class FragmentPluginMarket :
                 }
 
                 override fun onAdd() = showAddSource()
+
+                override fun onImportLocal() = launchLocalPluginPicker()
             },
         ).show()
+    }
+
+    private fun launchLocalPluginPicker() {
+        runCatching {
+            openLocalPluginLauncher.launch(arrayOf("*/*"))
+        }.onFailure {
+            Snackbar.make(bindingRef.root, "无法打开文件选择器：${it.message}", Snackbar.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        runCatching {
+            requireContext().contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) {
+                        val name = cursor.getString(idx)
+                        if (!name.isNullOrBlank()) return name
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "plugin" } ?: "plugin"
+    }
+
+    private fun showLocalImportConfirmDialog(inspection: LocalPluginInspection) {
+        val kindLabel = when (inspection.kind) {
+            LocalPluginKind.UI_APK -> "界面插件 (.apk)"
+            LocalPluginKind.DEX -> "逻辑插件 (.dex)"
+        }
+        val summary = buildString {
+            append("插件名称：").append(inspection.name).append('\n')
+            append("插件 ID：").append(inspection.id).append('\n')
+            append("版本：v").append(inspection.version).append('\n')
+            append("文件类型：").append(kindLabel).append('\n')
+            append("最低宿主 API：").append(inspection.effectiveRequiredApi()).append('\n')
+            if (inspection.dependencies.isNotEmpty()) {
+                append("依赖：").append(inspection.dependencies.joinToString("、")).append('\n')
+            }
+            append("SHA-256：").append(inspection.sha256).append('\n')
+            append('\n')
+            append(getString(R.string.market_import_local_warning))
+        }
+
+        val builder = MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.market_import_local_title)
+
+        var entryClassInput: EditText? = null
+        if (inspection.kind == LocalPluginKind.DEX && !inspection.hasEmbeddedManifest) {
+            val container = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(24), dp(12), dp(24), dp(4))
+            }
+            val msgView = TextView(requireContext()).apply {
+                text = summary
+                textSize = 13f
+                setTextColor(textColor(R.attr.textColorPrimary))
+            }
+            val input = EditText(requireContext()).apply {
+                hint = getString(R.string.market_import_local_entry_hint)
+                setSingleLine(true)
+                setText(inspection.entryClass)
+                setSelection(text?.length ?: 0)
+            }
+            entryClassInput = input
+            container.addView(msgView)
+            container.addView(
+                input,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(12) },
+            )
+            builder.setView(container)
+        } else {
+            builder.setMessage(summary)
+        }
+
+        builder
+            .setPositiveButton(R.string.market_import_local_confirm) { _, _ ->
+                viewModel.confirmLocalImport(inspection, entryClassInput?.text?.toString())
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                viewModel.cancelLocalImport()
+            }
+            .setOnCancelListener {
+                viewModel.cancelLocalImport()
+            }
+            .show()
     }
 
     private fun showAddSource() {

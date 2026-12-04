@@ -30,6 +30,7 @@ data class MarketDetailModel(
     val presetPlugins: List<String> = emptyList(),
     val trustLabel: String? = null,
     val trustVerified: Boolean = false,
+    val trustTier: TrustTier? = null,
     val repo: String? = null,
     val logo: String? = null,
     val indexBase: String? = null,
@@ -71,8 +72,12 @@ class MarketDetailSheet(
         }
         binding.detailVersion.visibility = if (model.version.isNullOrBlank()) View.GONE else View.VISIBLE
         binding.detailKind.text = model.kind
-        binding.detailTrust.text = model.trustLabel.orEmpty()
-        binding.detailTrust.visibility = if (model.trustLabel.isNullOrBlank()) View.GONE else View.VISIBLE
+        if (model.trustTier != null) {
+            TrustBadgeBinder.bind(binding.detailTrust, model.trustTier)
+        } else {
+            binding.detailTrust.text = model.trustLabel.orEmpty()
+            binding.detailTrust.visibility = if (model.trustLabel.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
 
         val versionOptions = model.versionOptions.distinct()
         binding.detailVersionSelector.visibility =

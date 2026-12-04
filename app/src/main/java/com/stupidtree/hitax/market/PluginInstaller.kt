@@ -190,6 +190,110 @@ class PluginInstaller(
         attach(prepare(entry, indexBase))
     }
 
+    /**
+     * 本地侧载 `.dex` 插件：校验 sha256 与 API 版本后复用 [attach] 的原子落盘与回滚逻辑。
+     *
+     * 当 `discoverFromPlugin == true`（原始 `.dex` 无内嵌 `plugin.json`）时，在安装前
+     * 先加载入口类读取真实 `plugin.id`、`displayName`、`requiresApi` 并做兼容性门禁校验。
+     */
+    fun installLocal(
+        sourceDex: File,
+        entry: MarketPlugin,
+        discoverFromPlugin: Boolean = false,
+    ): MarketPlugin {
+        require(sourceDex.isFile) { "本地 DEX 文件不存在" }
+        val actual = PluginLoader.sha256(sourceDex)
+        require(actual.equals(entry.sha256, ignoreCase = true)) {
+            "sha256 校验失败：期望 ${entry.sha256}，实际 $actual"
+        }
+        require(entry.entryClass.isNotBlank()) { "缺少插件入口类名" }
+
+        val finalEntry = if (discoverFromPlugin) {
+            val probeDir = File(root, ".probe-local")
+            probeDir.deleteRecursively()
+            probeDir.mkdirs()
+            val probeDex = File(probeDir, "plugin.dex")
+            try {
+                sourceDex.copyTo(probeDex, overwrite = true)
+                probeDex.setReadOnly()
+                val loader = dalvik.system.DexClassLoader(
+                    probeDex.absolutePath,
+                    File(probeDir, "opt").apply { mkdirs() }.absolutePath,
+                    null,
+                    PluginLoader::class.java.classLoader!!,
+                )
+                val clazz = Class.forName(entry.entryClass, true, loader)
+                val plugin = clazz.getDeclaredConstructor().newInstance() as? com.stupidtree.hita.api.Plugin
+                    ?: throw IllegalStateException("入口类未实现 Plugin 接口：${entry.entryClass}")
+                require(LOCAL_ID_PATTERN.matches(plugin.id)) { "非法的插件 id：${plugin.id}" }
+                require(plugin.requiresApi <= com.stupidtree.hita.api.HITA_API_VERSION) {
+                    "插件需要宿主 API ${plugin.requiresApi}，当前 ${com.stupidtree.hita.api.HITA_API_VERSION}"
+                }
+                entry.copy(
+                    id = plugin.id,
+                    name = plugin.displayName.takeIf { it.isNotBlank() } ?: entry.name,
+                    apiVersion = plugin.requiresApi,
+                    minHostApi = plugin.requiresApi,
+                    requiresApi = plugin.requiresApi,
+                )
+            } finally {
+                probeDir.deleteRecursively()
+            }
+        } else {
+            require(LOCAL_ID_PATTERN.matches(entry.id)) { "非法的插件 id：${entry.id}" }
+            val minApi = maxOf(entry.apiVersion, entry.minHostApi ?: 0, entry.requiresApi ?: 0)
+            require(minApi <= com.stupidtree.hita.api.HITA_API_VERSION) {
+                "插件需要宿主 API $minApi，当前 ${com.stupidtree.hita.api.HITA_API_VERSION}"
+            }
+            entry
+        }
+
+        require(!CompositionStore.isKillSwitched(context, CompositionKind.DEX, finalEntry.id)) {
+            "插件已被宿主安全开关停用"
+        }
+        val staging = File(root, "$STAGING_PREFIX${finalEntry.id}")
+        staging.deleteRecursively()
+        staging.mkdirs()
+        val stagedDex = File(staging, "plugin.dex")
+        sourceDex.copyTo(stagedDex, overwrite = true)
+        attach(PreparedArtifact.Dex(finalEntry, stagedDex))
+        return finalEntry
+    }
+
+    /**
+     * 在不触发类初始化（`initialize = false`）的前提下，从本地 `.dex` 中筛出实现 [com.stupidtree.hita.api.Plugin] 的具体类。
+     */
+    fun discoverPluginEntryClasses(sourceDex: File, candidates: List<String>): List<String> {
+        if (!sourceDex.isFile || candidates.isEmpty()) return emptyList()
+        val probeDir = File(root, ".probe-inspect")
+        probeDir.deleteRecursively()
+        probeDir.mkdirs()
+        val probeDex = File(probeDir, "inspect.dex")
+        return try {
+            sourceDex.copyTo(probeDex, overwrite = true)
+            probeDex.setReadOnly()
+            val loader = dalvik.system.DexClassLoader(
+                probeDex.absolutePath,
+                File(probeDir, "opt").apply { mkdirs() }.absolutePath,
+                null,
+                PluginLoader::class.java.classLoader!!,
+            )
+            val pluginIface = com.stupidtree.hita.api.Plugin::class.java
+            candidates.filter { name ->
+                runCatching {
+                    val clazz = Class.forName(name, false, loader)
+                    pluginIface.isAssignableFrom(clazz) &&
+                        !clazz.isInterface &&
+                        !java.lang.reflect.Modifier.isAbstract(clazz.modifiers)
+                }.getOrDefault(false)
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        } finally {
+            probeDir.deleteRecursively()
+        }
+    }
+
     /** 清理所有未完成的 staging 目录（成功、失败、取消路径都适用）。 */
     fun cleanupStaging() {
         root.listFiles { file -> file.isDirectory && file.name.startsWith(STAGING_PREFIX) }
@@ -383,6 +487,7 @@ class PluginInstaller(
         private const val TAG = "PluginInstaller"
         private const val STAGING_PREFIX = ".staging-"
         private const val BACKUP_PREFIX = ".backup-"
+        private val LOCAL_ID_PATTERN = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
         /** 容忍损坏/缺失的 disabled.json：宁可全部启用，也不要启动崩溃。 */
         internal fun parseDisabled(text: String?): Set<String> = runCatching {

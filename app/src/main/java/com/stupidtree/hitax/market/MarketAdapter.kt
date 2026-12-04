@@ -26,6 +26,7 @@ class MarketAdapter(
     }
 
     var indexBase: String? = null
+    var indexBaseResolver: ((String) -> String?)? = null
 
     override fun getItemViewType(position: Int): Int = when (getItem(position)) {
         is MarketItem.Section -> TYPE_SECTION
@@ -112,6 +113,8 @@ class MarketAdapter(
         var switchVisible = false
         var switchChecked = false
         var badge: String? = null
+        var trustTier: TrustTier? = null
+        var pluginIdForLogo: String? = null
         var meta = ""
         var description: String? = null
         var logo: String? = null
@@ -122,6 +125,8 @@ class MarketAdapter(
                 name = item.plugin.name
                 description = item.plugin.description
                 logo = item.plugin.logo
+                pluginIdForLogo = item.plugin.id
+                trustTier = item.plugin.effectiveTrustTier()
                 meta = context.getString(R.string.market_kind_ui) + " · v" + item.plugin.version
                 when (item.tab) {
                     MarketTab.EXPLORE -> {
@@ -153,6 +158,8 @@ class MarketAdapter(
                 name = item.item.entry.name
                 description = item.item.entry.description
                 logo = item.item.entry.logo
+                pluginIdForLogo = item.item.entry.id
+                trustTier = item.item.entry.effectiveTrustTier()
                 meta = context.getString(R.string.market_kind_dex) +
                     " · v" + item.item.entry.version +
                     " · API " + item.item.entry.apiVersion
@@ -184,6 +191,7 @@ class MarketAdapter(
             }
             is MarketItem.Builtin -> {
                 name = item.row.name
+                trustTier = TrustTier.OFFICIAL
                 meta = context.getString(R.string.market_kind_builtin)
                 switchVisible = true
                 switchChecked = item.row.installed
@@ -204,12 +212,14 @@ class MarketAdapter(
         }
 
         binding.pluginName.text = name
+        TrustBadgeBinder.bind(binding.pluginTrustBadge, trustTier)
         binding.pluginDescription.text = description.orEmpty()
         binding.pluginDescription.visibility = if (description.isNullOrBlank()) View.GONE else View.VISIBLE
         binding.pluginMeta.text = meta
         binding.pluginBadge.text = badge.orEmpty()
         binding.pluginBadge.visibility = if (badge.isNullOrBlank()) View.GONE else View.VISIBLE
-        MarketLogoBinder.bind(binding.pluginLogo, binding.pluginMonogram, name, logo, indexBase)
+        val effectiveBase = pluginIdForLogo?.let { indexBaseResolver?.invoke(it) } ?: indexBase
+        MarketLogoBinder.bind(binding.pluginLogo, binding.pluginMonogram, name, logo, effectiveBase)
 
         binding.pluginAction.visibility = if (actionLabel == null) View.GONE else View.VISIBLE
         if (actionLabel != null) {
