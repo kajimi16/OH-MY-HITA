@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import com.stupidtree.hita.api.ComposeUiPlugin
 import com.stupidtree.hita.api.HITA_API_VERSION
 import com.stupidtree.hita.kernel.CompatibilityResult
+import com.stupidtree.hita.kernel.DexClassLoaderRegistry
 import com.stupidtree.hita.kernel.PluginArtifactMeta
 import com.stupidtree.hita.kernel.PluginCompatibility
 import com.stupidtree.hitax.BuildConfig
@@ -14,7 +15,6 @@ import com.stupidtree.hitax.market.CompositionStore
 import com.stupidtree.hitax.market.CompositionTarget
 import com.stupidtree.hitax.plugin.PluginExemptions
 import com.stupidtree.hitax.plugin.PluginLabelResolver
-import dalvik.system.DexClassLoader
 import java.io.File
 import java.security.MessageDigest
 import java.util.zip.ZipFile
@@ -73,6 +73,7 @@ class UiPluginManager(private val context: Context) {
 
     fun restoreFromBefore(before: com.stupidtree.hita.resolver.BeforePluginSnapshot, txnDir: File) {
         val id = before.id.value
+        classLoaderRegistry.release(id)
         val dir = runCatching { pluginDir(id) }.getOrNull()
         if (!before.existed) {
             dir?.deleteRecursively()
@@ -104,6 +105,7 @@ class UiPluginManager(private val context: Context) {
     }
 
     fun quarantine(id: String, quarantineDir: File) {
+        classLoaderRegistry.release(id)
         val dir = runCatching { pluginDir(id) }.getOrNull()
         if (dir != null && dir.exists()) {
             quarantineDir.parentFile?.mkdirs()
@@ -362,6 +364,7 @@ class UiPluginManager(private val context: Context) {
         val apk = File(dir, "plugin.apk")
         val backup = File(dir, "plugin-old.apk")
         val oldRecord = UiPluginStore.find(context, meta.id)
+        classLoaderRegistry.release(meta.id)
         backup.delete()
         if (apk.isFile) check(apk.renameTo(backup)) { "无法备份旧插件" }
         try {
@@ -371,7 +374,7 @@ class UiPluginManager(private val context: Context) {
             apk.setReadOnly()
             require(sha256(apk) == actual) { "落盘校验失败" }
             // 必须从最终路径加载：staging 会被 rename，旧 DexClassLoader 的路径随后失效。
-            val plugin = loadClass(apk, meta.entryClass)
+            val plugin = loadClass(meta.id, apk, actual, meta.entryClass)
             require(plugin is ComposeUiPlugin) { "入口类未实现 ComposeUiPlugin" }
             require(plugin.id == meta.id) { "id 不一致：${plugin.id} vs ${meta.id}" }
             require(plugin.requiresApi <= HITA_API_VERSION) {
@@ -413,6 +416,7 @@ class UiPluginManager(private val context: Context) {
             )
             return installed
         } catch (t: Throwable) {
+            classLoaderRegistry.release(meta.id)
             staging.delete()
             apk.delete()
             if (backup.isFile) backup.renameTo(apk)
@@ -425,6 +429,7 @@ class UiPluginManager(private val context: Context) {
     fun sha256Of(file: File): String = sha256(file)
 
     fun uninstall(id: String) {
+        classLoaderRegistry.release(id)
         runCatching { com.stupidtree.hitax.background.BackgroundTaskServiceImpl(context).cancelAll(id) }
         val dir = runCatching { pluginDir(id) }.getOrNull()
         if (dir != null) {
@@ -438,21 +443,31 @@ class UiPluginManager(private val context: Context) {
     fun instantiate(record: InstalledUiPlugin): ComposeUiPlugin {
         val apk = File(record.apkPath)
         check(apk.isFile) { "插件文件丢失" }
-        check(sha256(apk) == record.sha256) { "插件文件校验失败（sha256 不一致）" }
-        val plugin = loadClass(apk, record.entryClass)
+        val actualSha = sha256(apk)
+        check(actualSha.equals(record.sha256, ignoreCase = true)) { "插件文件校验失败（sha256 不一致）" }
+        val plugin = loadClass(record.id, apk, actualSha, record.entryClass)
         return plugin as? ComposeUiPlugin ?: error("不是 ComposeUiPlugin")
     }
 
-    private fun loadClass(apk: File, className: String): Any {
-        val dexDir = File(apk.parentFile, "oat").apply { mkdirs() }
-        val loader = DexClassLoader(
-            apk.absolutePath,
-            dexDir.absolutePath,
-            null,
-            context.classLoader,
+    private fun loadClass(pluginId: String, apk: File, sha256: String, className: String): Any {
+        val dexDir = File(apk.parentFile, "oat")
+        val acquired = classLoaderRegistry.acquire(
+            pluginId = pluginId,
+            codeFile = apk,
+            sha256 = sha256,
+            optimizedDir = dexDir,
+            parent = context.classLoader,
+            sdkInt = android.os.Build.VERSION.SDK_INT,
         )
-        val clazz = Class.forName(className, true, loader)
-        return clazz.getDeclaredConstructor().newInstance()
+        return try {
+            val clazz = Class.forName(className, true, acquired.classLoader)
+            clazz.getDeclaredConstructor().newInstance()
+        } catch (t: Throwable) {
+            if (!acquired.reused) {
+                classLoaderRegistry.releaseIfMatches(acquired.key)
+            }
+            throw t
+        }
     }
 
     private fun readMetadata(apk: File): Metadata {
@@ -531,5 +546,16 @@ class UiPluginManager(private val context: Context) {
         private const val TAG = "UiPluginManager"
         private const val COMPOSE_RUNTIME_VERSION = com.stupidtree.hitax.BuildConfig.COMPOSE_RUNTIME_VERSION
         private val ID_PATTERN = Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+
+        /**
+         * 进程级 UI 插件 ClassLoader 注册表：
+         * 同一 `(pluginId, apkPath, sha256)` 复用加载器，避免安装校验与页面反复打开时
+         * 产生大量短命 `DexClassLoader` 并触发 Android 16 `DexFile.finalize` 告警。
+         */
+        internal val classLoaderRegistry: DexClassLoaderRegistry = DexClassLoaderRegistry(
+            logger = { message, error ->
+                if (error == null) Log.i(TAG, message) else Log.w(TAG, message, error)
+            },
+        )
     }
 }

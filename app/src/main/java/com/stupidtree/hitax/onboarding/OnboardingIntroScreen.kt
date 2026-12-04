@@ -1,23 +1,27 @@
 package com.stupidtree.hitax.onboarding
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.rounded.AccessTime
-import androidx.compose.material.icons.rounded.Article
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Memory
@@ -34,8 +38,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
 /**
@@ -47,63 +54,118 @@ fun OnboardingIntroScreen(
     onContinue: () -> Unit,
     onStartOver: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 32.dp),
-    ) {
-        BrandRow()
-        Spacer(Modifier.height(28.dp))
-        HeroGraphic()
-        Spacer(Modifier.height(32.dp))
-        Text(
-            text = "万物皆插件",
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val fontScale = LocalDensity.current.fontScale
+        val layoutSpec = OnboardingIntroLayoutSpec.forViewport(
+            availableWidthDp = maxWidth.value,
+            availableHeightDp = maxHeight.value,
+            fontScale = fontScale,
         )
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = "OH-MY-HITA 由微内核和插件组成。每一页、每项服务、每个工具都能被替换，整合包帮你一次搭好顺手的组合。",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(28.dp))
-        FeatureRow(Icons.Rounded.Memory, "微内核", "核心只保留调度与接口，其余能力按需装载。")
-        Spacer(Modifier.height(18.dp))
-        FeatureRow(Icons.Rounded.Tune, "按需组合", "用整合包一键装配页面、服务与工具。")
-        Spacer(Modifier.height(18.dp))
-        FeatureRow(Icons.Rounded.SwapHoriz, "随时切换", "换一个整合包就是换一种用法，不改数据。")
-        Spacer(Modifier.height(36.dp))
-        Button(
-            onClick = onContinue,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = layoutSpec.horizontalPaddingDp.dp,
+                    end = layoutSpec.horizontalPaddingDp.dp,
+                    top = layoutSpec.topPaddingDp.dp,
+                    bottom = layoutSpec.bottomPaddingDp.dp,
+                ),
         ) {
-            Text("选择整合包", style = MaterialTheme.typography.titleMedium)
+            BrandRow()
+            Spacer(Modifier.height(layoutSpec.afterBrandSpacerDp.dp))
+            HeroGraphic(layoutSpec)
+            Spacer(Modifier.height(layoutSpec.afterHeroSpacerDp.dp))
+            Text(
+                text = OnboardingIntroContent.HEADLINE,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                softWrap = true,
+                maxLines = layoutSpec.maxCopyLines,
+                overflow = TextOverflow.Visible,
+            )
+            Spacer(Modifier.height(layoutSpec.afterHeadlineSpacerDp.dp))
+            Text(
+                text = OnboardingIntroContent.LEAD_BODY,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                softWrap = true,
+                maxLines = layoutSpec.maxCopyLines,
+                overflow = TextOverflow.Visible,
+            )
+            Spacer(Modifier.height(layoutSpec.afterLeadSpacerDp.dp))
+            OnboardingIntroContent.FEATURES.forEachIndexed { index, feature ->
+                if (index > 0) {
+                    Spacer(Modifier.height(layoutSpec.featureGapDp.dp))
+                }
+                FeatureRow(
+                    icon = featureIcon(feature.id),
+                    title = feature.title,
+                    body = feature.body,
+                    maxLines = layoutSpec.maxCopyLines,
+                )
+            }
+            Spacer(Modifier.height(layoutSpec.beforeActionsSpacerDp.dp))
+            Button(
+                onClick = onContinue,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = layoutSpec.primaryButtonMinHeightDp.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
+                Text(
+                    text = OnboardingIntroContent.PRIMARY_CTA,
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                    softWrap = true,
+                    maxLines = layoutSpec.maxCopyLines,
+                    overflow = TextOverflow.Visible,
+                )
+            }
+            Spacer(Modifier.height(layoutSpec.betweenActionsSpacerDp.dp))
+            OutlinedButton(
+                onClick = onStartOver,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = layoutSpec.secondaryButtonMinHeightDp.dp),
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                Text(
+                    text = OnboardingIntroContent.SECONDARY_CTA,
+                    style = MaterialTheme.typography.titleSmall,
+                    textAlign = TextAlign.Center,
+                    softWrap = true,
+                    maxLines = layoutSpec.maxCopyLines,
+                    overflow = TextOverflow.Visible,
+                )
+            }
+            Spacer(Modifier.height(layoutSpec.beforeFooterSpacerDp.dp))
+            Text(
+                text = OnboardingIntroContent.FOOTER_HINT,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                softWrap = true,
+                maxLines = layoutSpec.maxCopyLines,
+                overflow = TextOverflow.Visible,
+            )
         }
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = onStartOver,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            shape = RoundedCornerShape(18.dp),
-        ) {
-            Text("从零开始", style = MaterialTheme.typography.titleSmall)
-        }
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = "之后可在插件市场切换",
-            modifier = Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
     }
+}
+
+private fun featureIcon(featureId: String): ImageVector = when (featureId) {
+    "microkernel" -> Icons.Rounded.Memory
+    "composable" -> Icons.Rounded.Tune
+    else -> Icons.Rounded.SwapHoriz
 }
 
 @Composable
@@ -111,71 +173,121 @@ private fun BrandRow() {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(9.dp)),
+                .sizeIn(minWidth = 30.dp, minHeight = 30.dp)
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(9.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "H",
+                text = OnboardingIntroContent.BRAND_MONOGRAM,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimary,
             )
         }
         Text(
-            text = "OH-MY-HITA",
-            modifier = Modifier.padding(start = 10.dp).weight(1f),
+            text = OnboardingIntroContent.BRAND_NAME,
+            modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
+            softWrap = true,
+            maxLines = 2,
+            overflow = TextOverflow.Visible,
         )
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.secondaryContainer,
         ) {
             Text(
-                text = "首次启动 · 1 分钟",
+                text = OnboardingIntroContent.STEP_BADGE,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
+                textAlign = TextAlign.Center,
+                softWrap = true,
+                maxLines = 2,
+                overflow = TextOverflow.Visible,
             )
         }
     }
 }
 
 @Composable
-private fun HeroGraphic() {
+private fun HeroGraphic(layoutSpec: OnboardingIntroLayoutSpec) {
+    val tileOffsetScale = if (layoutSpec.compact) 0.72f else 0.85f
     Box(
-        modifier = Modifier.fillMaxWidth().height(216.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = layoutSpec.heroHeightDp.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(190.dp)
+                .size(layoutSpec.heroGlowSizeDp.dp)
                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f), CircleShape),
         )
-        PluginTile(Icons.Rounded.AccessTime, Modifier.align(Alignment.TopStart).offset(x = 20.dp, y = 26.dp))
-        PluginTile(Icons.Rounded.Article, Modifier.align(Alignment.TopEnd).offset(x = -18.dp, y = 4.dp))
-        PluginTile(Icons.Rounded.Insights, Modifier.align(Alignment.BottomStart).offset(x = 8.dp, y = -22.dp))
-        PluginTile(Icons.Rounded.Extension, Modifier.align(Alignment.BottomEnd).offset(x = -14.dp, y = -18.dp))
+        PluginTile(
+            Icons.Rounded.AccessTime,
+            layoutSpec.heroTileSizeDp,
+            Modifier
+                .align(Alignment.TopStart)
+                .offset(x = (18f * tileOffsetScale).dp, y = (16f * tileOffsetScale).dp),
+        )
+        PluginTile(
+            Icons.AutoMirrored.Rounded.Article,
+            layoutSpec.heroTileSizeDp,
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (-16f * tileOffsetScale).dp, y = (4f * tileOffsetScale).dp),
+        )
+        PluginTile(
+            Icons.Rounded.Insights,
+            layoutSpec.heroTileSizeDp,
+            Modifier
+                .align(Alignment.BottomStart)
+                .offset(x = (8f * tileOffsetScale).dp, y = (-14f * tileOffsetScale).dp),
+        )
+        PluginTile(
+            Icons.Rounded.Extension,
+            layoutSpec.heroTileSizeDp,
+            Modifier
+                .align(Alignment.BottomEnd)
+                .offset(x = (-12f * tileOffsetScale).dp, y = (-12f * tileOffsetScale).dp),
+        )
         Surface(
-            modifier = Modifier.size(118.dp),
-            shape = RoundedCornerShape(34.dp),
+            modifier = Modifier.sizeIn(
+                minWidth = layoutSpec.heroCoreMinSizeDp.dp,
+                minHeight = layoutSpec.heroCoreMinSizeDp.dp,
+            ),
+            shape = RoundedCornerShape(30.dp),
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             shadowElevation = 10.dp,
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.Memory, contentDescription = null, modifier = Modifier.size(34.dp))
+                    Icon(
+                        Icons.Rounded.Memory,
+                        contentDescription = null,
+                        modifier = Modifier.size(if (layoutSpec.compact) 28.dp else 32.dp),
+                    )
                     Text(
-                        text = "微内核",
-                        modifier = Modifier.padding(top = 8.dp),
+                        text = OnboardingIntroContent.HERO_CORE_LABEL,
+                        modifier = Modifier.padding(top = 6.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        softWrap = true,
+                        maxLines = 2,
+                        overflow = TextOverflow.Visible,
                     )
                 }
             }
@@ -184,23 +296,31 @@ private fun HeroGraphic() {
 }
 
 @Composable
-private fun PluginTile(icon: ImageVector, modifier: Modifier = Modifier) {
+private fun PluginTile(icon: ImageVector, tileSizeDp: Int, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.size(46.dp),
+        modifier = modifier.size(tileSizeDp.dp),
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         shadowElevation = 2.dp,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size((tileSizeDp / 2).dp))
         }
     }
 }
 
 @Composable
-private fun FeatureRow(icon: ImageVector, title: String, body: String) {
-    Row(verticalAlignment = Alignment.Top) {
+private fun FeatureRow(
+    icon: ImageVector,
+    title: String,
+    body: String,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -214,19 +334,45 @@ private fun FeatureRow(icon: ImageVector, title: String, body: String) {
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
             )
         }
-        Column(modifier = Modifier.padding(start = 14.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 14.dp),
+        ) {
             Text(
                 text = title,
+                modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
+                softWrap = true,
+                maxLines = maxLines,
+                overflow = TextOverflow.Visible,
             )
             Text(
                 text = body,
-                modifier = Modifier.padding(top = 3.dp),
-                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 3.dp),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                softWrap = true,
+                maxLines = maxLines,
+                overflow = TextOverflow.Visible,
             )
+        }
+    }
+}
+
+@Preview(name = "Standard Phone", showBackground = true, widthDp = 390, heightDp = 780)
+@Preview(name = "Compact Narrow Phone", showBackground = true, widthDp = 320, heightDp = 640)
+@Preview(name = "Large Font 1.5x", showBackground = true, widthDp = 360, heightDp = 720, fontScale = 1.5f)
+@Preview(name = "Extra Large Font 2.0x", showBackground = true, widthDp = 360, heightDp = 720, fontScale = 2.0f)
+@Composable
+private fun OnboardingIntroScreenPreview() {
+    MaterialTheme {
+        Surface {
+            OnboardingIntroScreen(onContinue = {}, onStartOver = {})
         }
     }
 }
