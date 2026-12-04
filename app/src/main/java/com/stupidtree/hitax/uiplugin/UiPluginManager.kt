@@ -130,7 +130,12 @@ class UiPluginManager(private val context: Context) {
      * 只读取一次安装列表，并把同一快照传给每个插件的依赖检查；这样每个 APK
      * 在一次主界面构建中最多校验一次，而不是每个插件再全量扫描一遍。
      */
-    fun mainTabs(): List<InstalledMainTab> {
+    fun mainTabs(): List<InstalledMainTab> = availableMainTabs(allowExplicitPlacement = false)
+
+    /** 仅供宿主底栏编辑器：用户可显式嵌入无 mainTabs 声明的已启用界面插件。 */
+    internal fun embeddableMainTabs(): List<InstalledMainTab> = availableMainTabs(allowExplicitPlacement = true)
+
+    private fun availableMainTabs(allowExplicitPlacement: Boolean): List<InstalledMainTab> {
         val installed = installed()
         val installedById = installed.associateBy { it.id }
         val safety = CompositionStore.killSwitches(context)
@@ -138,7 +143,11 @@ class UiPluginManager(private val context: Context) {
             .filter { it.enabled && CompositionTarget(CompositionKind.UI, it.id) !in safety }
             .filter { compatibility(it, installedById).satisfied }
             .flatMap { plugin ->
-                val tabs = plugin.mainTabs ?: if (
+                val declared = plugin.mainTabs
+                val tabs = if (declared != null && (declared.isNotEmpty() || !allowExplicitPlacement)) {
+                    declared
+                } else if (
+                    allowExplicitPlacement ||
                     com.stupidtree.hita.api.RuntimeUiService.CAP_MAIN_TAB in plugin.capabilities
                 ) {
                     listOf(

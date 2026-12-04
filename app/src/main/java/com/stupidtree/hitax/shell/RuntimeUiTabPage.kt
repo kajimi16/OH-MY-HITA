@@ -9,6 +9,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -17,7 +19,6 @@ import com.stupidtree.hita.api.ComposeUiPlugin
 import com.stupidtree.hita.api.MainTabSpec
 import com.stupidtree.hita.api.PluginUiHost
 import com.stupidtree.hita.api.ServiceKey
-import com.stupidtree.hita.api.RuntimeUiService
 import com.stupidtree.hitax.HApplication
 import com.stupidtree.hitax.uiplugin.UiPluginManager
 
@@ -32,12 +33,20 @@ private data class RuntimeTabHolder(
  * 插件仍由宿主容器承载，不注册 Activity；tab 参数通过 PluginUiHost.arguments 传入。
  */
 @Composable
-fun RuntimeUiTabPage(pluginId: String, spec: MainTabSpec, title: String) {
+fun RuntimeUiTabPage(
+    pluginId: String,
+    spec: MainTabSpec,
+    title: String,
+    revision: Int = 0,
+    onClose: () -> Unit = {},
+) {
     val context = LocalContext.current
-    val holder = remember(pluginId, spec.id) {
+    val closeAction = rememberUpdatedState(onClose)
+    val holder = remember(context, pluginId, spec, title, revision) {
         runCatching {
             val manager = UiPluginManager(context)
-            val record = manager.installed().firstOrNull { it.id == pluginId }
+            val record = manager.embeddableMainTabs()
+                .firstOrNull { it.plugin.id == pluginId && it.spec.id == spec.id }?.plugin
                 ?: return@runCatching null
             val plugin = manager.instantiate(record)
             val arguments = Bundle().apply {
@@ -50,9 +59,14 @@ fun RuntimeUiTabPage(pluginId: String, spec: MainTabSpec, title: String) {
                     (context.applicationContext as? HApplication)?.pluginHost?.service(key)
 
                 override val arguments: Bundle get() = arguments
-                override fun close() = Unit
+                override fun close() = closeAction.value()
             }
-            RuntimeTabHolder(plugin, plugin.createView(context, host))
+            try {
+                RuntimeTabHolder(plugin, plugin.createView(context, host))
+            } catch (error: Exception) {
+                runCatching { plugin.onDestroy() }
+                throw error
+            }
         }.getOrNull()
     }
 
@@ -68,9 +82,11 @@ fun RuntimeUiTabPage(pluginId: String, spec: MainTabSpec, title: String) {
             )
         }
     } else {
-        AndroidView(
-            factory = { holder.view },
-            modifier = Modifier.fillMaxSize(),
-        )
+        key(holder) {
+            AndroidView(
+                factory = { holder.view },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }

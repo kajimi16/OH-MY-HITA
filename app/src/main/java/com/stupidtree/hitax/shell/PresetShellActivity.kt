@@ -209,10 +209,12 @@ class PresetShellActivity : AppCompatActivity() {
     }
 
     private var redirectedBack = false
+    private var resumeRevision by mutableIntStateOf(0)
 
     override fun onResume() {
         super.onResume()
         if (redirectedBack || isFinishing) return
+        resumeRevision++
         val shell = com.stupidtree.hitax.market.PresetStateStore.activeShell(this)
         val current = intent.getStringExtra(EXTRA_SHELL_ID)
         if (shell.isNullOrBlank() || (current != null && shell != current)) {
@@ -247,15 +249,27 @@ class PresetShellActivity : AppCompatActivity() {
             val style = (application as HApplication).pluginHost
                 .service(com.stupidtree.hita.api.ThemeController.KEY)?.themeStyle() ?: "classic"
             val hazeState = remember { dev.chrisbanes.haze.HazeState() }
-            val scheme = shellStyleScheme(style, dark)
-            CompositionLocalProvider(LocalShellStyle provides ShellStyleState(style, dark)) {
+            var appearance by remember { mutableStateOf(ShellAppearanceStore.read(this@PresetShellActivity)) }
+            val scheme = remember(style, dark, appearance.seed) {
+                shellAppearanceScheme(style, dark, appearance.seed)
+            }
+            CompositionLocalProvider(
+                LocalShellStyle provides ShellStyleState(style, dark),
+                LocalShellAppearance provides appearance,
+            ) {
                 MaterialTheme(
                     colorScheme = scheme,
                     typography = shellStyleTypography(style),
-                    shapes = shellStyleShapes(style),
+                    shapes = shellAppearanceShapes(style, appearance.corners),
                 ) {
                     Box(Modifier.fillMaxSize().background(scheme.background)) {
-                        HitaAndroidShell(service, homeworkViewModel, agentViewModel, style, dark, hazeState)
+                        HitaAndroidShell(
+                            service, homeworkViewModel, agentViewModel, style, dark, hazeState,
+                            appearance, resumeRevision,
+                        ) { newAppearance ->
+                            ShellAppearanceStore.save(this@PresetShellActivity, newAppearance)
+                            appearance = newAppearance
+                        }
                     }
                 }
             }
@@ -308,20 +322,19 @@ private fun defaultShellTabs(): List<ShellTab> = listOf(
 )
 
 /** 读取当前整合包/本地布局；无数据时回退到 0.7.3 的固定六页。 */
-private fun loadShellTabs(context: android.content.Context): List<ShellTab> {
+private fun loadShellTabs(
+    context: android.content.Context,
+    appearance: ShellAppearance,
+    pluginTabs: List<com.stupidtree.hitax.uiplugin.UiPluginManager.InstalledMainTab>,
+): List<ShellTab> {
     val stored = com.stupidtree.hitax.market.PresetLayoutStore.tabs(context)
-    if (stored.isEmpty()) return defaultShellTabs()
     val effective = stored.filter {
         it.visible != false || it.required == true || it.id == "hita.more"
-    }.ifEmpty { stored }
-    if (effective.isEmpty()) return defaultShellTabs()
-    val pluginTabs = runCatching {
-        com.stupidtree.hitax.uiplugin.UiPluginManager(context).mainTabs()
-    }.getOrDefault(emptyList())
-    return effective.sortedBy { it.order }.map { spec ->
-        val pluginTab = pluginTabs.firstOrNull {
-            it.plugin.id == spec.id || it.spec.id == spec.id
-        }
+    }
+    val base = if (effective.isEmpty()) {
+        defaultShellTabs().map { it.copy(iconRes = appearance.iconFor(it.id, null) ?: it.iconRes) }
+    } else effective.sortedBy { it.order }.map { spec ->
+        val pluginTab = matchShellTab(spec.id, pluginTabs, { it.plugin.id }, { it.spec.id })
         val target = when (spec.id) {
             "com.stupidtree.hita.ui.homework" -> ShellTarget.TODO
             "hita.timeline" -> ShellTarget.TODAY
@@ -343,14 +356,29 @@ private fun loadShellTabs(context: android.content.Context): List<ShellTab> {
         }
         ShellTab(
             id = spec.id,
-            title = spec.title?.takeIf { it.isNotBlank() } ?: spec.id,
-            iconRes = com.stupidtree.hitax.market.BuiltinTabIcons.resolve(spec.iconAsset)
-                ?: fallbackIcon,
+            title = spec.title?.takeIf { it.isNotBlank() } ?: pluginTab?.spec?.title ?: spec.id,
+            iconRes = appearance.iconFor(spec.id, spec.iconAsset) ?: fallbackIcon,
             target = target,
             pluginTab = pluginTab?.spec,
             pluginId = pluginTab?.plugin?.id,
         )
     }
+    val extras = appearance.addedTabs.mapNotNull { id ->
+        val entry = pluginTabs.firstOrNull { customShellTabKey(it.plugin.id, it.spec.id) == id }
+            ?: return@mapNotNull null
+        if (base.any { it.pluginId == entry.plugin.id && it.pluginTab?.id == entry.spec.id }) {
+            return@mapNotNull null
+        }
+        ShellTab(
+            id = id,
+            title = entry.spec.title,
+            iconRes = appearance.iconFor(id, entry.spec.iconAsset) ?: R.drawable.ic_nav_plugin,
+            target = ShellTarget.PLUGIN,
+            pluginTab = entry.spec,
+            pluginId = entry.plugin.id,
+        )
+    }
+    return base + extras
 }
 
 private val LocalTodayGlassSource = staticCompositionLocalOf<HazeState?> { null }
@@ -363,11 +391,37 @@ private fun HitaAndroidShell(
     style: String,
     dark: Boolean,
     hazeState: dev.chrisbanes.haze.HazeState?,
+    appearance: ShellAppearance,
+    resumeRevision: Int,
+    onAppearanceChange: (ShellAppearance) -> Unit,
 ) {
     val shellContext = androidx.compose.ui.platform.LocalContext.current
-    val tabs = remember(shellContext) { loadShellTabs(shellContext) }
+    val pluginTabs = remember(shellContext, resumeRevision) {
+        runCatching {
+            com.stupidtree.hitax.uiplugin.UiPluginManager(shellContext).embeddableMainTabs()
+        }.getOrDefault(emptyList())
+    }
+    val tabs = remember(shellContext, appearance.icons, appearance.addedTabs, pluginTabs, resumeRevision) {
+        loadShellTabs(shellContext, appearance, pluginTabs)
+    }
+    var editAppearance by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable {
         mutableStateOf(tabs.firstOrNull { it.id == "hita.timeline" }?.id ?: tabs.firstOrNull()?.id)
+    }
+    if (editAppearance) {
+        ShellAppearancePage(
+            current = appearance,
+            tabs = tabs.map { ShellIconOption(it.id, it.title, it.iconRes) },
+            plugins = pluginTabs.mapNotNull {
+                val id = customShellTabKey(it.plugin.id, it.spec.id)
+                if (id.length > 300 || tabs.any { tab ->
+                        tab.id != id && tab.pluginId == it.plugin.id && tab.pluginTab?.id == it.spec.id
+                    }) null else ShellPluginOption(id, it.spec.title)
+            }.distinctBy { it.key },
+            onChange = onAppearanceChange,
+            onBack = { editAppearance = false },
+        )
+        return
     }
     var authRevision by remember { mutableIntStateOf(0) }
     var showEasLogin by remember { mutableStateOf(false) }
@@ -570,9 +624,15 @@ private fun HitaAndroidShell(
                             authRevision = authRevision,
                             onOpenAccount = ::openShellAccount,
                             onOpenDrawer = { drawerOpen = true },
+                            onOpenAppearance = { editAppearance = true },
                         )
                         ShellTarget.PLUGIN -> tab.pluginTab?.let {
-                            RuntimeUiTabPage(tab.pluginId ?: tab.id, it, tab.title)
+                            Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 70.dp)) {
+                                RuntimeUiTabPage(tab.pluginId ?: tab.id, it, tab.title, resumeRevision) {
+                                    selectedId = tabs.firstOrNull { candidate -> candidate.target == ShellTarget.TODAY }?.id
+                                        ?: tabs.firstOrNull { candidate -> candidate.target != ShellTarget.PLUGIN }?.id
+                                }
+                            }
                         } ?: UnavailableShellPage(tab.title)
                         ShellTarget.UNAVAILABLE -> UnavailableShellPage(tab.title)
                         null -> Unit
@@ -697,7 +757,7 @@ private fun HitaAndroidShell(
                         border = if (isGlass) {
                             BorderStroke(0.5.dp, Color.White.copy(alpha = if (dark) 0.22f else 0.45f))
                         } else null,
-                        color = when (style) {
+                        color = if (appearance.seed != null) MaterialTheme.colorScheme.primaryContainer else when (style) {
                             "p5" -> MaterialTheme.colorScheme.primary
                             "sora_cloud" -> Color(0xFFC94B38)
                             "sumi" -> MaterialTheme.colorScheme.secondary
@@ -713,7 +773,7 @@ private fun HitaAndroidShell(
                         tabs.forEachIndexed { index, tab ->
                             val active = selected == index
                             val tint = if (active) {
-                                when (style) {
+                                if (appearance.seed != null) MaterialTheme.colorScheme.onPrimaryContainer else when (style) {
                                     "apple_glass" -> AppleGlassPanel.DOCK.selectedContent(dark)
                                     "cyber", "deep_space" -> MaterialTheme.colorScheme.primary
                                     "p5" -> MaterialTheme.colorScheme.onPrimary
@@ -729,7 +789,7 @@ private fun HitaAndroidShell(
                                     .width(tabWidth)
                                     .fillMaxHeight()
                                     .clip(indicatorShape)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(horizontal = if (tabs.size > 6) 3.dp else 8.dp, vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
@@ -745,6 +805,8 @@ private fun HitaAndroidShell(
                                     color = tint,
                                     fontSize = 10.sp,
                                     lineHeight = 10.sp,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     letterSpacing = 0.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                                 )
@@ -2377,6 +2439,7 @@ private fun MorePage(
     authRevision: Int,
     onOpenAccount: () -> Unit,
     onOpenDrawer: () -> Unit,
+    onOpenAppearance: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("local_eas_token", android.content.Context.MODE_PRIVATE) }
@@ -2924,6 +2987,7 @@ private fun MorePage(
                     )
                 )
             }
+            MoreRow("外观自定义", "主题色、卡片圆角与底栏图标", R.drawable.ic_baseline_color_lens_24, onClick = onOpenAppearance)
             MoreRow("应用设置", "外观、字体与界面", R.drawable.ic_menu_settings) {
                 openPlugin("com.stupidtree.hita.ui.appearance")
             }

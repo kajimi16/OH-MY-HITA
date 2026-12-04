@@ -45,6 +45,10 @@ fun cyberChamferShape(cut: Dp): Shape = CutCornerShape(topStart = cut, bottomEnd
 /** 按当前风格返回卡片形状：赛博 → 对角切角；其他 → 圆角 */
 @Composable
 fun hitaStyleCardShape(roundedRadius: Dp, cyberCut: Dp): Shape {
+    val corners = LocalShellAppearance.current.corners
+    if (corners != com.stupidtree.hitax.shell.ShellCorners.STYLE) {
+        return RoundedCornerShape(roundedRadius * corners.scale)
+    }
     return when {
         hitaIsCyber() -> cyberChamferShape(cyberCut)
         hitaIsPersona() -> personaSlashShape(cyberCut)

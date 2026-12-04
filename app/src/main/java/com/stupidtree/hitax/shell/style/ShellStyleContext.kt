@@ -8,6 +8,9 @@ import com.stupidtree.style.ThemeTools
 /** 当前 shell 风格；由 PresetShellActivity 在 MaterialTheme 外层提供。 */
 data class ShellStyleState(val key: String, val dark: Boolean)
 
+internal val LocalShellAppearance =
+    staticCompositionLocalOf { com.stupidtree.hitax.shell.ShellAppearance() }
+
 val LocalShellStyle = staticCompositionLocalOf { ShellStyleState("classic", false) }
 
 object ShellStyle {
