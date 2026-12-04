@@ -379,7 +379,7 @@ class ReActToolRegistry {
             add(
                 ToolSpec(
                     name = "search_external_resource",
-                    description = "在 HOA 课程资源中搜索资料。",
+                    description = "按课程关键词搜索 HOA 与 HITCS 的公开资料。",
                     parameters = listOf(
                         ToolParam("query", required = true, description = "资料关键词", aliases = listOf("keyword", "course_name", "param")),
                     ),
