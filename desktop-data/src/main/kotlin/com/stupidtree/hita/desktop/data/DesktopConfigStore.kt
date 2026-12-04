@@ -38,8 +38,9 @@ data class DesktopConfig(
     val closeToTray: Boolean = false,
     val reminderEnabled: Boolean = false,
     val reminderLeadMinutes: Int = DEFAULT_REMINDER_LEAD_MINUTES,
+    val marketIndexUrl: String = DEFAULT_MARKET_INDEX_URL,
 ) {
-    /** 将宽高与 Tab 约束到安全区间，防止异常/手改配置导致窗口不可见或 Tab 越界。 */
+    /** 将宽高、Tab、提醒提前量与市场索引地址约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
     fun normalized(): DesktopConfig = copy(
         windowWidthDp = normalizeDimension(
             value = windowWidthDp,
@@ -56,6 +57,7 @@ data class DesktopConfig(
         lastTab = if (lastTab in VALID_TAB_RANGE) lastTab else DEFAULT_TAB,
         reminderLeadMinutes = reminderLeadMinutes.takeIf { it in REMINDER_LEAD_OPTIONS }
             ?: DEFAULT_REMINDER_LEAD_MINUTES,
+        marketIndexUrl = normalizeMarketIndexUrl(marketIndexUrl),
     )
 
     companion object {
@@ -69,11 +71,24 @@ data class DesktopConfig(
         const val DEFAULT_REMINDER_LEAD_MINUTES = 10
         val REMINDER_LEAD_OPTIONS = listOf(1, 5, 10, 15, 20, 30)
 
+        const val DEFAULT_MARKET_INDEX_URL =
+            "https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json"
+
         const val TAB_TIMETABLE = 0
         const val TAB_PLUGINS = 1
         const val TAB_TODAY = 2
         const val DEFAULT_TAB = TAB_TIMETABLE
         val VALID_TAB_RANGE = TAB_TIMETABLE..TAB_TODAY
+
+        fun normalizeMarketIndexUrl(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return DEFAULT_MARKET_INDEX_URL
+            val lower = trimmed.lowercase()
+            val supportedScheme = lower.startsWith("https://") ||
+                lower.startsWith("http://") ||
+                lower.startsWith("file://")
+            return if (supportedScheme) trimmed else DEFAULT_MARKET_INDEX_URL
+        }
 
         private fun normalizeDimension(value: Int, defaultValue: Int, min: Int, max: Int): Int {
             if (value <= 0) return defaultValue
@@ -142,6 +157,7 @@ class DesktopConfigStore(private val configPath: Path) {
             closeToTray = parsed.closeToTray ?: false,
             reminderEnabled = parsed.reminderEnabled ?: false,
             reminderLeadMinutes = parsed.reminderLeadMinutes ?: DesktopConfig.DEFAULT_REMINDER_LEAD_MINUTES,
+            marketIndexUrl = parsed.marketIndexUrl ?: DesktopConfig.DEFAULT_MARKET_INDEX_URL,
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -163,6 +179,7 @@ class DesktopConfigStore(private val configPath: Path) {
                 closeToTray = normalized.closeToTray,
                 reminderEnabled = normalized.reminderEnabled,
                 reminderLeadMinutes = normalized.reminderLeadMinutes,
+                marketIndexUrl = normalized.marketIndexUrl,
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -200,5 +217,6 @@ class DesktopConfigStore(private val configPath: Path) {
         val closeToTray: Boolean? = null,
         val reminderEnabled: Boolean? = null,
         val reminderLeadMinutes: Int? = null,
+        val marketIndexUrl: String? = null,
     )
 }

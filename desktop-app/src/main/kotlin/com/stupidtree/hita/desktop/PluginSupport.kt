@@ -25,14 +25,19 @@ fun resolvePluginsDir(): File = DesktopPaths.pluginsDir(DesktopPaths.resolveData
  * 后置条件：成功时返回已安装插件，记录中的 jar 路径位于 [pluginsDir]/jars。
  * 违约处理：复制后安装失败会删除刚复制的文件，并把原异常抛给调用方。
  */
-fun installLocalJar(host: DesktopPluginHost, pluginsDir: File, source: File): DesktopPlugin {
+fun installLocalJar(
+    host: DesktopPluginHost,
+    pluginsDir: File,
+    source: File,
+    expectedSha256: String? = null,
+): DesktopPlugin {
     require(source.isFile) { "文件不存在：${source.absolutePath}" }
     require(source.name.endsWith(".jar", ignoreCase = true)) { "请选择 .jar 文件：${source.name}" }
     val jarsDir = File(pluginsDir, "jars").apply { mkdirs() }
-    val target = File(jarsDir, "${System.currentTimeMillis()}-${source.name}")
+    val target = File(jarsDir, "${System.currentTimeMillis()}-${System.nanoTime()}-${source.name}")
     source.copyTo(target, overwrite = false)
     return try {
-        host.installFromJar(target)
+        host.installFromJar(target, expectedSha256)
     } catch (t: Throwable) {
         target.delete()
         throw t

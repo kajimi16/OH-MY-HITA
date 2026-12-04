@@ -30,6 +30,7 @@ class DesktopConfigStoreTest {
         assertEquals(800, result.config.windowWidthDp)
         assertEquals(600, result.config.windowHeightDp)
         assertEquals(DesktopConfig.TAB_TIMETABLE, result.config.lastTab)
+        assertEquals(DesktopConfig.DEFAULT_MARKET_INDEX_URL, result.config.marketIndexUrl)
     }
 
     @Test
@@ -98,6 +99,32 @@ class DesktopConfigStoreTest {
         assertFalse(loaded.closeToTray)
         assertFalse(loaded.reminderEnabled)
         assertEquals(10, loaded.reminderLeadMinutes)
+        assertEquals(DesktopConfig.DEFAULT_MARKET_INDEX_URL, loaded.marketIndexUrl)
+    }
+
+    @Test
+    fun marketIndexUrlRoundTripsAndNormalizesUnsupportedValues() {
+        val path = temp.root.toPath().resolve("market-url.json")
+        val customHttps = "https://example.org/registry/index.json"
+        DesktopConfigStore(path).save(DesktopConfig(marketIndexUrl = "  $customHttps  "))
+        assertEquals(customHttps, DesktopConfigStore(path).load().marketIndexUrl)
+
+        val localFixture = "file:///tmp/oh-my-hita/index.json"
+        DesktopConfigStore(path).save(DesktopConfig(marketIndexUrl = localFixture))
+        assertEquals(localFixture, DesktopConfigStore(path).load().marketIndexUrl)
+
+        assertEquals(
+            DesktopConfig.DEFAULT_MARKET_INDEX_URL,
+            DesktopConfig(marketIndexUrl = "   ").normalized().marketIndexUrl,
+        )
+        assertEquals(
+            DesktopConfig.DEFAULT_MARKET_INDEX_URL,
+            DesktopConfig(marketIndexUrl = "javascript:alert(1)").normalized().marketIndexUrl,
+        )
+        assertEquals(
+            DesktopConfig.DEFAULT_MARKET_INDEX_URL,
+            DesktopConfig(marketIndexUrl = "not-a-url").normalized().marketIndexUrl,
+        )
     }
 
     @Test
