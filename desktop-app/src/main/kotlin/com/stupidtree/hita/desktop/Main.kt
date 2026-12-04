@@ -148,6 +148,7 @@ fun main(args: Array<String>) {
     val closeToTrayState = mutableStateOf(loadedConfig.closeToTray)
     val reminderEnabledState = mutableStateOf(loadedConfig.reminderEnabled)
     val reminderLeadMinutesState = mutableStateOf(loadedConfig.reminderLeadMinutes)
+    val marketIndexUrlState = mutableStateOf(loadedConfig.marketIndexUrl)
     val windowWidthState = mutableStateOf(loadedConfig.windowWidthDp)
     val windowHeightState = mutableStateOf(loadedConfig.windowHeightDp)
     val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
@@ -205,6 +206,7 @@ fun main(args: Array<String>) {
             closeToTray = closeToTrayState.value,
             reminderEnabled = reminderEnabledState.value,
             reminderLeadMinutes = reminderLeadMinutesState.value,
+            marketIndexUrl = marketIndexUrlState.value,
         ).normalized()
     }
 
@@ -319,6 +321,7 @@ fun main(args: Array<String>) {
                         closeToTray = closeToTrayState.value,
                         reminderEnabled = reminderEnabledState.value,
                         reminderLeadMinutes = reminderLeadMinutesState.value,
+                        marketIndexUrl = marketIndexUrlState.value,
                     ).normalized()
                 }
                     .distinctUntilChanged()
@@ -441,6 +444,8 @@ fun main(args: Array<String>) {
                         onCloseToTrayChanged = { closeToTrayState.value = it },
                         onReminderEnabledChanged = { reminderEnabledState.value = it },
                         onReminderLeadChanged = { reminderLeadMinutesState.value = it },
+                        marketIndexUrl = marketIndexUrlState.value,
+                        onMarketIndexUrlChanged = { marketIndexUrlState.value = it },
                         onPluginsChanged = { pluginRevision.value++ },
                         onTimetableChanged = { timetableState.value = it },
                         shortcutEvent = shortcutSignal.value,

@@ -27,6 +27,7 @@ dependencies {
     implementation project(':desktop-api')
     implementation project(':desktop-host')
     implementation project(':desktop-data')
+    implementation project(':plugin-resolver')
 
     implementation compose.desktop.currentOs
     implementation 'org.jetbrains.compose.material:material:1.12.2'

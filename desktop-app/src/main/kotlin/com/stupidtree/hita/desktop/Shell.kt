@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Button
 import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
@@ -116,6 +117,8 @@ internal fun Shell(
     onCloseToTrayChanged: (Boolean) -> Unit,
     onReminderEnabledChanged: (Boolean) -> Unit,
     onReminderLeadChanged: (Int) -> Unit,
+    marketIndexUrl: String = DesktopConfig.DEFAULT_MARKET_INDEX_URL,
+    onMarketIndexUrlChanged: (String) -> Unit = {},
     onPluginsChanged: () -> Unit,
     onTimetableChanged: (TimetableBundle) -> Unit,
     shortcutEvent: Pair<Int, TimetableShortcutAction>? = null,
@@ -335,11 +338,16 @@ internal fun Shell(
                     onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
                 )
                 else -> PluginsPage(
+                    host = host,
                     installed = installed,
                     panels = pluginPanels,
                     pluginsDir = pluginsDir,
                     startupErrors = startupErrors,
                     installing = installing,
+                    marketIndexUrl = marketIndexUrl,
+                    onMarketIndexUrlChanged = onMarketIndexUrlChanged,
+                    onPluginsChanged = onPluginsChanged,
+                    snackbar = snackbar,
                     onInstallClick = {
                         pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
                     },
@@ -363,7 +371,7 @@ internal fun Shell(
                 activePanel != null -> "插件面板：${activePanel.pluginName}（${activePanel.pluginId}）"
                 tab == DesktopConfig.TAB_TIMETABLE || tab == DesktopConfig.TAB_TODAY ->
                     nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
-                else -> "插件为本地 JAR · 支持 Desktop API v1 / v$DESKTOP_API_VERSION"
+                else -> "插件支持本地 JAR 与在线市场（索引 v2） · Desktop API v1 / v$DESKTOP_API_VERSION"
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -798,73 +806,121 @@ private fun TimetableGrid(
     }
 }
 
+private enum class PluginsViewMode {
+    INSTALLED,
+    MARKET,
+}
+
 @Composable
 private fun PluginsPage(
+    host: DesktopPluginHost,
     installed: List<InstalledPluginInfo>,
     panels: List<RegisteredDesktopPanel>,
     pluginsDir: File,
     startupErrors: List<String>,
     installing: Boolean,
+    marketIndexUrl: String,
+    onMarketIndexUrlChanged: (String) -> Unit,
+    onPluginsChanged: () -> Unit,
+    snackbar: SnackbarHostState,
     onInstallClick: () -> Unit,
     onOpenPanel: (String) -> Unit,
     onUninstall: (String) -> Unit,
 ) {
     val mutedColor = mutedTextColor()
+    var viewMode by remember { mutableStateOf(PluginsViewMode.INSTALLED) }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("已安装插件", style = MaterialTheme.typography.h6, modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = onInstallClick, enabled = !installing) {
-                Text(if (installing) "安装中…" else "安装本地 JAR…")
+            if (viewMode == PluginsViewMode.INSTALLED) {
+                Button(onClick = { viewMode = PluginsViewMode.INSTALLED }) {
+                    Text("已安装插件 (${installed.size})")
+                }
+            } else {
+                OutlinedButton(onClick = { viewMode = PluginsViewMode.INSTALLED }) {
+                    Text("已安装插件 (${installed.size})")
+                }
             }
-        }
-        if (startupErrors.isNotEmpty()) {
-            Text(
-                "启动恢复失败 ${startupErrors.size} 个：${startupErrors.first()}",
-                style = MaterialTheme.typography.caption,
-                color = MaterialTheme.colors.error,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (installed.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f)
-                    .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "尚未安装插件 · 点击“安装本地 JAR…”选择 .jar 文件",
-                    style = MaterialTheme.typography.body2,
-                    color = mutedColor,
-                )
+            if (viewMode == PluginsViewMode.MARKET) {
+                Button(onClick = { viewMode = PluginsViewMode.MARKET }) {
+                    Text("在线市场")
+                }
+            } else {
+                OutlinedButton(onClick = { viewMode = PluginsViewMode.MARKET }) {
+                    Text("在线市场")
+                }
             }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (info in installed) {
-                    val primaryPanel = panels.firstOrNull { it.pluginId == info.record.id }
-                    PluginRow(
-                        info = info,
-                        primaryPanelId = primaryPanel?.entry?.id,
-                        onOpenPanel = onOpenPanel,
-                        onUninstall = { onUninstall(info.record.id) },
-                    )
+            Box(modifier = Modifier.weight(1f))
+            if (viewMode == PluginsViewMode.INSTALLED) {
+                OutlinedButton(onClick = onInstallClick, enabled = !installing) {
+                    Text(if (installing) "安装中…" else "安装本地 JAR…")
                 }
             }
         }
-        Text(
-            "插件目录：${pluginsDir.absolutePath}",
-            style = MaterialTheme.typography.caption,
-            color = mutedColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+
+        if (viewMode == PluginsViewMode.MARKET) {
+            DesktopMarketView(
+                host = host,
+                pluginsDir = pluginsDir,
+                installed = installed,
+                marketIndexUrl = marketIndexUrl,
+                onMarketIndexUrlChanged = onMarketIndexUrlChanged,
+                onPluginsChanged = onPluginsChanged,
+                onSwitchToInstalled = { viewMode = PluginsViewMode.INSTALLED },
+                onPickLocalIndexFile = { pickFile("选择插件索引 JSON", ".json") },
+                snackbar = snackbar,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+        } else {
+            if (startupErrors.isNotEmpty()) {
+                Text(
+                    "启动恢复失败 ${startupErrors.size} 个：${startupErrors.first()}",
+                    style = MaterialTheme.typography.caption,
+                    color = MaterialTheme.colors.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (installed.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "尚未安装插件 · 点击“安装本地 JAR…”或切换至“在线市场”浏览安装",
+                        style = MaterialTheme.typography.body2,
+                        color = mutedColor,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (info in installed) {
+                        val primaryPanel = panels.firstOrNull { it.pluginId == info.record.id }
+                        PluginRow(
+                            info = info,
+                            primaryPanelId = primaryPanel?.entry?.id,
+                            onOpenPanel = onOpenPanel,
+                            onUninstall = { onUninstall(info.record.id) },
+                        )
+                    }
+                }
+            }
+            Text(
+                "插件目录：${pluginsDir.absolutePath}",
+                style = MaterialTheme.typography.caption,
+                color = mutedColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
