@@ -148,6 +148,9 @@
             android:name=".widget.PluginWidgetConfigureActivity"
             android:exported="true" />
 
+        <activity
+            android:name=".reminder.NotificationPreferencesActivity"
+            android:exported="false" />
         <receiver
             android:name=".reminder.ReminderReceiver"
             android:exported="false" />

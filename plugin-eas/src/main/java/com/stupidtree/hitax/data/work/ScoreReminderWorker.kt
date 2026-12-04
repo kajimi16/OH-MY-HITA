@@ -97,6 +97,16 @@ class ScoreReminderWorker(appContext: Context, params: WorkerParameters) : Worke
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureChannel(manager)
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .apply {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    // Stable host preference keys; runtime plugin does not depend on the host module.
+                    val prefs = applicationContext.getSharedPreferences("notice_channel_prefs", Context.MODE_PRIVATE)
+                    setDefaults(
+                        (if (prefs.getBoolean("score_reminder.sound", false)) NotificationCompat.DEFAULT_SOUND else 0) or
+                            (if (prefs.getBoolean("score_reminder.vibration", false)) NotificationCompat.DEFAULT_VIBRATE else 0)
+                    )
+                }
+            }
             .setSmallIcon(R.drawable.ic_bc_score)
             .setContentTitle(title)
             .setContentText(text)

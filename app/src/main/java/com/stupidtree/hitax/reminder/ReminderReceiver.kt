@@ -32,7 +32,8 @@ class ReminderReceiver : BroadcastReceiver() {
     private fun notify(context: Context, reminder: StoredReminder) {
         if (!hasNotificationPermission(context)) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        ensureChannel(manager)
+        val type = noticeForReminder(reminder.ownerId)
+        if (type == null) ensureChannel(manager)
 
         val contentIntent = PendingIntent.getActivity(
             context,
@@ -53,7 +54,8 @@ class ReminderReceiver : BroadcastReceiver() {
             original,
         )
 
-        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = (type?.let { HostNotificationChannels.builder(context, it) }
+            ?: NotificationCompat.Builder(context, CHANNEL_ID))
             .setSmallIcon(R.drawable.ic_nav_today)
             .setContentTitle(payload.title)
             .setContentText(payload.text)
