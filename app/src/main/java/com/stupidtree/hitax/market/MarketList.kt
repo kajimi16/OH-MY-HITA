@@ -15,6 +15,20 @@ enum class MarketKind { ALL, PRESET, UI, DEX, BUILTIN, APK }
 
 enum class MarketStatus { ALL, AVAILABLE, INSTALLED, UPDATES, ENABLED, DISABLED }
 
+enum class MarketTrustFilter {
+    ALL,
+    OFFICIAL,
+    VERIFIED,
+    COMMUNITY;
+
+    fun matches(tier: TrustTier?): Boolean = when (this) {
+        ALL -> true
+        OFFICIAL -> tier == TrustTier.OFFICIAL
+        VERIFIED -> tier == TrustTier.VERIFIED
+        COMMUNITY -> tier == TrustTier.COMMUNITY
+    }
+}
+
 enum class SectionKind { UPDATES, PRESETS, ALL_PLUGINS, ENABLED, DISABLED }
 
 enum class SectionAction { UPDATE_ALL, CLEAR_FILTERS }
@@ -22,9 +36,12 @@ enum class SectionAction { UPDATE_ALL, CLEAR_FILTERS }
 data class MarketFilters(
     val kind: MarketKind = MarketKind.ALL,
     val status: MarketStatus = MarketStatus.ALL,
+    val trust: MarketTrustFilter = MarketTrustFilter.ALL,
 ) {
     fun activeCount(): Int =
-        (if (kind != MarketKind.ALL) 1 else 0) + (if (status != MarketStatus.ALL) 1 else 0)
+        (if (kind != MarketKind.ALL) 1 else 0) +
+            (if (status != MarketStatus.ALL) 1 else 0) +
+            (if (trust != MarketTrustFilter.ALL) 1 else 0)
 
     fun normalized(tab: MarketTab): MarketFilters {
         val kinds = when (tab) {
@@ -56,6 +73,7 @@ data class MarketFilters(
         return MarketFilters(
             kind = if (kind in kinds) kind else MarketKind.ALL,
             status = if (status in statuses) status else MarketStatus.ALL,
+            trust = trust,
         )
     }
 }
@@ -149,6 +167,7 @@ object MarketListBuilder {
                     val installed = installedUi[plugin.id] ?: return@forEach
                     if (plugin.id !in s.localInstalledIds &&
                         PluginVersion.isNewer(plugin.version, installed.version) &&
+                        f.trust.matches(plugin.effectiveTrustTier()) &&
                         matches(q, plugin, "界面插件 ui")
                     ) {
                         add(MarketItem.Ui(plugin, installed, true, MarketTab.EXPLORE))
@@ -156,7 +175,13 @@ object MarketListBuilder {
                 }
             }
             if (f.kind in setOf(MarketKind.ALL, MarketKind.DEX)) {
-                s.dex.filter { !it.localOnly && it.update && matches(q, it, "逻辑插件 dex") }
+                s.dex.filter {
+                    !it.localOnly &&
+                        it.entry.id !in s.localInstalledIds &&
+                        it.update &&
+                        f.trust.matches(it.entry.effectiveTrustTier()) &&
+                        matches(q, it, "逻辑插件 dex")
+                }
                     .forEach { add(MarketItem.Dex(it, MarketTab.EXPLORE)) }
             }
         }.sortedBy { it.nameForSort() }
@@ -165,7 +190,9 @@ object MarketListBuilder {
         val presetRows = if (f.kind in setOf(MarketKind.ALL, MarketKind.PRESET)) {
             s.presets
                 .filter { preset ->
-                    matchesPreset(q, preset) && presetMatchesStatus(preset, s.activePresetId, f.status)
+                    matchesPreset(q, preset) &&
+                        presetMatchesStatus(preset, s.activePresetId, f.status) &&
+                        f.trust.matches(preset.effectiveTrustTier())
                 }
                 .groupBy { it.familyId() }
                 .values
@@ -190,16 +217,23 @@ object MarketListBuilder {
                             plugin.id !in s.localInstalledIds &&
                             PluginVersion.isNewer(plugin.version, installed.version)
                         if (showUpdates && update) return@forEach
-                        if (matches(q, plugin, "界面插件 ui") && statusMatches(installed != null, update, f.status)) {
+                        if (f.trust.matches(plugin.effectiveTrustTier()) &&
+                            matches(q, plugin, "界面插件 ui") &&
+                            statusMatches(installed != null, update, f.status)
+                        ) {
                             add(MarketItem.Ui(plugin, installed, update, MarketTab.EXPLORE))
                         }
                     }
                 }
                 if (f.kind in setOf(MarketKind.ALL, MarketKind.DEX)) {
                     s.dex.filterNot { it.localOnly }.forEach { item ->
-                        if (showUpdates && item.update) return@forEach
-                        if (matches(q, item, "逻辑插件 dex") && statusMatches(item.installed, item.update, f.status)) {
-                            add(MarketItem.Dex(item, MarketTab.EXPLORE))
+                        val effectiveUpdate = item.update && item.entry.id !in s.localInstalledIds
+                        if (showUpdates && effectiveUpdate) return@forEach
+                        if (f.trust.matches(item.entry.effectiveTrustTier()) &&
+                            matches(q, item, "逻辑插件 dex") &&
+                            statusMatches(item.installed, effectiveUpdate, f.status)
+                        ) {
+                            add(MarketItem.Dex(item.copy(update = effectiveUpdate), MarketTab.EXPLORE))
                         }
                     }
                 }
@@ -228,17 +262,19 @@ object MarketListBuilder {
             if (f.kind in setOf(MarketKind.ALL, MarketKind.UI)) {
                 s.installedUi.filter { matches(q, it.name, it.id, "界面插件 ui") }.forEach { installed ->
                     val available = availableUi[installed.id]
+                    val plugin = available ?: UiMarketPlugin(
+                        id = installed.id,
+                        name = installed.name,
+                        version = installed.version,
+                        url = "",
+                        sha256 = installed.sha256,
+                    )
+                    if (!f.trust.matches(plugin.effectiveTrustTier())) return@forEach
                     val update = available != null &&
                         installed.id !in s.localInstalledIds &&
                         PluginVersion.isNewer(available.version, installed.version)
                     add(MarketItem.Ui(
-                        plugin = available ?: UiMarketPlugin(
-                            id = installed.id,
-                            name = installed.name,
-                            version = installed.version,
-                            url = "",
-                            sha256 = installed.sha256,
-                        ),
+                        plugin = plugin,
                         installed = installed,
                         update = update,
                         tab = MarketTab.INSTALLED,
@@ -246,14 +282,21 @@ object MarketListBuilder {
                 }
             }
             if (f.kind in setOf(MarketKind.ALL, MarketKind.DEX)) {
-                s.dex.filter { it.installed && matches(q, it, "逻辑插件 dex") }
-                    .forEach { add(MarketItem.Dex(it, MarketTab.INSTALLED)) }
+                s.dex.filter {
+                    it.installed &&
+                        f.trust.matches(it.entry.effectiveTrustTier()) &&
+                        matches(q, it, "逻辑插件 dex")
+                }
+                    .forEach { item ->
+                        val effectiveUpdate = item.update && item.entry.id !in s.localInstalledIds
+                        add(MarketItem.Dex(item.copy(update = effectiveUpdate), MarketTab.INSTALLED))
+                    }
             }
-            if (f.kind in setOf(MarketKind.ALL, MarketKind.BUILTIN)) {
+            if (f.kind in setOf(MarketKind.ALL, MarketKind.BUILTIN) && f.trust.matches(TrustTier.OFFICIAL)) {
                 s.builtins.filter { matches(q, it.name, it.id, "内置插件 builtin") }
                     .forEach { add(MarketItem.Builtin(it, MarketTab.INSTALLED)) }
             }
-            if (f.kind in setOf(MarketKind.ALL, MarketKind.APK)) {
+            if (f.kind in setOf(MarketKind.ALL, MarketKind.APK) && f.trust.matches(TrustTier.COMMUNITY)) {
                 s.apk.filter { matches(q, it.name, it.packageName, "独立 apk") }
                     .forEach { add(MarketItem.Apk(it, it.packageName !in s.apkDisabled, MarketTab.INSTALLED)) }
             }
@@ -314,6 +357,7 @@ object MarketListBuilder {
                     val installed = installedUi[plugin.id] ?: return@forEach
                     if (plugin.id !in s.localInstalledIds &&
                         PluginVersion.isNewer(plugin.version, installed.version) &&
+                        f.trust.matches(plugin.effectiveTrustTier()) &&
                         matches(q, plugin, "界面插件 ui")
                     ) {
                         add(MarketItem.Ui(plugin, installed, true, MarketTab.UPDATES))
@@ -321,7 +365,13 @@ object MarketListBuilder {
                 }
             }
             if (f.kind in setOf(MarketKind.ALL, MarketKind.DEX)) {
-                s.dex.filter { it.update && matches(q, it, "逻辑插件 dex") }
+                s.dex.filter {
+                    !it.localOnly &&
+                        it.entry.id !in s.localInstalledIds &&
+                        it.update &&
+                        f.trust.matches(it.entry.effectiveTrustTier()) &&
+                        matches(q, it, "逻辑插件 dex")
+                }
                     .forEach { add(MarketItem.Dex(it, MarketTab.UPDATES)) }
             }
         }.sortedBy { it.nameForSort() }

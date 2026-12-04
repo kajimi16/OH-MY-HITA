@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -52,6 +53,9 @@ class FragmentPluginMarket :
     private var latestPendingUpdates = 0
     private var latestActivePresetId: String? = null
     private var latestLocalInstalledIds: Set<String> = emptySet()
+    private var latestOfflineCacheState: OfflineCacheBannerState = OfflineCacheBannerState.HIDDEN
+    private var latestCheckingUpdates = false
+    private var latestUpdateCheckOutcome: UpdateCheckOutcome? = null
     private var pendingPluginId: String? = null
     private var pendingAutoInstall = false
 
@@ -130,6 +134,15 @@ class FragmentPluginMarket :
             clearSearchFocus()
             showFilters()
         }
+        bindingRef.offlineCacheRetry.setOnClickListener {
+            viewModel.refresh()
+        }
+        bindingRef.updateCheckAction.setOnClickListener {
+            viewModel.checkUpdates()
+        }
+        bindingRef.updateAllAction.setOnClickListener {
+            viewModel.updateAll()
+        }
         bindingRef.swipeRefresh.setOnRefreshListener { viewModel.refresh() }
         bindingRef.swipeRefresh.setColorSchemeColors(textColor(R.attr.colorPrimary))
         bindingRef.stateAction.setOnClickListener { }
@@ -189,6 +202,18 @@ class FragmentPluginMarket :
         viewModel.loading.observe(this) { loading = it; render() }
         viewModel.loadError.observe(this) { loadError = it; render() }
         viewModel.status.observe(this) { status = it }
+        viewModel.offlineCacheState.observe(this) {
+            latestOfflineCacheState = it ?: OfflineCacheBannerState.HIDDEN
+            render()
+        }
+        viewModel.checkingUpdates.observe(this) {
+            latestCheckingUpdates = it == true
+            render()
+        }
+        viewModel.updateCheckOutcome.observe(this) {
+            latestUpdateCheckOutcome = it
+            render()
+        }
         viewModel.sourceWarning.observe(this) { warning ->
             val b = binding ?: return@observe
             b.sourceWarningCard.isVisible = !warning.isNullOrBlank()
@@ -276,13 +301,16 @@ class FragmentPluginMarket :
         }
 
         val hasContent = items.any { it !is MarketItem.Section }
-        b.filterButton.isVisible = selectedTab != MarketTab.UPDATES
+        b.filterButton.isVisible = true
         val filterActive = filters.activeCount() > 0 || query.isNotBlank()
         val contentCount = items.count { it !is MarketItem.Section }
         b.resultCount.isVisible = filterActive && !loading
         if (b.resultCount.isVisible) {
             b.resultCount.text = getString(R.string.market_result_count, contentCount)
         }
+        val updateSummary = MarketUpdateSummary.fromMarketState(state)
+        renderOfflineBanner(b)
+        renderUpdateSummary(b, updateSummary)
         b.skeleton.isVisible = loading && !hasContent
         b.swipeRefresh.isRefreshing = loading && hasContent
         b.stateView.isVisible = !loading && !hasContent
@@ -325,7 +353,79 @@ class FragmentPluginMarket :
         } else {
             getString(R.string.market_filter)
         }
-        updateBadge()
+        updateBadge(updateSummary.totalUpdatable)
+    }
+
+    private fun renderOfflineBanner(b: FragmentPluginMarketBinding) {
+        val banner = latestOfflineCacheState
+        b.offlineCacheCard.isVisible = banner.visible
+        if (!banner.visible) return
+        val formattedTime = MarketTimeFormat.formatCacheTime(banner.cachedAtMillis)
+        b.offlineCacheSubtitle.text = getString(R.string.market_offline_banner_subtitle, formattedTime)
+        b.offlineCacheRetry.isEnabled = !loading
+        b.offlineCacheRetry.setText(
+            if (loading) R.string.market_offline_reconnecting else R.string.market_offline_retry,
+        )
+    }
+
+    private fun renderUpdateSummary(b: FragmentPluginMarketBinding, summary: MarketUpdateSummary) {
+        val visible = selectedTab == MarketTab.INSTALLED || selectedTab == MarketTab.UPDATES
+        b.updateSummaryCard.isVisible = visible
+        if (!visible) return
+
+        val failure = latestUpdateCheckOutcome as? UpdateCheckOutcome.Failure
+        val isBusy = latestCheckingUpdates || loading
+        when {
+            latestCheckingUpdates -> {
+                b.updateSummaryTitle.setText(R.string.market_checking_updates)
+                b.updateSummaryTitle.setTextColor(textColor(R.attr.textColorPrimary))
+                b.updateSummarySubtitle.text = detailSubtitle(summary)
+            }
+            failure != null -> {
+                b.updateSummaryTitle.setText(R.string.market_update_summary_failed)
+                b.updateSummaryTitle.setTextColor(
+                    ContextCompat.getColor(requireContext(), R.color.market_warning_banner_fg),
+                )
+                b.updateSummarySubtitle.text = failure.reason
+            }
+            summary.hasUpdates -> {
+                b.updateSummaryTitle.text = getString(R.string.market_update_summary_available, summary.totalUpdatable)
+                b.updateSummaryTitle.setTextColor(
+                    ContextCompat.getColor(requireContext(), R.color.market_update_badge_fg),
+                )
+                b.updateSummarySubtitle.text = detailSubtitle(summary)
+            }
+            summary.checkedCount == 0 && summary.skippedLocalCount == 0 -> {
+                b.updateSummaryTitle.setText(R.string.market_update_summary_empty)
+                b.updateSummaryTitle.setTextColor(textColor(R.attr.textColorPrimary))
+                b.updateSummarySubtitle.text = getString(R.string.market_updates_empty_message)
+            }
+            else -> {
+                b.updateSummaryTitle.setText(R.string.market_update_summary_up_to_date)
+                b.updateSummaryTitle.setTextColor(textColor(R.attr.textColorPrimary))
+                b.updateSummarySubtitle.text = detailSubtitle(summary)
+            }
+        }
+        b.updateCheckAction.isEnabled = !isBusy
+        b.updateCheckAction.setText(
+            if (latestCheckingUpdates) R.string.market_checking_updates else R.string.market_check_updates,
+        )
+        b.updateAllAction.isVisible = summary.hasUpdates
+        b.updateAllAction.isEnabled = !isBusy
+    }
+
+    private fun detailSubtitle(summary: MarketUpdateSummary): String = when {
+        summary.checkedCount > 0 && summary.skippedLocalCount > 0 ->
+            getString(
+                R.string.market_update_summary_checked_with_local,
+                summary.checkedCount,
+                summary.skippedLocalCount,
+            )
+        summary.checkedCount > 0 ->
+            getString(R.string.market_update_summary_checked_detail, summary.checkedCount)
+        summary.skippedLocalCount > 0 ->
+            getString(R.string.market_update_summary_local_only, summary.skippedLocalCount)
+        else -> getString(R.string.market_updates_empty_message)
     }
 
     private fun renderProgress(progress: PluginMarketViewModel.SwitchProgress?) {
@@ -338,16 +438,8 @@ class FragmentPluginMarket :
         }
     }
 
-    private fun updateBadge() {
+    private fun updateBadge(count: Int) {
         val b = binding ?: return
-        val installedUi = latestUiInstalled.associateBy { it.id }
-        val uiUpdates = latestUiAvailable.count { plugin ->
-            val installed = installedUi[plugin.id]
-            installed != null &&
-                plugin.id !in latestLocalInstalledIds &&
-                PluginVersion.isNewer(plugin.version, installed.version)
-        }
-        val count = uiUpdates + latestDex.count { it.update } + latestPendingUpdates
         val tab = b.tabs.getTabAt(2) ?: return
         if (count <= 0) {
             tab.removeBadge()

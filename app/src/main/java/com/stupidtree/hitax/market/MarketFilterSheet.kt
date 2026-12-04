@@ -1,6 +1,9 @@
 package com.stupidtree.hitax.market
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.view.View
+import androidx.core.content.ContextCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
@@ -20,6 +23,7 @@ class MarketFilterSheet(
     private val binding = SheetMarketFiltersBinding.inflate(layoutInflater)
     private var kind = current.normalized(tab).kind
     private var status = current.normalized(tab).status
+    private var trust = current.normalized(tab).trust
 
     init {
         setContentView(binding.root)
@@ -27,26 +31,48 @@ class MarketFilterSheet(
         binding.filterReset.setOnClickListener {
             kind = MarketKind.ALL
             status = MarketStatus.ALL
+            trust = MarketTrustFilter.ALL
             renderChips()
         }
         binding.filterApply.setOnClickListener {
             dismiss()
-            onApply(MarketFilters(kind, status).normalized(tab))
+            onApply(MarketFilters(kind, status, trust).normalized(tab))
         }
     }
 
     private fun renderChips() {
         binding.typeGroup.removeAllViews()
         typeOptions().forEach { option ->
-            addChip(binding.typeGroup, option.first, typeLabel(option.first), option.first == kind) {
+            addChip(binding.typeGroup, typeLabel(option.first), option.first == kind) {
                 kind = option.first
                 renderChips()
             }
         }
+        val statuses = statusOptions()
+        val showStatus = statuses.size > 1
+        binding.statusLabel.visibility = if (showStatus) View.VISIBLE else View.GONE
+        binding.statusGroup.visibility = if (showStatus) View.VISIBLE else View.GONE
         binding.statusGroup.removeAllViews()
-        statusOptions().forEach { option ->
-            addChip(binding.statusGroup, option.first, statusLabel(option.first), option.first == status) {
-                status = option.first
+        if (showStatus) {
+            statuses.forEach { option ->
+                addChip(binding.statusGroup, statusLabel(option.first), option.first == status) {
+                    status = option.first
+                    renderChips()
+                }
+            }
+        }
+        binding.trustGroup.removeAllViews()
+        trustOptions().forEach { option ->
+            val checked = option == trust
+            val (bgRes, fgRes) = trustChipColors(option, checked)
+            addChip(
+                group = binding.trustGroup,
+                label = trustLabel(option),
+                checked = checked,
+                bgColorRes = bgRes,
+                fgColorRes = fgRes,
+            ) {
+                trust = option
                 renderChips()
             }
         }
@@ -54,20 +80,50 @@ class MarketFilterSheet(
 
     private fun addChip(
         group: ChipGroup,
-        value: Enum<*>,
         label: String,
         checked: Boolean,
+        bgColorRes: Int = if (checked) R.color.market_chip_checked_bg else R.color.market_chip_bg,
+        fgColorRes: Int = if (checked) R.color.market_chip_checked_fg else R.color.market_chip_fg,
         onClick: () -> Unit,
     ) {
+        val bgColor = ContextCompat.getColor(context, bgColorRes)
+        val fgColor = ContextCompat.getColor(context, fgColorRes)
         val chip = Chip(context).apply {
             text = label
             isCheckable = true
             isChecked = checked
             textSize = 13f
             minHeight = dp(36)
+            chipBackgroundColor = ColorStateList.valueOf(bgColor)
+            setTextColor(fgColor)
+            checkedIconTint = ColorStateList.valueOf(fgColor)
             setOnClickListener { onClick() }
         }
         group.addView(chip)
+    }
+
+    private fun trustOptions(): List<MarketTrustFilter> = listOf(
+        MarketTrustFilter.ALL,
+        MarketTrustFilter.OFFICIAL,
+        MarketTrustFilter.VERIFIED,
+        MarketTrustFilter.COMMUNITY,
+    )
+
+    private fun trustChipColors(option: MarketTrustFilter, checked: Boolean): Pair<Int, Int> {
+        if (!checked) return R.color.market_chip_bg to R.color.market_chip_fg
+        return when (option) {
+            MarketTrustFilter.ALL -> R.color.market_chip_checked_bg to R.color.market_chip_checked_fg
+            MarketTrustFilter.OFFICIAL -> R.color.market_trust_official_bg to R.color.market_trust_official_fg
+            MarketTrustFilter.VERIFIED -> R.color.market_trust_verified_bg to R.color.market_trust_verified_fg
+            MarketTrustFilter.COMMUNITY -> R.color.market_trust_community_bg to R.color.market_trust_community_fg
+        }
+    }
+
+    private fun trustLabel(option: MarketTrustFilter): String = when (option) {
+        MarketTrustFilter.ALL -> context.getString(R.string.market_filter_all)
+        MarketTrustFilter.OFFICIAL -> context.getString(R.string.market_trust_tier_official)
+        MarketTrustFilter.VERIFIED -> context.getString(R.string.market_trust_tier_verified)
+        MarketTrustFilter.COMMUNITY -> context.getString(R.string.market_trust_tier_community)
     }
 
     private fun typeOptions(): List<Pair<MarketKind, Int>> = when (tab) {

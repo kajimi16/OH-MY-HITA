@@ -38,6 +38,7 @@
         app:singleSelection="true" />
 
     <TextView
+        android:id="@+id/status_label"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
@@ -48,6 +49,26 @@
 
     <com.google.android.material.chip.ChipGroup
         android:id="@+id/status_group"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        app:chipSpacingHorizontal="8dp"
+        app:chipSpacingVertical="6dp"
+        app:singleLine="false"
+        app:singleSelection="true" />
+
+    <TextView
+        android:id="@+id/trust_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="@string/market_filter_trust"
+        android:textColor="?attr/textColorPrimary"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <com.google.android.material.chip.ChipGroup
+        android:id="@+id/trust_group"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
