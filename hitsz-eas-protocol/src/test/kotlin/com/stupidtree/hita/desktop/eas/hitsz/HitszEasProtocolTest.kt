@@ -224,6 +224,13 @@ class HitszEasProtocolTest {
         assertEquals(5, net.beginPeriod)
         assertEquals(2, net.durationPeriods)
         assertEquals(listOf(1, 3, 5), net.weeks)
+
+        val week = newClient().fetchWeekTimetable(testSession(), term, 2).value
+        assertEquals(listOf("CS3001"), week.courses.map { it.code })
+        assertEquals(listOf(2), week.courses.single().weeks)
+        assertThrows(IllegalArgumentException::class.java) {
+            newClient().fetchWeekTimetable(testSession(), term, 0)
+        }
     }
 
     @Test

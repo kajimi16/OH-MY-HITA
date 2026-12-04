@@ -2,6 +2,9 @@ package com.stupidtree.hita.desktop.eas.hitsz
 
 import java.time.LocalDate
 
+// Keep the desktop source-level name while sharing the JVM wire model.
+typealias HitszCourseEntry = com.stupidtree.hita.eas.protocol.HitszCourseEntry
+
 /** 深圳教务连接通道（校内直连 / 校外 Web 代理）。 */
 enum class HitszEasEndpointMode(
     val label: String,
@@ -65,48 +68,11 @@ data class HitszTerm(
     val termKey: String get() = "$yearCode-$termCode"
 }
 
-/** 单条聚合后的深圳教务周课表课程记录。 */
-data class HitszCourseEntry(
-    val code: String = "",
-    val name: String,
-    val teacher: String? = null,
-    val classroom: String? = null,
-    /** 1 = 周一 .. 7 = 周日 */
-    val dayOfWeek: Int,
-    /** 1-based 起始节次 */
-    val beginPeriod: Int,
-    /** 持续节数（>= 1） */
-    val durationPeriods: Int,
-    /** 1-based 上课周次列表（升序去重） */
-    val weeks: List<Int>,
-)
-
 /** 拉取到的整学期课表解析结果。 */
 data class HitszTermTimetable(
     val term: HitszTerm,
     val termStartDate: LocalDate,
     val courses: List<HitszCourseEntry>,
-)
-
-/** UI 预览用的单条课程摘要。 */
-data class HitszCoursePreview(
-    val name: String,
-    val code: String,
-    val scheduleText: String,
-    val teacher: String?,
-    val classroom: String?,
-    val occurrenceCount: Int,
-)
-
-/** 导入前展示给用户的课表预览摘要。 */
-data class HitszTimetablePreview(
-    val term: HitszTerm,
-    val termStartDate: LocalDate,
-    val uniqueCourseCount: Int,
-    val totalEventCount: Int,
-    val minWeek: Int,
-    val maxWeek: Int,
-    val courses: List<HitszCoursePreview>,
 )
 
 /** 深圳教务协议层结构化异常。 */

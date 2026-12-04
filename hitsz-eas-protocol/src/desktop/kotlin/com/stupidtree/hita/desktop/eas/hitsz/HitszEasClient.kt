@@ -3,7 +3,7 @@ package com.stupidtree.hita.desktop.eas.hitsz
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
+import com.stupidtree.hita.eas.protocol.HitszWireFormat
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
@@ -103,6 +103,18 @@ class HitszEasClient(
         return HitszEasCallResult(value = parsed, session = updatedSession)
     }
 
+    /** Read one teaching week using the same verified term source and preserving its original week number. */
+    fun fetchWeekTimetable(
+        session: HitszEasSession,
+        term: HitszTerm,
+        week: Int,
+    ): HitszEasCallResult<HitszTermTimetable> {
+        require(week in 1..30) { "教学周须在 1..30 内" }
+        val result = fetchTermTimetable(session, term)
+        val selected = result.value.courses.filter { week in it.weeks }.map { it.copy(weeks = listOf(week)) }
+        return result.copy(value = result.value.copy(courses = selected))
+    }
+
     private data class RawResponse(
         val statusCode: Int,
         val location: String?,
@@ -178,13 +190,8 @@ class HitszEasClient(
         if (HitszEasPolicy.looksLikeLoginHtml(resp.body)) {
             throw HitszEasException.SessionExpired("教务会话已失效（返回登录页 HTML），请重新在浏览器登录并同步 Cookie")
         }
-        val trimmed = resp.body.trim()
-        if (trimmed.startsWith("{")) {
-            val obj = parseJsonElement(trimmed)?.takeIf { it.isJsonObject }?.asJsonObject
-            val code = obj?.optInt("code", -1) ?: -1
-            if (code == 401 || code == 403) {
-                throw HitszEasException.SessionExpired("教务会话已过期（code=$code），请重新登录")
-            }
+        if (HitszWireFormat.isExpired(resp.statusCode, resp.body)) {
+            throw HitszEasException.SessionExpired("教务会话已过期，请重新登录")
         }
     }
 
@@ -243,40 +250,11 @@ class HitszEasClient(
             )
         }
 
-        fun parseTerms(rawBody: String): List<HitszTerm> {
-            val arr = extractArray(rawBody) ?: return emptyList()
-            val terms = mutableListOf<HitszTerm>()
-            val seen = HashSet<String>()
-            for (elem in arr) {
-                if (!elem.isJsonObject) continue
-                val obj = elem.asJsonObject
-                val yearCode = obj.optStringFirst("XN", "xn", "xndm", "XNDM").orEmpty().trim()
-                val termCode = obj.optStringFirst("XQ", "xq", "xqdm", "XQDM").orEmpty().trim()
-                if (yearCode.isEmpty() || termCode.isEmpty()) continue
-                val termName = obj.optStringFirst("XNXQMC", "xnxqmc", "XQMC", "xqmc", "mc", "name").orEmpty().trim()
-                val displayName = buildTermDisplayName(yearCode, termName.ifEmpty { termCodeLabel(termCode) })
-                val currentRaw = obj.optStringFirst("SFDQXQ", "sfdqxq", "dqxq", "DQXQ", "isCurrent").orEmpty().trim()
-                val isCurrent = currentRaw == "1" || currentRaw.equals("true", ignoreCase = true)
-                val startDate = obj.optStringFirst("KSRQ", "ksrq", "startDate", "STARTDATE")
-                    ?.let(::parseLocalDateOrNull)
-                val term = HitszTerm(
-                    yearCode = yearCode,
-                    termCode = termCode,
-                    termName = termName.ifEmpty { termCodeLabel(termCode) },
-                    displayName = displayName,
-                    isCurrent = isCurrent,
-                    startDate = startDate,
-                )
-                if (seen.add(term.termKey)) {
-                    terms += term
-                }
+        fun parseTerms(rawBody: String): List<HitszTerm> =
+            HitszWireFormat.parseTerms(rawBody).orEmpty().map { term ->
+                HitszTerm(term.yearCode, term.termCode, term.termName, term.displayName, term.isCurrent,
+                    term.startDate?.let(::parseLocalDateOrNull))
             }
-            return terms.sortedWith(
-                compareByDescending<HitszTerm> { it.isCurrent }
-                    .thenByDescending { it.yearCode }
-                    .thenByDescending { it.termCode },
-            )
-        }
 
         fun parseTimetable(rawBody: String, term: HitszTerm): HitszTermTimetable {
             val root = parseJsonElement(rawBody)
@@ -321,7 +299,7 @@ class HitszEasClient(
                             discoveredStartDate = row.optStringFirst("KSRQ", "ksrq", "startDate")
                                 ?.let(::parseLocalDateOrNull)
                         }
-                        val parsed = parseXszykbRow(row) ?: parseKcxxItem(row)
+                        val parsed = HitszWireFormat.parseFlatCourse(row) ?: parseKcxxItem(row)
                         if (parsed != null) {
                             upsertCourse(merged, parsed)
                         }
@@ -395,56 +373,6 @@ class HitszEasClient(
             }
         }
 
-        private fun parseXszykbRow(row: JsonObject): HitszCourseEntry? {
-            val ksjc = row.optInt("KSJC", row.optInt("ksjc", -1))
-            val jsjc = row.optInt("JSJC", row.optInt("jsjc", -1))
-            val key = row.optStringFirst("KEY", "key").orEmpty()
-            val dowFromKey = Regex("xq(\\d+)_", RegexOption.IGNORE_CASE)
-                .find(key)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toIntOrNull()
-            val dow = dowFromKey ?: row.optInt("XQJ", row.optInt("xqj", -1))
-            val periodFromKey = Regex("jc(\\d+)", RegexOption.IGNORE_CASE)
-                .find(key)
-                ?.groupValues
-                ?.getOrNull(1)
-                ?.toIntOrNull()
-            val effectiveKsjc = if (ksjc > 0) ksjc else (periodFromKey ?: -1)
-            if (dow !in 1..7 || effectiveKsjc <= 0) return null
-
-            val sksj = row.optStringFirst("SKSJ", "sksj").orEmpty().trim()
-            val explicitName = row.optStringFirst("KCMC", "kcmc").orEmpty().trim()
-            val name = explicitName.ifEmpty { extractXszykbName(sksj) }
-            if (name.isBlank()) return null
-
-            val (sksjTeacher, sksjClassroom) = extractTeacherAndClassroomFromSksj(sksj)
-            val teacher = row.optStringFirst("SKJS", "skjs", "JSXM", "jsxm", "RKJS", "rkjs")
-                ?.takeIf { it.isNotBlank() } ?: sksjTeacher
-            val classroom = row.optStringFirst("JXCDMC", "jxcdmc", "CDMC", "cdmc", "JSMC", "jsmc")
-                ?.takeIf { it.isNotBlank() } ?: sksjClassroom
-
-            val code = row.optStringFirst("KCDM", "kcdm")
-                ?.takeIf { it.isNotBlank() }
-                ?: extractCourseCodeFromRwh(row.optStringFirst("RWH", "rwh").orEmpty())
-
-            val zcRaw = row.optStringFirst("ZC", "zc", "ZCM", "zcm").orEmpty()
-            val weeks = parseWeeks(zcRaw, sksj).ifEmpty { (1..16).toList() }
-            val effectiveJsjc = if (jsjc >= effectiveKsjc) jsjc else effectiveKsjc
-            val duration = (effectiveJsjc - effectiveKsjc + 1).coerceAtLeast(1)
-
-            return HitszCourseEntry(
-                code = code,
-                name = name,
-                teacher = teacher,
-                classroom = classroom,
-                dayOfWeek = dow,
-                beginPeriod = effectiveKsjc,
-                durationPeriods = duration,
-                weeks = weeks,
-            )
-        }
-
         private fun parseKcxxItem(kc: JsonObject): HitszCourseEntry? {
             val dow = kc.optInt("XQJ", kc.optInt("xqj", -1))
             val ksjc = kc.optInt("KSJC", kc.optInt("ksjc", -1))
@@ -492,108 +420,8 @@ class HitszEasClient(
             return null
         }
 
-        internal fun parseWeeks(zcRaw: String, textHint: String = ""): List<Int> {
-            val zc = zcRaw.trim()
-            // 1. 位掩码形态（例如 "011111111111111110"，索引 1 对应第 1 周，对齐 EASource.parseWeeksFromZc）
-            if (zc.length >= 2 && zc.all { it == '0' || it == '1' }) {
-                val weeks = mutableListOf<Int>()
-                for (i in 1 until zc.length) {
-                    if (zc[i] == '1') weeks += i
-                }
-                if (weeks.isNotEmpty()) return weeks
-            }
-            // 2. 文本周次表达式（如 "1-8,10-16周" / "1-15单周" / "2-16双周"）
-            val fromZc = parseWeekRanges(zc)
-            if (fromZc.isNotEmpty()) return fromZc
-
-            val bracketWeekParts = Regex("\\[([^\\]]+)]")
-                .findAll(textHint)
-                .map { it.groupValues[1].trim() }
-                .filter { it.contains("周") || it.contains("week", ignoreCase = true) }
-                .toList()
-            for (part in bracketWeekParts) {
-                val parsed = parseWeekRanges(part)
-                if (parsed.isNotEmpty()) return parsed
-            }
-            return emptyList()
-        }
-
-        private fun parseWeekRanges(expr: String): List<Int> {
-            if (expr.isBlank()) return emptyList()
-            val result = linkedSetOf<Int>()
-            val cleaned = expr.replace("第", "").replace("Weeks", "", ignoreCase = true)
-                .replace("Week", "", ignoreCase = true)
-            for (segment in cleaned.split(',', '，', '、', ';')) {
-                val part = segment.trim()
-                if (part.isEmpty()) continue
-                val oddOnly = part.contains("单")
-                val evenOnly = part.contains("双")
-                val rangeMatch = Regex("(\\d+)\\s*[-~—–至]\\s*(\\d+)").find(part)
-                if (rangeMatch != null) {
-                    val start = rangeMatch.groupValues[1].toIntOrNull() ?: continue
-                    val end = rangeMatch.groupValues[2].toIntOrNull() ?: continue
-                    if (start in 1..30 && end in start..30) {
-                        for (w in start..end) {
-                            if (oddOnly && w % 2 == 0) continue
-                            if (evenOnly && w % 2 != 0) continue
-                            result += w
-                        }
-                    }
-                    continue
-                }
-                val singleMatch = Regex("^(\\d+)\\s*周?$").find(part)
-                val single = singleMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
-                if (single != null && single in 1..30) {
-                    result += single
-                }
-            }
-            return result.sorted()
-        }
-
-        private fun extractXszykbName(sksj: String): String {
-            if (sksj.isBlank()) return ""
-            return sksj.lineSequence()
-                .map { it.trim() }
-                .firstOrNull { it.isNotBlank() }
-                ?.substringBefore("备注:")
-                ?.substringBefore("[")
-                ?.trim()
-                .orEmpty()
-        }
-
-        private fun extractTeacherAndClassroomFromSksj(sksj: String): Pair<String?, String?> {
-            if (sksj.isBlank()) return null to null
-            val bracketParts = Regex("\\[([^\\]]+)]")
-                .findAll(sksj)
-                .map { it.groupValues[1].trim() }
-                .filter { it.isNotBlank() }
-                .toList()
-            var teacher: String? = null
-            var classroom: String? = null
-            for (part in bracketParts) {
-                val isWeekLike = part.contains("周") || part.contains("week", ignoreCase = true)
-                val isPeriodLike = part.contains("节")
-                if (isWeekLike || isPeriodLike) continue
-                if (classroom == null && looksLikeClassroom(part)) {
-                    classroom = part
-                    continue
-                }
-                if (teacher == null && !looksLikeClassroom(part)) {
-                    teacher = part
-                }
-            }
-            return teacher to classroom
-        }
-
-        private fun looksLikeClassroom(text: String): Boolean {
-            if (text.isBlank()) return false
-            if (text.contains("田径场") || text.contains("实验室") || text.contains("教室")) return true
-            if (text.matches(Regex("^[A-Za-z]+\\d+[-_]\\d+.*$"))) return true
-            if (text.matches(Regex("^[A-Za-z]\\d{2,}.*$"))) return true
-            if (text.matches(Regex("^[TGHKAtghka]?\\d{3,}.*$"))) return true
-            if (text.contains("楼") || text.contains("馆") || text.contains("场")) return true
-            return false
-        }
+        internal fun parseWeeks(zcRaw: String, textHint: String = ""): List<Int> =
+            HitszWireFormat.parseWeeks(zcRaw, textHint)
 
         private fun extractClassroomFromKbxx(kbxx: String): String? {
             if (kbxx.isBlank()) return null
@@ -619,27 +447,6 @@ class HitszEasClient(
                 .takeIf { it.isNotEmpty() }
         }
 
-        private fun extractCourseCodeFromRwh(rwh: String): String {
-            if (rwh.isBlank()) return ""
-            val parts = rwh.split('-')
-            return if (parts.size >= 5) parts[3].trim() else ""
-        }
-
-        private fun buildTermDisplayName(yearCode: String, termName: String): String {
-            val year = yearCode.trim()
-            val term = termName.trim()
-            if (year.isEmpty()) return term
-            if (term.isEmpty()) return year
-            return if (term.contains(year)) term else "$year $term"
-        }
-
-        private fun termCodeLabel(termCode: String): String = when (termCode.trim()) {
-            "1" -> "秋季学期"
-            "2" -> "春季学期"
-            "3" -> "夏季学期"
-            else -> "第${termCode}学期"
-        }
-
         fun inferTermStartDate(term: HitszTerm): LocalDate {
             val years = Regex("(\\d{4})").findAll(term.yearCode).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
             val startYear = years.firstOrNull() ?: LocalDate.now().year
@@ -661,31 +468,9 @@ class HitszEasClient(
             return runCatching { LocalDate.parse(cleaned) }.getOrNull()
         }
 
-        private fun parseJsonElement(raw: String): JsonElement? {
-            val cleaned = raw.removePrefix("\uFEFF").trim()
-            if (cleaned.isEmpty()) return null
-            return runCatching { JsonParser.parseString(cleaned) }.getOrNull()
-        }
+        private fun parseJsonElement(raw: String) = HitszWireFormat.parseJsonElement(raw)
 
-        private fun extractArray(raw: String): JsonArray? =
-            parseJsonElement(raw)?.let(::extractArray)
-
-        private fun extractArray(root: JsonElement): JsonArray? {
-            if (root.isJsonArray) return root.asJsonArray
-            if (!root.isJsonObject) return null
-            val obj = root.asJsonObject
-            val keys = listOf("content", "data", "rows", "list", "result")
-            for (key in keys) {
-                obj.optArray(key)?.let { return it }
-            }
-            val nested = obj.optObject("data") ?: obj.optObject("content")
-            if (nested != null) {
-                for (key in keys) {
-                    nested.optArray(key)?.let { return it }
-                }
-            }
-            return null
-        }
+        private fun extractArray(root: JsonElement) = HitszWireFormat.extractArray(root)
 
         private fun JsonObject.optObject(key: String): JsonObject? {
             val elem = get(key) ?: return null
