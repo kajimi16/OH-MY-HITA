@@ -1,9 +1,15 @@
 plugins {
+    id 'maven-publish'
     id 'org.jetbrains.kotlin.jvm'
     id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 // 桌面插件契约：纯 JVM，不依赖 Android 或宿主实现；Compose 运行时仅 compileOnly，由桌面宿主提供。
+group = 'io.github.kajimi16.ohmyhita'
+version = '2.0.0'
+
+apply from: rootProject.file('gradle/desktop-sdk-publish.gradle')
+
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17

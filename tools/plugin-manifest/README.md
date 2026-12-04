@@ -76,3 +76,5 @@ python3 tools/plugin-manifest/resolve.py market/index.json <id> \
 ```bash
 python3 -m unittest discover -s tools/plugin-manifest/tests
 ```
+
+桌面 JAR 的内嵌清单使用 `python3 tools/plugin-manifest/validate.py --desktop-jar plugin.json`，不会改变默认的 Android 索引或清单校验。

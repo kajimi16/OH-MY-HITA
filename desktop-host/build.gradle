@@ -28,6 +28,11 @@ tasks.withType(Test).configureEach {
     systemProperty 'samplePluginJar',
         rootProject.project(':sample-desktop-plugin')
             .layout.buildDirectory.file('libs/sample-desktop-plugin.jar').get().asFile.absolutePath
+    def externalJar = providers.gradleProperty('desktopSdkPluginJar')
+    if (externalJar.isPresent()) {
+        inputs.file(file(externalJar.get()))
+        systemProperty 'desktopSdkPluginJar', externalJar.get()
+    }
     testLogging {
         events 'failed'
         exceptionFormat 'full'
