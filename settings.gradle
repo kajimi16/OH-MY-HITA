@@ -45,3 +45,5 @@ include ':desktop-eas-hitsz'
 include ':desktop-homework'
 include ':desktop-score'
 include ':desktop-ai'
+
+include ':desktop-campus'
