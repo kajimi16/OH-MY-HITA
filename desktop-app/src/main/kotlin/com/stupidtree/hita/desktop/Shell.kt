@@ -49,6 +49,7 @@ import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
+import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopThemeMode
 import com.stupidtree.hita.desktop.data.DesktopTimetableActions
@@ -134,6 +135,7 @@ internal fun Shell(
     onShortcutBindingsChanged: (DesktopShortcutBindings) -> Unit = {},
     onShortcutRecordingChanged: (Boolean) -> Unit = {},
     shortcutEvent: Pair<Int, TimetableShortcutAction>? = null,
+    logger: DesktopLogger? = null,
     modifier: Modifier = Modifier,
 ) {
     val tab = selectedTab.takeIf { it in DesktopConfig.VALID_TAB_RANGE } ?: DesktopConfig.DEFAULT_TAB
@@ -188,8 +190,10 @@ internal fun Shell(
             installing = false
             result.onSuccess { plugin ->
                 onPluginsChanged()
+                logger?.info("[plugins] installed local jar id=${plugin.id}")
                 snackbar.showSnackbar("已安装 ${plugin.displayName}（${plugin.id}）")
             }.onFailure {
+                logger?.error("[plugins] local jar install failed (${file.name})", it)
                 snackbar.showSnackbar("安装失败：${it.message ?: it.javaClass.simpleName}")
             }
         }
@@ -399,6 +403,7 @@ internal fun Shell(
                     onMarketIndexUrlChanged = onMarketIndexUrlChanged,
                     onPluginsChanged = onPluginsChanged,
                     snackbar = snackbar,
+                    logger = logger,
                     onInstallClick = {
                         pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
                     },
@@ -888,6 +893,7 @@ private fun PluginsPage(
     onMarketIndexUrlChanged: (String) -> Unit,
     onPluginsChanged: () -> Unit,
     snackbar: SnackbarHostState,
+    logger: DesktopLogger? = null,
     onInstallClick: () -> Unit,
     onOpenPanel: (String) -> Unit,
     onUninstall: (String) -> Unit,
@@ -938,6 +944,7 @@ private fun PluginsPage(
                 onSwitchToInstalled = { viewMode = PluginsViewMode.INSTALLED },
                 onPickLocalIndexFile = { pickFile("选择插件索引 JSON", ".json") },
                 snackbar = snackbar,
+                logger = logger,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         } else {

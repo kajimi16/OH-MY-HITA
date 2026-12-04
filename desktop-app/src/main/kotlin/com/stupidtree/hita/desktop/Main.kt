@@ -30,11 +30,12 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
+import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopConfigStore
 import com.stupidtree.hita.desktop.data.DesktopPaths
-import com.stupidtree.hita.desktop.data.DesktopOs
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,8 @@ import kotlinx.coroutines.withContext
 import java.awt.Rectangle
 import java.awt.Robot
 import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -56,6 +59,8 @@ import kotlin.system.exitProcess
 fun main(args: Array<String>) {
     configurePlatformDisplayProperties()
     val smoke = "--smoke" in args
+    val smokeMarketUrl = argValue(args, "--smoke-market")
+    val smokeMarketPluginId = argValue(args, "--smoke-market-plugin")
     val screenshotPath = argValue(args, "--screenshot")
     val screenshotEmptyPath = argValue(args, "--screenshot-empty")
     val installJar = argValue(args, "--install-jar")?.let(::File)
@@ -66,27 +71,34 @@ fun main(args: Array<String>) {
     val compactPinArg = "--compact-pin" in args
     val closeAfterMillis = argValue(args, "--close-after")?.toLongOrNull()
 
-    // 写最近一次 macOS 应用会话的诊断状态，不记录课表、帐号或本机路径。
-    val sessionLog = if (DesktopPaths.detectOs() == DesktopOs.MACOS) {
-        runCatching {
-            val logDir = DesktopPaths.resolveLogDir().toFile()
-            logDir.mkdirs()
-            File(logDir, "desktop.log").apply { writeText("START version=${BuildInfo.version}\n") }
-        }.getOrNull()
-    } else {
-        null
+    // 所有桌面平台统一写入 desktop.log（尊重 XDG_DATA_HOME），不记录课表、学号、Cookie 或含密钥的 URL。
+    val logFile = resolveDesktopLogFile()
+    val hostLogger = DesktopFileAndConsoleLogger(logFile).apply {
+        resetSession(
+            "START version=${BuildInfo.version} os=${DesktopPaths.detectOs()} " +
+                "jdk=${System.getProperty("java.version")} " +
+                "useSystemProxies=${System.getProperty("java.net.useSystemProxies")}",
+        )
     }
 
     val startupErrors = mutableListOf<String>()
     val databaseFile = defaultDatabaseFile()
     val store = runCatching { TimetableStore(databaseFile.toPath()) }
-        .onFailure { startupErrors += "课表数据库打开失败：${it.message ?: it.javaClass.simpleName}" }
+        .onFailure {
+            val msg = "课表数据库打开失败：${it.message ?: it.javaClass.simpleName}"
+            startupErrors += msg
+            hostLogger.error(msg, it)
+        }
         .getOrNull()
     var loadedBundle = emptyTimetableBundle()
     if (store != null) {
         runCatching { store.load() }
             .onSuccess { loadedBundle = it }
-            .onFailure { startupErrors += "课表读取失败：${it.message ?: it.javaClass.simpleName}" }
+            .onFailure {
+                val msg = "课表读取失败：${it.message ?: it.javaClass.simpleName}"
+                startupErrors += msg
+                hostLogger.error(msg, it)
+            }
     }
     if (importIcs != null) {
         if (store == null) {
@@ -101,7 +113,9 @@ fun main(args: Array<String>) {
                     )
                 }
                 .onFailure {
-                    startupErrors += "导入 ${importIcs.name} 失败：${it.message ?: it.javaClass.simpleName}"
+                    val msg = "导入 ${importIcs.name} 失败：${it.message ?: it.javaClass.simpleName}"
+                    startupErrors += msg
+                    hostLogger.error(msg, it)
                 }
         }
     }
@@ -112,7 +126,7 @@ fun main(args: Array<String>) {
     val agendaRevision = mutableStateOf(0)
 
     val pluginsDir = resolvePluginsDir()
-    val host = DesktopPluginHost(pluginsDir)
+    val host = DesktopPluginHost(pluginsDir, hostLogger)
     val agendaListenerHandle = host.addAgendaChangeListener {
         agendaRevision.value++
     }
@@ -127,13 +141,33 @@ fun main(args: Array<String>) {
             },
         )
     }
-    startupErrors += restoreInstalled(host, pluginsDir)
+    val restoreErrors = restoreInstalled(host, pluginsDir)
+    restoreErrors.forEach { hostLogger.warn("restoreInstalled: $it") }
+    startupErrors += restoreErrors
     if (installJar != null) {
         runCatching { installLocalJar(host, pluginsDir, installJar) }
             .onSuccess { println("SMOKE_INSTALL id=${it.id}") }
             .onFailure {
-                startupErrors += "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
+                val msg = "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
+                startupErrors += msg
+                hostLogger.error(msg, it)
             }
+    }
+    if (smoke && smokeMarketUrl != null) {
+        val ok = runSmokeMarket(
+            host = host,
+            pluginsDir = pluginsDir,
+            indexUrl = smokeMarketUrl,
+            targetPluginId = smokeMarketPluginId,
+            logger = hostLogger,
+        )
+        if (!ok) {
+            runCatching { agendaListenerHandle.close() }
+            runCatching { host.stop() }
+            runCatching { store?.close() }
+            hostLogger.logLine("STOP")
+            exitProcess(1)
+        }
     }
 
     val configFile = defaultConfigFile()
@@ -282,7 +316,7 @@ fun main(args: Array<String>) {
             .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
         runCatching { store?.close() }
             .onFailure { System.err.println("timetable store close failed: ${it.message}") }
-        runCatching { sessionLog?.appendText("STOP\n") }
+        hostLogger.logLine("STOP")
         println("SHUTDOWN_OK")
     }
 
@@ -678,6 +712,7 @@ fun main(args: Array<String>) {
                         onShortcutBindingsChanged = { shortcutBindingsState.value = it },
                         onShortcutRecordingChanged = { shortcutRecordingState.value = it },
                         shortcutEvent = shortcutSignal.value,
+                        logger = hostLogger,
                         modifier = Modifier.padding(innerPadding),
                     )
                 }
@@ -807,13 +842,170 @@ fun main(args: Array<String>) {
 
                 if (failure) {
                     println("SMOKE_FAIL")
+                    performShutdown()
                     exitProcess(1)
                 }
                 println("SMOKE_OK")
+                performShutdown()
                 exitProcess(0)
             }
         }
     }
+}
+
+internal fun resolveDesktopLogFile(
+    osName: String = System.getProperty("os.name", ""),
+    env: Map<String, String> = System.getenv(),
+    userHome: String = System.getProperty("user.home", "."),
+): File? = runCatching {
+    val logDir = DesktopPaths.resolveLogDir(osName, env, userHome).toFile()
+    logDir.mkdirs()
+    File(logDir, "desktop.log")
+}.getOrNull()
+
+internal class DesktopFileAndConsoleLogger(
+    private val logFile: File?,
+) : DesktopLogger {
+    private val lock = Any()
+
+    fun resetSession(header: String) {
+        val target = logFile ?: return
+        synchronized(lock) {
+            runCatching {
+                target.parentFile?.mkdirs()
+                target.writeText("${Instant.now()} $header\n", Charsets.UTF_8)
+            }
+        }
+    }
+
+    fun logLine(line: String) {
+        writeEntry(line, null)
+    }
+
+    override fun info(message: String) {
+        println("INFO  $message")
+        writeEntry("INFO  $message", null)
+    }
+
+    override fun warn(message: String, error: Throwable?) {
+        println("WARN  $message")
+        error?.printStackTrace()
+        writeEntry("WARN  $message", error)
+    }
+
+    override fun error(message: String, error: Throwable?) {
+        println("ERROR $message")
+        error?.printStackTrace()
+        writeEntry("ERROR $message", error)
+    }
+
+    private fun writeEntry(line: String, error: Throwable?) {
+        val target = logFile ?: return
+        val stack = if (error != null) {
+            StringWriter().also { sw ->
+                error.printStackTrace(PrintWriter(sw))
+            }.toString()
+        } else {
+            null
+        }
+        val payload = buildString {
+            append(Instant.now().toString())
+            append(' ')
+            append(line)
+            append('\n')
+            if (stack != null) {
+                append(stack)
+                if (!stack.endsWith('\n')) append('\n')
+            }
+        }
+        synchronized(lock) {
+            runCatching {
+                target.parentFile?.mkdirs()
+                target.appendText(payload, Charsets.UTF_8)
+            }
+        }
+    }
+}
+
+internal fun runSmokeMarket(
+    host: DesktopPluginHost,
+    pluginsDir: File,
+    indexUrl: String,
+    targetPluginId: String? = null,
+    logger: DesktopLogger? = null,
+    client: DesktopMarketClient = DesktopMarketClient(),
+    resolver: DesktopMarketResolver = DesktopMarketResolver(DESKTOP_API_VERSION),
+    out: (String) -> Unit = ::println,
+): Boolean {
+    fun emitSuccess(line: String) {
+        out(line)
+        logger?.info(line)
+    }
+
+    fun emitFailure(id: String, reason: String, error: Throwable? = null) {
+        val cleanReason = reason.replace('\r', ' ').replace('\n', ' ').trim()
+        val line = "SMOKE_MARKET_FAIL id=$id reason=$cleanReason"
+        out(line)
+        logger?.error(line, error)
+    }
+
+    val index = try {
+        client.fetchIndex(indexUrl)
+    } catch (t: Throwable) {
+        emitFailure(targetPluginId ?: "*", t.message ?: t.javaClass.simpleName, t)
+        return false
+    }
+
+    val initialPreviews = resolver.previewAll(index, host.installedInfo())
+    val targetIds: List<String> = if (targetPluginId != null) {
+        val match = initialPreviews.firstOrNull { it.plugin.id == targetPluginId }
+        if (match == null) {
+            emitFailure(targetPluginId, "plugin not found in index")
+            return false
+        }
+        if (!match.canInstall) {
+            val detail = match.errorSummaries.joinToString("; ").ifBlank {
+                "incompatible with host API v$DESKTOP_API_VERSION"
+            }
+            emitFailure(targetPluginId, detail)
+            return false
+        }
+        listOf(targetPluginId)
+    } else {
+        val compatible = initialPreviews.filter { it.hostCompatible }
+        if (compatible.isEmpty()) {
+            emitFailure("*", "no compatible desktop plugins found in index")
+            return false
+        }
+        compatible.map { it.plugin.id }
+    }
+
+    var allSucceeded = true
+    for (id in targetIds) {
+        try {
+            val currentPreview = resolver.previewAll(index, host.installedInfo())
+                .firstOrNull { it.plugin.id == id }
+                ?: throw DesktopMarketException("plugin disappeared from index: $id")
+            if (!currentPreview.canInstall) {
+                val detail = currentPreview.errorSummaries.joinToString("; ").ifBlank {
+                    "resolution failed for $id"
+                }
+                throw DesktopMarketException(detail)
+            }
+            if (targetPluginId == null && currentPreview.installStatus == MarketInstallStatus.INSTALLED_SAME) {
+                emitSuccess("SMOKE_MARKET_OK id=$id version=${currentPreview.plugin.version} alreadyInstalled=true")
+                continue
+            }
+            val plan = requireNotNull(currentPreview.plan)
+            val outcome = client.installPlan(host, pluginsDir, plan)
+            val installedSummary = outcome.plugins.joinToString(",") { "${it.id}@${it.version}" }
+            emitSuccess("SMOKE_MARKET_OK id=$id version=${currentPreview.plugin.version} plan=$installedSummary")
+        } catch (t: Throwable) {
+            emitFailure(id, t.message ?: t.javaClass.simpleName, t)
+            allSucceeded = false
+        }
+    }
+    return allSucceeded
 }
 
 private fun argValue(args: Array<String>, name: String): String? {
