@@ -36,4 +36,12 @@
     <color name="market_trust_community_fg">#B84C00</color>
     <color name="market_warning_banner_bg">#1AE65100</color>
     <color name="market_warning_banner_fg">#B84C00</color>
+    <color name="market_offline_banner_bg">#1AD97706</color>
+    <color name="market_offline_banner_fg">#92400E</color>
+    <color name="market_update_badge_bg">#1A304FFE</color>
+    <color name="market_update_badge_fg">#1E40AF</color>
+    <color name="market_chip_bg">#14000000</color>
+    <color name="market_chip_fg">#1F2937</color>
+    <color name="market_chip_checked_bg">#1F304FFE</color>
+    <color name="market_chip_checked_fg">#1E40AF</color>
 </resources>

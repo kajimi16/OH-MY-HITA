@@ -330,9 +330,12 @@ data class MarketPreset(
     val author: String? = null,
     /** 同一发行版的多个版本共用 family；缺省等于 id。 */
     val family: String? = null,
+    /** 三级信任分级："official" | "verified" | "community"；旧索引缺省为 null。 */
+    val trustTier: String? = null,
 ) {
     fun refs(): List<PresetPluginRef> = plugins.orEmpty()
     fun familyId(): String = family?.takeIf { it.isNotBlank() } ?: id
+    fun effectiveTrustTier(): TrustTier = TrustTier.resolve(trustTier, tags, repo)
 }
 
 data class MarketIndex(

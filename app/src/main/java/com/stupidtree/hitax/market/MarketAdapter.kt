@@ -1,11 +1,15 @@
 package com.stupidtree.hitax.market
 
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.color.MaterialColors
 import com.stupidtree.hitax.R
 import com.stupidtree.hitax.databinding.ItemMarketPluginBinding
 import com.stupidtree.hitax.databinding.ItemMarketPresetBinding
@@ -113,6 +117,7 @@ class MarketAdapter(
         var switchVisible = false
         var switchChecked = false
         var badge: String? = null
+        var isUpdateBadge = false
         var trustTier: TrustTier? = null
         var pluginIdForLogo: String? = null
         var meta = ""
@@ -127,12 +132,18 @@ class MarketAdapter(
                 logo = item.plugin.logo
                 pluginIdForLogo = item.plugin.id
                 trustTier = item.plugin.effectiveTrustTier()
-                meta = context.getString(R.string.market_kind_ui) + " · v" + item.plugin.version
+                val versionText = if (item.update && item.installed != null) {
+                    "v${item.installed.version} → v${item.plugin.version}"
+                } else {
+                    "v${item.plugin.version}"
+                }
+                meta = context.getString(R.string.market_kind_ui) + " · " + versionText
                 when (item.tab) {
                     MarketTab.EXPLORE -> {
                         if (item.installed != null) {
                             actionLabel = if (item.update) context.getString(R.string.market_action_update) else null
                             badge = if (item.update) {
+                                isUpdateBadge = true
                                 context.getString(R.string.market_status_update)
                             } else {
                                 context.getString(R.string.market_status_installed)
@@ -142,15 +153,23 @@ class MarketAdapter(
                         }
                     }
                     MarketTab.INSTALLED -> {
-                        if (item.update) actionLabel = context.getString(R.string.market_action_update)
+                        if (item.update) {
+                            actionLabel = context.getString(R.string.market_action_update)
+                            badge = context.getString(R.string.market_status_update)
+                            isUpdateBadge = true
+                            if (item.installed?.enabled == false) {
+                                meta += " · " + context.getString(R.string.market_status_disabled)
+                            }
+                        } else if (item.installed?.enabled == false) {
+                            badge = context.getString(R.string.market_status_disabled)
+                        }
                         switchVisible = true
                         switchChecked = item.installed?.enabled == true
-                        if (item.installed?.enabled == false) badge = context.getString(R.string.market_status_disabled)
-                        if (item.update && badge == null) badge = context.getString(R.string.market_status_update)
                     }
                     MarketTab.UPDATES -> {
                         actionLabel = context.getString(R.string.market_action_update)
                         badge = context.getString(R.string.market_status_update)
+                        isUpdateBadge = true
                     }
                 }
             }
@@ -160,14 +179,20 @@ class MarketAdapter(
                 logo = item.item.entry.logo
                 pluginIdForLogo = item.item.entry.id
                 trustTier = item.item.entry.effectiveTrustTier()
+                val versionText = if (item.item.update && !item.item.installedVersion.isNullOrBlank()) {
+                    "v${item.item.installedVersion} → v${item.item.entry.version}"
+                } else {
+                    "v${item.item.entry.version}"
+                }
                 meta = context.getString(R.string.market_kind_dex) +
-                    " · v" + item.item.entry.version +
+                    " · " + versionText +
                     " · API " + item.item.entry.apiVersion
                 when (item.tab) {
                     MarketTab.EXPLORE -> {
                         if (item.item.installed) {
                             actionLabel = if (item.item.update) context.getString(R.string.market_action_update) else null
                             badge = if (item.item.update) {
+                                isUpdateBadge = true
                                 context.getString(R.string.market_status_update)
                             } else {
                                 context.getString(R.string.market_status_installed)
@@ -177,15 +202,23 @@ class MarketAdapter(
                         }
                     }
                     MarketTab.INSTALLED -> {
-                        if (item.item.update) actionLabel = context.getString(R.string.market_action_update)
+                        if (item.item.update) {
+                            actionLabel = context.getString(R.string.market_action_update)
+                            badge = context.getString(R.string.market_status_update)
+                            isUpdateBadge = true
+                            if (!item.item.enabled) {
+                                meta += " · " + context.getString(R.string.market_status_disabled)
+                            }
+                        } else if (!item.item.enabled) {
+                            badge = context.getString(R.string.market_status_disabled)
+                        }
                         switchVisible = true
                         switchChecked = item.item.enabled
-                        if (!item.item.enabled) badge = context.getString(R.string.market_status_disabled)
-                        if (item.item.update && badge == null) badge = context.getString(R.string.market_status_update)
                     }
                     MarketTab.UPDATES -> {
                         actionLabel = context.getString(R.string.market_action_update)
                         badge = context.getString(R.string.market_status_update)
+                        isUpdateBadge = true
                     }
                 }
             }
@@ -218,6 +251,19 @@ class MarketAdapter(
         binding.pluginMeta.text = meta
         binding.pluginBadge.text = badge.orEmpty()
         binding.pluginBadge.visibility = if (badge.isNullOrBlank()) View.GONE else View.VISIBLE
+        if (isUpdateBadge) {
+            val radius = 8f * context.resources.displayMetrics.density
+            binding.pluginBadge.background = GradientDrawable().apply {
+                cornerRadius = radius
+                setColor(ContextCompat.getColor(context, R.color.market_update_badge_bg))
+            }
+            binding.pluginBadge.setTextColor(ContextCompat.getColor(context, R.color.market_update_badge_fg))
+            binding.pluginBadge.setTypeface(null, Typeface.BOLD)
+        } else {
+            binding.pluginBadge.setBackgroundResource(R.drawable.bg_market_chip)
+            binding.pluginBadge.setTextColor(MaterialColors.getColor(binding.root, R.attr.textColorPrimary))
+            binding.pluginBadge.setTypeface(null, Typeface.NORMAL)
+        }
         val effectiveBase = pluginIdForLogo?.let { indexBaseResolver?.invoke(it) } ?: indexBase
         MarketLogoBinder.bind(binding.pluginLogo, binding.pluginMonogram, name, logo, effectiveBase)
 

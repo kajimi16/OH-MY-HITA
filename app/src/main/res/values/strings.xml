@@ -890,6 +890,7 @@
     <string name="market_filter_title">筛选插件</string>
     <string name="market_filter_type">类型</string>
     <string name="market_filter_status">状态</string>
+    <string name="market_filter_trust">信任等级</string>
     <string name="market_filter_all">全部</string>
     <string name="market_filter_reset">重置</string>
     <string name="market_filter_apply">应用</string>
@@ -943,6 +944,19 @@
     <string name="market_updates_title">可更新</string>
     <string name="market_updates_subtitle">%1$d 个插件有新版本</string>
     <string name="market_update_all">全部更新</string>
+    <string name="market_check_updates">检查更新</string>
+    <string name="market_checking_updates">检查中…</string>
+    <string name="market_update_summary_available">有 %1$d 个可更新</string>
+    <string name="market_update_summary_up_to_date">全部已装插件均为最新版本</string>
+    <string name="market_update_summary_empty">暂无可检查更新的已装插件</string>
+    <string name="market_update_summary_failed">检查更新失败</string>
+    <string name="market_update_summary_checked_detail">已检查 %1$d 个远程插件</string>
+    <string name="market_update_summary_checked_with_local">已检查 %1$d 个远程插件 · 跳过 %2$d 个本地导入</string>
+    <string name="market_update_summary_local_only">已跳过 %1$d 个本地导入插件</string>
+    <string name="market_offline_banner_title">当前处于离线缓存模式</string>
+    <string name="market_offline_banner_subtitle">上次同步：%1$s</string>
+    <string name="market_offline_retry">重新连接</string>
+    <string name="market_offline_reconnecting">连接中…</string>
     <string name="market_section_presets">整合包</string>
     <string name="market_section_all">全部插件</string>
     <string name="market_section_enabled">已启用</string>

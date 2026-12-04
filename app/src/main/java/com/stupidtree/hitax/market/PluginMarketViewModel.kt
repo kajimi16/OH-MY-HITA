@@ -35,6 +35,14 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         val enabled: Boolean,
         val update: Boolean = false,
         val localOnly: Boolean = false,
+        val installedVersion: String? = null,
+    )
+
+    private data class IndexReadResult(
+        val index: MarketIndex,
+        val base: String?,
+        val fromCache: Boolean,
+        val cachedAtMillis: Long? = null,
     )
 
     data class SwitchProgress(val percent: Int, val message: String)
@@ -50,6 +58,14 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
     val status = MutableLiveData<String?>(null)
     /** 部分自定义源读取失败时的非致命警告（官方插件仍正常展示）。 */
     val sourceWarning = MutableLiveData<String?>(null)
+    /** 远端拉取失败并回退到本地 [IndexCache] 时的顶部横幅状态。 */
+    val offlineCacheState = MutableLiveData(OfflineCacheBannerState.HIDDEN)
+    /** 已装插件可更新汇总（跳过本地侧载插件）。 */
+    val updateSummary = MutableLiveData(MarketUpdateSummary.EMPTY)
+    /** 是否正在执行显式「检查全部更新」。 */
+    val checkingUpdates = MutableLiveData(false)
+    /** 最近一次检查更新的结果（供更新汇总栏展示可读摘要或失败原因）。 */
+    val updateCheckOutcome = MutableLiveData<UpdateCheckOutcome?>(null)
     /** 通过本地侧载安装的插件 id 集合。 */
     val localInstalledIds = MutableLiveData<Set<String>>(emptySet())
     /** 本地导入文件解析完成后的预览，供 Fragment 弹出确认弹窗。 */
@@ -186,12 +202,18 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
         refresh()
     }
 
+    /** 一键检查已安装插件更新：重新拉取已启用源索引并反馈可读检查结果。 */
+    fun checkUpdates() {
+        checkingUpdates.postValue(true)
+        refresh(explicitUpdateCheck = true)
+    }
+
     /** 索引可能在远端，读取放到后台线程；按优先级聚合全部已启用插件源。 */
-    fun refresh() {
+    fun refresh(explicitUpdateCheck: Boolean = false) {
         loading.postValue(true)
         loadError.postValue(null)
         sourceWarning.postValue(null)
-        status.postValue("正在读取插件索引…")
+        status.postValue(if (explicitUpdateCheck) "正在检查已装插件更新…" else "正在读取插件索引…")
         presetsLoaded.postValue(false)
         executor.execute {
             ensureDemoIndex()
@@ -204,7 +226,8 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             val allSources = MarketSources.all(ctx())
             sources.postValue(allSources)
             val enabledSources = MarketSources.enabledSources(ctx())
-            uiPlugins.postValue(uiPluginManager.installed())
+            val uiInstalledList = uiPluginManager.installed()
+            uiPlugins.postValue(uiInstalledList)
             availableUiPlugins.postValue(emptyList())
             val installedList = installer.installed()
             val installed = installedList.map { it.id }.toSet()
@@ -215,18 +238,24 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
 
             val loadedSources = mutableListOf<PluginCatalogRepository.IndexedSource>()
             val failedCustomNames = mutableListOf<String>()
+            val offlineTimestamps = mutableListOf<Long>()
+            val offlineSourceNames = mutableListOf<String>()
             var anyOffline = false
             var firstError: Throwable? = null
 
             enabledSources.forEachIndexed { priority, source ->
                 val isCustom = priority > 0
                 runCatching { readIndex(source) }
-                    .onSuccess { (index, base, offline) ->
-                        if (offline) anyOffline = true
+                    .onSuccess { result ->
+                        if (result.fromCache) {
+                            anyOffline = true
+                            offlineSourceNames += source.name
+                            result.cachedAtMillis?.takeIf { it > 0L }?.let { offlineTimestamps += it }
+                        }
                         loadedSources += PluginCatalogRepository.IndexedSource(
-                            index = index,
+                            index = result.index,
                             sourceUrl = source.url,
-                            indexBase = base,
+                            indexBase = result.base,
                             priority = priority,
                             sourceName = source.name,
                             isCustom = isCustom,
@@ -255,14 +284,16 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
 
                 val marketDexIds = index.plugins.map { it.id }.toSet()
                 val dexItems = index.plugins.map {
+                    val installedVer = installedVersions[it.id]
                     Item(
                         entry = it,
                         installed = it.id in installed,
                         enabled = it.id in enabled,
-                        update = it.id in installedVersions &&
+                        update = installedVer != null &&
                             it.id !in localIds &&
-                            PluginVersion.isNewer(it.version, installedVersions.getValue(it.id)),
+                            PluginVersion.isNewer(it.version, installedVer),
                         localOnly = false,
+                        installedVersion = installedVer,
                     )
                 } + installedList
                     .filter { it.id !in marketDexIds }
@@ -273,6 +304,7 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                             enabled = it.id in enabled,
                             update = false,
                             localOnly = true,
+                            installedVersion = it.version,
                         )
                     }
 
@@ -291,6 +323,12 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                     null
                 }
                 sourceWarning.postValue(warningText)
+                val bannerState = OfflineCacheBannerState.from(
+                    anyFromCache = anyOffline,
+                    cachedTimestamps = offlineTimestamps,
+                    offlineSourceNames = offlineSourceNames,
+                )
+                offlineCacheState.postValue(bannerState)
                 status.postValue(
                     when {
                         warningText != null -> warningText
@@ -298,7 +336,30 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                         else -> null
                     },
                 )
-                pendingUpdates.postValue(countUpdatesOutsideActive())
+                val pendingOutside = countUpdatesOutsideActive()
+                pendingUpdates.postValue(pendingOutside)
+                val summary = MarketUpdateSummary.compute(
+                    installedUi = uiInstalledList,
+                    availableUi = index.uiPlugins,
+                    installedDex = installedList,
+                    availableDex = index.plugins,
+                    localInstalledIds = localIds,
+                    externalUpdatableCount = pendingOutside,
+                )
+                updateSummary.postValue(summary)
+                val outcome = if (anyOffline) {
+                    UpdateCheckOutcome.Offline(summary, bannerState.cachedAtMillis)
+                } else {
+                    UpdateCheckOutcome.Success(summary, System.currentTimeMillis())
+                }
+                if (explicitUpdateCheck) {
+                    updateCheckOutcome.postValue(outcome)
+                    message.postValue(outcome.formatFeedbackMessage())
+                    checkingUpdates.postValue(false)
+                } else {
+                    // 联网或缓存刷新完成后同步最新检查摘要，清除过时的失败态。
+                    updateCheckOutcome.postValue(outcome)
+                }
                 loading.postValue(false)
             } else {
                 val localOnlyDex = installedList.map {
@@ -308,15 +369,32 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                         enabled = it.id in enabled,
                         update = false,
                         localOnly = true,
+                        installedVersion = it.version,
                     )
                 }
                 items.postValue(localOnlyDex)
                 availableUiPlugins.postValue(emptyList())
                 presets.postValue(emptyList())
                 presetsLoaded.postValue(true)
+                offlineCacheState.postValue(OfflineCacheBannerState.HIDDEN)
+                val summary = MarketUpdateSummary.compute(
+                    installedUi = uiInstalledList,
+                    availableUi = emptyList(),
+                    installedDex = installedList,
+                    availableDex = emptyList(),
+                    localInstalledIds = localIds,
+                    externalUpdatableCount = 0,
+                )
+                updateSummary.postValue(summary)
                 val errMsg = firstError?.message ?: "未知错误"
                 loadError.postValue(errMsg)
                 status.postValue("读取索引失败：$errMsg")
+                if (explicitUpdateCheck) {
+                    val failure = UpdateCheckOutcome.Failure(errMsg)
+                    updateCheckOutcome.postValue(failure)
+                    message.postValue(failure.formatFeedbackMessage())
+                    checkingUpdates.postValue(false)
+                }
                 loading.postValue(false)
             }
         }
@@ -379,13 +457,13 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             .distinctBy { it.url }
         var count = 0
         sources.forEach { source ->
-            val index = runCatching { readIndex(source) }.getOrNull() ?: return@forEach
+            val result = runCatching { readIndex(source) }.getOrNull() ?: return@forEach
             ui.filter { sourceForRemote(it.id)?.url == source.url }.forEach { installed ->
-                val entry = index.first.uiPlugins.firstOrNull { it.id == installed.id }
+                val entry = result.index.uiPlugins.firstOrNull { it.id == installed.id }
                 if (entry != null && PluginVersion.isNewer(entry.version, installed.version)) count++
             }
             dex.filter { sourceForRemote(it.id)?.url == source.url }.forEach { installed ->
-                val entry = index.first.plugins.firstOrNull { it.id == installed.id }
+                val entry = result.index.plugins.firstOrNull { it.id == installed.id }
                 if (entry != null && PluginVersion.isNewer(entry.version, installed.version)) count++
             }
         }
@@ -1123,12 +1201,12 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             var fail = 0
             uiInstalled.forEach { installed ->
                 val source = sourceOf(installed.id)
-                val index = indexes[source.url] ?: return@forEach
-                val entry = index.first.uiPlugins.firstOrNull { it.id == installed.id }
+                val result = indexes[source.url] ?: return@forEach
+                val entry = result.index.uiPlugins.firstOrNull { it.id == installed.id }
                     ?: return@forEach
                 if (!PluginVersion.isNewer(entry.version, installed.version)) return@forEach
                 runCatching {
-                    val file = prepareUi(entry, index.second ?: source.url)
+                    val file = prepareUi(entry, result.base ?: source.url)
                     try {
                         attachUi(entry, file, reloadOnMainTab = false, sourceUrl = source.url)
                     } finally {
@@ -1138,8 +1216,8 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             }
             dexInstalled.forEach { installed ->
                 val source = sourceOf(installed.id)
-                val index = indexes[source.url] ?: return@forEach
-                val entry = index.first.plugins.firstOrNull { it.id == installed.id }
+                val result = indexes[source.url] ?: return@forEach
+                val entry = result.index.plugins.firstOrNull { it.id == installed.id }
                     ?: return@forEach
                 if (!PluginVersion.isNewer(entry.version, installed.version)) return@forEach
                 runCatching {
@@ -1147,13 +1225,13 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
                     require(minApi <= HITA_API_VERSION) {
                         "插件需要宿主 API $minApi，当前 ${HITA_API_VERSION}"
                     }
-                    installer.install(entry, index.second ?: source.url)
+                    installer.install(entry, result.base ?: source.url)
                 }.onSuccess { ok++ }.onFailure { fail++ }
             }
             uiPlugins.postValue(uiPluginManager.installed())
             val updatedMainTab = uiInstalled.any { installed ->
                 hasMainTab(installed) &&
-                    (indexes[sourceOf(installed.id).url]?.first?.uiPlugins
+                    (indexes[sourceOf(installed.id).url]?.index?.uiPlugins
                         ?.firstOrNull { it.id == installed.id }
                         ?.let { PluginVersion.isNewer(it.version, installed.version) } == true)
             }
@@ -1310,13 +1388,13 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
     }
 
     /**
-     * @return 索引内容、解析相对地址的基准、以及是否来自本地缓存。
+     * @return 索引内容、解析相对地址的基准、是否来自本地缓存、以及缓存保存时间戳。
      * 远端读取失败时回退到上次成功缓存，缓存也没有才抛错。
      */
-    private fun readIndex(): Triple<MarketIndex, String?, Boolean> =
+    private fun readIndex(): IndexReadResult =
         readIndex(MarketSources.active(ctx()))
 
-    private fun readIndex(source: MarketSource): Triple<MarketIndex, String?, Boolean> {
+    private fun readIndex(source: MarketSource): IndexReadResult {
         val ctx = getApplication<Application>()
         if (source.url.isBlank()) {
             val file = File(ctx.filesDir, "market/index.json")
@@ -1327,27 +1405,28 @@ class PluginMarketViewModel(application: Application) : AndroidViewModel(applica
             if (!file.isFile) {
                 throw IllegalStateException("市场索引缺失，请在设置中添加官方源")
             }
-            return Triple(
-                gson.fromJson(file.readText(), MarketIndex::class.java),
-                file.parentFile.absolutePath,
-                false,
+            return IndexReadResult(
+                index = gson.fromJson(file.readText(), MarketIndex::class.java),
+                base = file.parentFile?.absolutePath,
+                fromCache = false,
             )
         }
         val cache = cacheDirFor(source.url)
         return runCatching {
             val text = fetchIndex(source.url)
             IndexCache.save(cache, source.url, text)
-            Triple(
-                gson.fromJson(text, MarketIndex::class.java),
-                source.url,
-                false,
+            IndexReadResult(
+                index = gson.fromJson(text, MarketIndex::class.java),
+                base = source.url,
+                fromCache = false,
             )
         }.getOrElse { error ->
             val cached = IndexCache.load(cache) ?: throw error
-            Triple(
-                gson.fromJson(cached.raw, MarketIndex::class.java),
-                cached.base,
-                true,
+            IndexReadResult(
+                index = gson.fromJson(cached.raw, MarketIndex::class.java),
+                base = cached.base,
+                fromCache = true,
+                cachedAtMillis = cached.savedAt.takeIf { it > 0L },
             )
         }
     }
