@@ -30,7 +30,7 @@
     "done": 9,
     "goodFirstAvailable": 10,
     "hostApiVersion": 15,
-    "desktopApiVersion": 1
+    "desktopApiVersion": 2
   },
   "stages": [
     {

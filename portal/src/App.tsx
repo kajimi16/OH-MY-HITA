@@ -184,7 +184,11 @@ export function App() {
         )}
 
         {view === 'plugins' && (
-          <PluginsView pluginsData={community?.pluginCatalog ?? plugins} onGoTasks={() => navigate('tasks')} />
+          <PluginsView
+            pluginsData={plugins ?? community?.pluginCatalog ?? null}
+            onGoTasks={() => navigate('tasks')}
+            onCopyText={copyText}
+          />
         )}
 
         {view === 'tasks' && (
