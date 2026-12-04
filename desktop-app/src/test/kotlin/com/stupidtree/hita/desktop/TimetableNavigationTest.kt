@@ -1,14 +1,19 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.input.key.Key
 import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.api.dto.TimetableDto
 import com.stupidtree.hita.api.dto.TimetableSnapshotDto
 import com.stupidtree.hita.desktop.data.DesktopConfig
+import com.stupidtree.hita.desktop.data.DesktopThemeMode
 import com.stupidtree.hita.desktop.data.TimetableBundle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -131,6 +136,178 @@ class TimetableNavigationTest {
         assertNull(
             resolveShortcutAction(Key.T, false, false, true, false, DesktopConfig.TAB_TIMETABLE),
         )
+    }
+
+    @Test
+    fun shortcutBindingParsesFormatsAndRejectsInvalidOrModifierOnlyKeys() {
+        val modShiftP = DesktopShortcutBinding.parse("Ctrl+Shift+P")
+        assertEquals(DesktopShortcutBinding(Key.P, primaryMod = true, shift = true), modShiftP)
+        assertEquals("Mod+Shift+P", modShiftP!!.toWireString())
+        assertEquals("Ctrl+Shift+P", modShiftP.displayLabel("Ctrl+"))
+        assertEquals("⌘Shift+P", modShiftP.displayLabel("⌘"))
+
+        val altLeft = DesktopShortcutBinding.parse("Alt+Left")
+        assertEquals(DesktopShortcutBinding(Key.DirectionLeft, alt = true), altLeft)
+        assertEquals("Alt+Left", altLeft!!.toWireString())
+        assertEquals("Alt+←", altLeft.displayLabel("Ctrl+"))
+
+        assertEquals(
+            DesktopShortcutBinding(Key.One, primaryMod = true),
+            DesktopShortcutBinding.parse("⌘+1"),
+        )
+        assertNull(DesktopShortcutBinding.parse(""))
+        assertNull(DesktopShortcutBinding.parse("Mod+"))
+        assertNull(DesktopShortcutBinding.parse("UnknownMod+K"))
+        assertNull(DesktopShortcutBinding.parse("Mod+NonExistentKey"))
+
+        assertTrue(DesktopShortcutBinding.isModifierOnlyKey(Key.CtrlLeft))
+        assertTrue(DesktopShortcutBinding.isModifierOnlyKey(Key.ShiftRight))
+        assertTrue(DesktopShortcutBinding.isModifierOnlyKey(Key.MetaLeft))
+        assertFalse(DesktopShortcutBinding.isModifierOnlyKey(Key.K))
+        assertNull(DesktopShortcutBinding.fromKeyStroke(Key.CtrlLeft, true, false, false, false))
+    }
+
+    @Test
+    fun customShortcutBindingsDetectConflictsResolveCustomKeysAndResetToDefault() {
+        val defaults = DesktopShortcutBindings.DEFAULT
+        assertFalse(defaults.isCustomized)
+        assertTrue(defaults.toConfigMap().isEmpty())
+
+        // 冲突拦截：尝试将 TODAY 绑定到已被 IMPORT_ICS 占用的 Mod+I。
+        val conflict = defaults.update(
+            TimetableShortcutAction.TODAY,
+            DesktopShortcutBinding(Key.I, primaryMod = true),
+        )
+        assertTrue(conflict is ShortcutBindingUpdate.Conflict)
+        assertEquals(
+            TimetableShortcutAction.IMPORT_ICS,
+            (conflict as ShortcutBindingUpdate.Conflict).conflictingAction,
+        )
+
+        // 成功自定义多个动作并验证序列化/反序列化与实时派发。
+        val step1 = defaults.update(
+            TimetableShortcutAction.PREV_WEEK,
+            DesktopShortcutBinding(Key.DirectionLeft, alt = true),
+        ) as ShortcutBindingUpdate.Applied
+        val step2 = step1.bindings.update(
+            TimetableShortcutAction.TODAY,
+            DesktopShortcutBinding(Key.G, primaryMod = true),
+        ) as ShortcutBindingUpdate.Applied
+        val step3 = step2.bindings.update(
+            TimetableShortcutAction.TOGGLE_SHORTCUT_HELP,
+            DesktopShortcutBinding(Key.H, primaryMod = true),
+        ) as ShortcutBindingUpdate.Applied
+
+        val custom = step3.bindings
+        assertTrue(custom.isCustomized)
+        val wireMap = custom.toConfigMap()
+        assertEquals(
+            mapOf(
+                "PREV_WEEK" to "Alt+Left",
+                "TODAY" to "Mod+G",
+                "TOGGLE_SHORTCUT_HELP" to "Mod+H",
+            ),
+            wireMap,
+        )
+
+        val restored = DesktopShortcutBindings.fromConfigMap(wireMap)
+        assertEquals(custom, restored)
+
+        // 旧键失效，新键生效；同时支持 Alt 组合键。
+        assertNull(
+            resolveShortcutAction(Key.DirectionLeft, false, false, false, false, DesktopConfig.TAB_TIMETABLE, restored),
+        )
+        assertEquals(
+            TimetableShortcutAction.PREV_WEEK,
+            resolveShortcutAction(Key.DirectionLeft, false, false, true, false, DesktopConfig.TAB_TIMETABLE, restored),
+        )
+        assertNull(
+            resolveShortcutAction(Key.T, false, false, false, false, DesktopConfig.TAB_TIMETABLE, restored),
+        )
+        assertEquals(
+            TimetableShortcutAction.TODAY,
+            resolveShortcutAction(Key.G, true, false, false, false, DesktopConfig.TAB_TIMETABLE, restored),
+        )
+        // 帮助快捷键已自定义为 Mod+H，因此旧 F1 与 Shift+/ 不再触发帮助。
+        assertNull(
+            resolveShortcutAction(Key.F1, false, false, false, false, DesktopConfig.TAB_TIMETABLE, restored),
+        )
+        assertNull(
+            resolveShortcutAction(Key.Slash, false, false, false, true, DesktopConfig.TAB_PLUGINS, restored),
+        )
+        assertEquals(
+            TimetableShortcutAction.TOGGLE_SHORTCUT_HELP,
+            resolveShortcutAction(Key.H, false, true, false, false, DesktopConfig.TAB_PLUGINS, restored),
+        )
+
+        // 帮助摘要文案随当前自定义绑定实时同步更新。
+        val winSummary = shortcutSummaryText("Ctrl+", restored)
+        assertTrue(winSummary.contains("Alt+←/→ 切周"))
+        assertTrue(winSummary.contains("Ctrl+G 回到本周"))
+        assertTrue(winSummary.contains("Ctrl+H 显示帮助"))
+
+        val macSummary = shortcutSummaryText("⌘", restored)
+        assertTrue(macSummary.contains("⌘G 回到本周"))
+        assertTrue(macSummary.contains("⌘H 显示帮助"))
+
+        // 一键恢复默认。
+        val reset = restored.resetToDefault()
+        assertFalse(reset.isCustomized)
+        assertTrue(reset.toConfigMap().isEmpty())
+        assertEquals(DesktopShortcutBindings.DEFAULT, reset)
+    }
+
+    @Test
+    fun malformedOrConflictingConfigMapFallsBackSafelyWithoutDuplicates() {
+        val loaded = DesktopShortcutBindings.fromConfigMap(
+            mapOf(
+                "UNKNOWN_ACTION" to "Mod+K",
+                "PREV_WEEK" to "Broken+Spec",
+                // 手改配置试图让 TODAY 抢占未修改动作的默认键 F1，应被忽略并回退默认 T。
+                "TODAY" to "F1",
+                // 合法且无冲突的自定义项应正常生效。
+                "NEXT_WEEK" to "Alt+Right",
+            ),
+        )
+        assertEquals(TimetableShortcutAction.PREV_WEEK.defaultBinding, loaded.bindingFor(TimetableShortcutAction.PREV_WEEK))
+        assertEquals(TimetableShortcutAction.TODAY.defaultBinding, loaded.bindingFor(TimetableShortcutAction.TODAY))
+        assertEquals(TimetableShortcutAction.TOGGLE_SHORTCUT_HELP.defaultBinding, loaded.bindingFor(TimetableShortcutAction.TOGGLE_SHORTCUT_HELP))
+        assertEquals(DesktopShortcutBinding(Key.DirectionRight, alt = true), loaded.bindingFor(TimetableShortcutAction.NEXT_WEEK))
+    }
+
+    @Test
+    fun settingsDialogContentRendersGeneralAndShortcutsTabsOffscreenInLightAndDarkThemes() {
+        for (mode in DesktopThemeMode.entries) {
+            for (section in DesktopSettingsSection.entries) {
+                val scene = ImageComposeScene(width = 560, height = 520) {
+                    DesktopTheme(mode) {
+                        DesktopSettingsContent(
+                            trayAvailable = true,
+                            closeToTray = true,
+                            reminderEnabled = true,
+                            reminderLeadMinutes = 10,
+                            onCloseToTrayChanged = {},
+                            onReminderEnabledChanged = {},
+                            onReminderLeadChanged = {},
+                            alwaysOnTop = true,
+                            onAlwaysOnTopChanged = {},
+                            autostartSupported = false,
+                            autostartEnabled = false,
+                            autostartStatusHint = "当前为开发运行环境，打包安装后可开启开机自启",
+                            shortcutBindings = DesktopShortcutBindings.fromConfigMap(
+                                mapOf("TODAY" to "Mod+G"),
+                            ),
+                            initialSection = section,
+                        )
+                    }
+                }
+                try {
+                    assertNotNull(scene.render())
+                } finally {
+                    scene.close()
+                }
+            }
+        }
     }
 
     private fun sampleBundle(

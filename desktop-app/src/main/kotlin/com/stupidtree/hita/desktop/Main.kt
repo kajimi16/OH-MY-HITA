@@ -10,7 +10,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -24,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -38,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.Rectangle
 import java.awt.Robot
@@ -163,6 +167,25 @@ fun main(args: Array<String>) {
     val marketIndexUrlState = mutableStateOf(loadedConfig.marketIndexUrl)
     val windowWidthState = mutableStateOf(pinState.value.normalBounds.widthDp)
     val windowHeightState = mutableStateOf(pinState.value.normalBounds.heightDp)
+    val windowXState = mutableStateOf(loadedConfig.windowX)
+    val windowYState = mutableStateOf(loadedConfig.windowY)
+    val shortcutBindingsState = mutableStateOf(
+        DesktopShortcutBindings.fromConfigMap(loadedConfig.customShortcuts),
+    )
+    val shortcutRecordingState = mutableStateOf(false)
+    val autostartManager = DesktopAutostartManager()
+    val autostartAvailability = autostartManager.availability()
+    val autostartEnabledState = mutableStateOf(
+        if (!smoke && autostartAvailability.isSupported) {
+            autostartManager.isEnabled()
+        } else {
+            loadedConfig.autostartEnabled
+        },
+    )
+    val autostartBusyState = mutableStateOf(false)
+    val autostartStatusHintState = mutableStateOf(
+        (autostartAvailability as? AutostartAvailability.Unsupported)?.reason,
+    )
     val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
     var activeWindowState: WindowState? = null
     val shortcutSignal = mutableStateOf<Pair<Int, TimetableShortcutAction>?>(null)
@@ -214,6 +237,12 @@ fun main(args: Array<String>) {
         } else {
             currentPin.normalBounds.heightDp
         }
+        val posSpecified = ws != null &&
+            ws.placement == WindowPlacement.Floating &&
+            !ws.isMinimized &&
+            ws.position.isSpecified
+        val windowX = if (posSpecified) ws!!.position.x.value.roundToInt() else windowXState.value
+        val windowY = if (posSpecified) ws!!.position.y.value.roundToInt() else windowYState.value
         return DesktopConfig(
             themeMode = themeModeState.value,
             windowWidthDp = widthDp,
@@ -225,6 +254,10 @@ fun main(args: Array<String>) {
             marketIndexUrl = marketIndexUrlState.value,
             alwaysOnTop = currentPin.alwaysOnTop,
             compactPinMode = currentPin.compactPinMode,
+            windowX = windowX,
+            windowY = windowY,
+            autostartEnabled = autostartEnabledState.value,
+            customShortcuts = shortcutBindingsState.value.toConfigMap(),
         ).normalized()
     }
 
@@ -254,10 +287,28 @@ fun main(args: Array<String>) {
     }
 
     application {
-        val initialWindowBounds = remember { pinState.value.activeBounds() }
+        val availableScreens = remember { if (smoke) emptyList() else queryAvailableScreenBounds() }
+        val initialPlacement = remember {
+            val activeBounds = pinState.value.activeBounds()
+            val minBounds = pinState.value.minimumWindowBounds()
+            clampWindowPlacement(
+                savedX = loadedConfig.windowX,
+                savedY = loadedConfig.windowY,
+                savedWidth = activeBounds.widthDp,
+                savedHeight = activeBounds.heightDp,
+                screens = availableScreens,
+                minWidth = minBounds.widthDp,
+                minHeight = minBounds.heightDp,
+            )
+        }
         val windowState = rememberWindowState(
-            width = initialWindowBounds.widthDp.dp,
-            height = initialWindowBounds.heightDp.dp,
+            position = if (initialPlacement.x != null && initialPlacement.y != null) {
+                WindowPosition(initialPlacement.x.dp, initialPlacement.y.dp)
+            } else {
+                WindowPosition(Alignment.Center)
+            },
+            width = initialPlacement.width.dp,
+            height = initialPlacement.height.dp,
         )
         activeWindowState = windowState
 
@@ -398,20 +449,38 @@ fun main(args: Array<String>) {
                 snapshotFlow {
                     if (
                         windowState.placement == WindowPlacement.Floating &&
-                        !windowState.isMinimized &&
-                        windowState.size.width.isSpecified &&
-                        windowState.size.height.isSpecified
+                        !windowState.isMinimized
                     ) {
-                        windowState.size.width.value.roundToInt() to windowState.size.height.value.roundToInt()
+                        val size = if (
+                            windowState.size.width.isSpecified &&
+                            windowState.size.height.isSpecified
+                        ) {
+                            windowState.size.width.value.roundToInt() to windowState.size.height.value.roundToInt()
+                        } else {
+                            null
+                        }
+                        val pos = if (windowState.position.isSpecified) {
+                            windowState.position.x.value.roundToInt() to windowState.position.y.value.roundToInt()
+                        } else {
+                            null
+                        }
+                        size to pos
                     } else {
                         null
                     }
-                }.collect { size ->
-                    if (size != null && System.nanoTime() >= suppressResizeUntilNanos) {
-                        val updated = pinState.value.recordWindowResized(size.first, size.second)
-                        pinState.value = updated
-                        windowWidthState.value = updated.normalBounds.widthDp
-                        windowHeightState.value = updated.normalBounds.heightDp
+                }.collect { geometry ->
+                    if (geometry != null && System.nanoTime() >= suppressResizeUntilNanos) {
+                        val (size, pos) = geometry
+                        if (size != null) {
+                            val updated = pinState.value.recordWindowResized(size.first, size.second)
+                            pinState.value = updated
+                            windowWidthState.value = updated.normalBounds.widthDp
+                            windowHeightState.value = updated.normalBounds.heightDp
+                        }
+                        if (pos != null) {
+                            windowXState.value = pos.first
+                            windowYState.value = pos.second
+                        }
                     }
                 }
             }
@@ -430,6 +499,10 @@ fun main(args: Array<String>) {
                         marketIndexUrl = marketIndexUrlState.value,
                         alwaysOnTop = currentPin.alwaysOnTop,
                         compactPinMode = currentPin.compactPinMode,
+                        windowX = windowXState.value,
+                        windowY = windowYState.value,
+                        autostartEnabled = autostartEnabledState.value,
+                        customShortcuts = shortcutBindingsState.value.toConfigMap(),
                     ).normalized()
                 }
                     .distinctUntilChanged()
@@ -463,7 +536,9 @@ fun main(args: Array<String>) {
             icon = windowIcon,
             state = windowState,
             onPreviewKeyEvent = { event ->
-                if (event.type == KeyEventType.KeyDown) {
+                if (shortcutRecordingState.value) {
+                    false
+                } else if (event.type == KeyEventType.KeyDown) {
                     val action = resolveShortcutAction(
                         key = event.key,
                         isCtrlPressed = event.isCtrlPressed,
@@ -471,6 +546,7 @@ fun main(args: Array<String>) {
                         isAltPressed = event.isAltPressed,
                         isShiftPressed = event.isShiftPressed,
                         activeTab = activeTabState.value,
+                        bindings = shortcutBindingsState.value,
                     )
                     when (action) {
                         TimetableShortcutAction.SWITCH_TAB_TIMETABLE -> {
@@ -522,6 +598,7 @@ fun main(args: Array<String>) {
             }
             DesktopTheme(themeMode = themeModeState.value) {
                 val snackbar = remember { SnackbarHostState() }
+                val appScope = rememberCoroutineScope()
                 LaunchedEffect(Unit) {
                     startupErrors.firstOrNull()?.let { snackbar.showSnackbar(it) }
                 }
@@ -571,6 +648,35 @@ fun main(args: Array<String>) {
                         compactPinMode = activePinState.compactPinMode,
                         onAlwaysOnTopChanged = { setAlwaysOnTop(it) },
                         onToggleCompactPin = { toggleCompactPin() },
+                        autostartSupported = autostartAvailability.isSupported,
+                        autostartEnabled = autostartEnabledState.value,
+                        autostartStatusHint = autostartStatusHintState.value,
+                        autostartBusy = autostartBusyState.value,
+                        onAutostartChanged = { targetEnabled ->
+                            if (!autostartBusyState.value) {
+                                autostartBusyState.value = true
+                                appScope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        autostartManager.setEnabled(targetEnabled)
+                                    }
+                                    autostartBusyState.value = false
+                                    when (result) {
+                                        is AutostartResult.Success -> {
+                                            autostartEnabledState.value = result.enabled
+                                            autostartStatusHintState.value = result.detail
+                                            snackbar.showSnackbar(result.detail)
+                                        }
+                                        is AutostartResult.Failure -> {
+                                            autostartStatusHintState.value = result.reason
+                                            snackbar.showSnackbar(result.reason)
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        shortcutBindings = shortcutBindingsState.value,
+                        onShortcutBindingsChanged = { shortcutBindingsState.value = it },
+                        onShortcutRecordingChanged = { shortcutRecordingState.value = it },
                         shortcutEvent = shortcutSignal.value,
                         modifier = Modifier.padding(innerPadding),
                     )

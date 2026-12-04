@@ -156,6 +156,91 @@ class DesktopConfigStoreTest {
     }
 
     @Test
+    fun windowCoordinatesAutostartAndCustomShortcutsRoundTripAndStayBackwardsCompatible() {
+        val legacyPath = temp.root.toPath().resolve("legacy-no-issue87-fields.json")
+        Files.writeString(
+            legacyPath,
+            """
+            {
+              "themeMode": "dark",
+              "windowWidthDp": 1000,
+              "windowHeightDp": 700,
+              "lastTab": 0,
+              "alwaysOnTop": true,
+              "compactPinMode": false
+            }
+            """.trimIndent(),
+        )
+        val legacyLoaded = DesktopConfigStore(legacyPath).loadWithStatus()
+        assertNull(legacyLoaded.recoveredFromError)
+        assertNull(legacyLoaded.config.windowX)
+        assertNull(legacyLoaded.config.windowY)
+        assertFalse(legacyLoaded.config.autostartEnabled)
+        assertTrue(legacyLoaded.config.customShortcuts.isEmpty())
+
+        val modernPath = temp.root.toPath().resolve("modern-desktop-config.json")
+        val modern = DesktopConfig(
+            themeMode = DesktopThemeMode.DARK,
+            windowWidthDp = 1180,
+            windowHeightDp = 760,
+            lastTab = DesktopConfig.TAB_TODAY,
+            windowX = -1440,
+            windowY = 120,
+            autostartEnabled = true,
+            customShortcuts = mapOf(
+                "PREV_WEEK" to "Alt+Left",
+                "TODAY" to "Mod+T",
+                "TOGGLE_SHORTCUT_HELP" to "Mod+H",
+            ),
+        )
+        DesktopConfigStore(modernPath).save(modern)
+        val reloaded = DesktopConfigStore(modernPath).loadWithStatus()
+        assertNull(reloaded.recoveredFromError)
+        assertEquals(modern, reloaded.config)
+        assertEquals(-1440, reloaded.config.windowX)
+        assertEquals(120, reloaded.config.windowY)
+        assertTrue(reloaded.config.autostartEnabled)
+        assertEquals("Alt+Left", reloaded.config.customShortcuts["PREV_WEEK"])
+    }
+
+    @Test
+    fun windowCoordsAndCustomShortcutsAreSanitizedOnNormalization() {
+        // 仅存在一半坐标时回退为 null，避免半残坐标。
+        val halfX = DesktopConfig(windowX = 120, windowY = null).normalized()
+        assertNull(halfX.windowX)
+        assertNull(halfX.windowY)
+
+        val halfY = DesktopConfig(windowX = null, windowY = 240).normalized()
+        assertNull(halfY.windowX)
+        assertNull(halfY.windowY)
+
+        // 极端越界坐标被钳制在安全整数区间内。
+        val extreme = DesktopConfig(windowX = -999999, windowY = 999999).normalized()
+        assertEquals(DesktopConfig.MIN_WINDOW_COORD, extreme.windowX)
+        assertEquals(DesktopConfig.MAX_WINDOW_COORD, extreme.windowY)
+
+        // 异常快捷键映射（空键、空值、null 值、控制字符）在加载时安全过滤。
+        val path = temp.root.toPath().resolve("dirty-shortcuts.json")
+        Files.writeString(
+            path,
+            """
+            {
+              "customShortcuts": {
+                " prev_week ": " Alt+Left ",
+                "": "Mod+A",
+                "NEXT_WEEK": "   ",
+                "TODAY": null,
+                "IMPORT_ICS": "Mod+I\nInjected"
+              }
+            }
+            """.trimIndent(),
+        )
+        val loaded = DesktopConfigStore(path).loadWithStatus()
+        assertNull(loaded.recoveredFromError)
+        assertEquals(mapOf("PREV_WEEK" to "Alt+Left"), loaded.config.customShortcuts)
+    }
+
+    @Test
     fun marketIndexUrlRoundTripsAndNormalizesUnsupportedValues() {
         val path = temp.root.toPath().resolve("market-url.json")
         val customHttps = "https://example.org/registry/index.json"
