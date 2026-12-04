@@ -2600,9 +2600,7 @@ private fun MorePage(
         com.stupidtree.hitax.market.PresetStateStore.activeId(context)
             ?.startsWith("hita-android-3.3.") == true
     }
-    var liveEnabled by remember {
-        mutableStateOf(com.stupidtree.hitax.livecourse.LiveCourseSettings.isEnabled(context))
-    }
+
     var usageEnabled by remember {
         mutableStateOf(com.stupidtree.hitax.data.source.preference.UsageStatsStore.isEnabled(context))
     }
@@ -2949,20 +2947,11 @@ private fun MorePage(
                     R.drawable.ic_circle_done,
                 ) { openPlugin("com.stupidtree.hita.ui.campus", android.os.Bundle().apply { putString("target", "lab"); putString("title", "实验中心") }) }
             }
-            MoreToggleRow(
-                "实时课程",
-                "上课前10分钟显示课程状态",
+            MoreRow(
+                "实况课表",
+                "课前倒计时、课中进度与通知权限",
                 R.drawable.ic_baseline_access_time_24,
-                liveEnabled,
-            ) { enabled ->
-                com.stupidtree.hitax.livecourse.LiveCourseSettings.setEnabled(context, enabled)
-                liveEnabled = enabled
-                android.widget.Toast.makeText(
-                    context,
-                    if (enabled) "实时课程已开启" else "实时课程已关闭",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
-            }
+            ) { com.stupidtree.hitax.livecourse.LiveCourseSettingsActivity.open(context) }
             MoreToggleRow(
                 "使用统计",
                 "匿名统计功能使用情况，帮助改进应用",
