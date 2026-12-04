@@ -66,6 +66,17 @@ class DesktopConfigStoreTest {
     }
 
     @Test
+    fun todayTabRoundTripsAndOutOfRangeNormalizesToDefault() {
+        val path = temp.root.toPath().resolve("today-tab.json")
+        val todayConfig = DesktopConfig(lastTab = DesktopConfig.TAB_TODAY)
+        DesktopConfigStore(path).save(todayConfig)
+        assertEquals(DesktopConfig.TAB_TODAY, DesktopConfigStore(path).load().lastTab)
+
+        assertEquals(DesktopConfig.TAB_TIMETABLE, DesktopConfig(lastTab = 3).normalized().lastTab)
+        assertEquals(DesktopConfig.TAB_TIMETABLE, DesktopConfig(lastTab = -1).normalized().lastTab)
+    }
+
+    @Test
     fun partialAndCaseInsensitiveJsonFieldsAreHandledSafely() {
         val path = temp.root.toPath().resolve("partial.json")
         Files.writeString(

@@ -21,6 +21,7 @@ import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
+import androidx.compose.material.ScrollableTabRow
 import androidx.compose.material.SnackbarHostState
 import androidx.compose.material.Switch
 import androidx.compose.material.SwitchDefaults
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
+import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopThemeMode
 import com.stupidtree.hita.desktop.data.DesktopTimetableActions
@@ -53,7 +55,9 @@ import com.stupidtree.hita.desktop.data.TimetableBundle
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import com.stupidtree.hita.desktop.host.InstalledPluginInfo
+import com.stupidtree.hita.desktop.host.RegisteredDesktopPanel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.awt.FileDialog
@@ -79,18 +83,30 @@ internal object BuildInfo {
 @Composable
 private fun mutedTextColor(): Color = MaterialTheme.colors.onSurface.copy(alpha = 0.68f)
 
+private sealed class ShellTabEntry(val title: String) {
+    data object Today : ShellTabEntry("今日日程")
+    data object Timetable : ShellTabEntry("课表")
+    data object Plugins : ShellTabEntry("插件")
+    data class PluginPanel(val panel: RegisteredDesktopPanel) : ShellTabEntry(panel.entry.title)
+}
+
 @Composable
 internal fun Shell(
     host: DesktopPluginHost,
     pluginsDir: File,
     timetable: TimetableBundle,
+    activeTimetableId: String?,
+    onActiveTimetableIdChanged: (String?) -> Unit,
     store: TimetableStore?,
     revision: Int,
+    agendaRevision: Int,
     startupErrors: List<String>,
     snackbar: SnackbarHostState,
     selectedTab: Int,
+    selectedPanelId: String?,
     themeMode: DesktopThemeMode,
     onTabSelected: (Int) -> Unit,
+    onPanelSelected: (String?) -> Unit,
     onThemeModeChanged: (DesktopThemeMode) -> Unit,
     trayAvailable: Boolean,
     closeToTray: Boolean,
@@ -105,15 +121,48 @@ internal fun Shell(
     shortcutEvent: Pair<Int, TimetableShortcutAction>? = null,
     modifier: Modifier = Modifier,
 ) {
-    val tab = selectedTab.coerceIn(DesktopConfig.TAB_TIMETABLE, DesktopConfig.TAB_PLUGINS)
+    val tab = selectedTab.takeIf { it in DesktopConfig.VALID_TAB_RANGE } ?: DesktopConfig.DEFAULT_TAB
     var showSettings by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var savingTimetable by remember { mutableStateOf(false) }
-    var activeTimetableId by remember { mutableStateOf<String?>(null) }
     val installed = remember(revision) { host.installedInfo() }
+    val pluginPanels = remember(revision) { host.panelEntries() }
+    val contributedAgenda = remember(revision, agendaRevision) { host.agendaItems() }
+    val activePanel = pluginPanels.firstOrNull { it.entry.id == selectedPanelId }
+    var clockMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
     val mutedColor = mutedTextColor()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            clockMillis = System.currentTimeMillis()
+        }
+    }
+
+    LaunchedEffect(selectedPanelId, pluginPanels) {
+        if (selectedPanelId != null && activePanel == null) {
+            onPanelSelected(null)
+        }
+    }
+
+    val tabs = remember(pluginPanels) {
+        buildList {
+            add(ShellTabEntry.Today)
+            add(ShellTabEntry.Timetable)
+            add(ShellTabEntry.Plugins)
+            pluginPanels.forEach { add(ShellTabEntry.PluginPanel(it)) }
+        }
+    }
+    val selectedVisualIndex = when {
+        activePanel != null -> tabs.indexOfFirst {
+            it is ShellTabEntry.PluginPanel && it.panel.entry.id == activePanel.entry.id
+        }.takeIf { it >= 0 } ?: 0
+        tab == DesktopConfig.TAB_TODAY -> 0
+        tab == DesktopConfig.TAB_TIMETABLE -> 1
+        else -> 2
+    }
 
     fun installFrom(file: File) {
         installing = true
@@ -143,7 +192,7 @@ internal fun Shell(
                 val refreshed = withContext(Dispatchers.IO) {
                     runCatching { store.load() }.getOrDefault(outcome.bundle)
                 }
-                activeTimetableId = outcome.timetableId
+                onActiveTimetableIdChanged(outcome.timetableId)
                 onTimetableChanged(refreshed)
                 snackbar.showSnackbar(
                     "已导入 ${outcome.timetableName}：新增 ${outcome.addedEvents}、更新 ${outcome.updatedEvents}、跳过重复 ${outcome.skippedDuplicates}",
@@ -165,7 +214,7 @@ internal fun Shell(
             val result = withContext(Dispatchers.IO) { runCatching { store.update(transform) } }
             savingTimetable = false
             result.onSuccess { updated ->
-                if (selectId != null) activeTimetableId = selectId
+                if (selectId != null) onActiveTimetableIdChanged(selectId)
                 onTimetableChanged(updated)
                 snackbar.showSnackbar(success)
             }.onFailure { snackbar.showSnackbar(it.message ?: "课表修改失败") }
@@ -198,7 +247,7 @@ internal fun Shell(
             Column(modifier = Modifier.weight(1f)) {
                 Text(APP_NAME, style = MaterialTheme.typography.h4, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Phase 1.5 课表",
+                    "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Desktop API v$DESKTOP_API_VERSION",
                     style = MaterialTheme.typography.body2,
                     color = mutedColor,
                 )
@@ -227,32 +276,59 @@ internal fun Shell(
                 )
             }
         }
-        if (tab == DesktopConfig.TAB_PLUGINS) {
+        if (activePanel == null && tab == DesktopConfig.TAB_PLUGINS) {
             InfoRow("JDK", "${System.getProperty("java.version")} (${System.getProperty("java.vendor")})")
             InfoRow("运行环境", "${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
             InfoRow("java.home", System.getProperty("java.home"))
         }
-        TabRow(selectedTabIndex = tab) {
-            Tab(
-                selected = tab == DesktopConfig.TAB_TIMETABLE,
-                onClick = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
-                text = { Text("课表") },
-            )
-            Tab(
-                selected = tab == DesktopConfig.TAB_PLUGINS,
-                onClick = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
-                text = { Text("插件") },
-            )
+        val tabItemsContent: @Composable () -> Unit = {
+            tabs.forEachIndexed { index, entry ->
+                Tab(
+                    selected = selectedVisualIndex == index,
+                    onClick = {
+                        when (entry) {
+                            ShellTabEntry.Today -> onTabSelected(DesktopConfig.TAB_TODAY)
+                            ShellTabEntry.Timetable -> onTabSelected(DesktopConfig.TAB_TIMETABLE)
+                            ShellTabEntry.Plugins -> onTabSelected(DesktopConfig.TAB_PLUGINS)
+                            is ShellTabEntry.PluginPanel -> onPanelSelected(entry.panel.entry.id)
+                        }
+                    },
+                    text = {
+                        Text(
+                            entry.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        }
+        if (tabs.size <= 5) {
+            TabRow(selectedTabIndex = selectedVisualIndex, tabs = tabItemsContent)
+        } else {
+            ScrollableTabRow(selectedTabIndex = selectedVisualIndex, edgePadding = 8.dp, tabs = tabItemsContent)
         }
         Box(Modifier.fillMaxWidth().weight(1f)) {
-            when (tab) {
-                DesktopConfig.TAB_TIMETABLE -> TimetablePage(
+            when {
+                activePanel != null -> PluginPanelErrorBoundary(
+                    panel = activePanel,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                tab == DesktopConfig.TAB_TODAY -> TodayAgendaPage(
+                    all = timetable,
+                    preferredTimetableId = activeTimetableId,
+                    contributedAgenda = contributedAgenda,
+                    nowMillis = clockMillis,
+                    onJumpToTimetable = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
+                    onJumpToPlugins = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
+                )
+                tab == DesktopConfig.TAB_TIMETABLE -> TimetablePage(
                     all = timetable,
                     preferredId = activeTimetableId,
                     storeAvailable = store != null,
                     importing = importing,
                     saving = savingTimetable,
-                    onSelect = { activeTimetableId = it },
+                    onSelect = { onActiveTimetableIdChanged(it) },
                     onUpdate = ::updateTimetable,
                     onExport = ::exportTimetable,
                     shortcutEvent = shortcutEvent,
@@ -260,12 +336,14 @@ internal fun Shell(
                 )
                 else -> PluginsPage(
                     installed = installed,
+                    panels = pluginPanels,
                     pluginsDir = pluginsDir,
                     startupErrors = startupErrors,
                     installing = installing,
                     onInstallClick = {
                         pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
                     },
+                    onOpenPanel = { panelId -> onPanelSelected(panelId) },
                     onUninstall = { id ->
                         scope.launch {
                             val removed = runCatching { host.uninstall(id) }.getOrDefault(false)
@@ -281,10 +359,11 @@ internal fun Shell(
             }
         }
         Text(
-            if (tab == DesktopConfig.TAB_TIMETABLE) {
-                nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
-            } else {
-                "插件为本地 JAR"
+            when {
+                activePanel != null -> "插件面板：${activePanel.pluginName}（${activePanel.pluginId}）"
+                tab == DesktopConfig.TAB_TIMETABLE || tab == DesktopConfig.TAB_TODAY ->
+                    nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
+                else -> "插件为本地 JAR · 支持 Desktop API v1 / v$DESKTOP_API_VERSION"
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -722,10 +801,12 @@ private fun TimetableGrid(
 @Composable
 private fun PluginsPage(
     installed: List<InstalledPluginInfo>,
+    panels: List<RegisteredDesktopPanel>,
     pluginsDir: File,
     startupErrors: List<String>,
     installing: Boolean,
     onInstallClick: () -> Unit,
+    onOpenPanel: (String) -> Unit,
     onUninstall: (String) -> Unit,
 ) {
     val mutedColor = mutedTextColor()
@@ -767,7 +848,13 @@ private fun PluginsPage(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (info in installed) {
-                    PluginRow(info = info, onUninstall = { onUninstall(info.record.id) })
+                    val primaryPanel = panels.firstOrNull { it.pluginId == info.record.id }
+                    PluginRow(
+                        info = info,
+                        primaryPanelId = primaryPanel?.entry?.id,
+                        onOpenPanel = onOpenPanel,
+                        onUninstall = { onUninstall(info.record.id) },
+                    )
                 }
             }
         }
@@ -782,7 +869,12 @@ private fun PluginsPage(
 }
 
 @Composable
-private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
+private fun PluginRow(
+    info: InstalledPluginInfo,
+    primaryPanelId: String?,
+    onOpenPanel: (String) -> Unit,
+    onUninstall: () -> Unit,
+) {
     val mutedColor = mutedTextColor()
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -803,6 +895,9 @@ private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (primaryPanelId != null) {
+                OutlinedButton(onClick = { onOpenPanel(primaryPanelId) }) { Text("打开面板") }
+            }
             OutlinedButton(onClick = onUninstall) { Text("卸载") }
         }
         Text(
@@ -817,8 +912,14 @@ private fun PluginRow(info: InstalledPluginInfo, onUninstall: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        val stats = buildString {
+            append("服务 ${info.serviceCount} · 导航 ${info.navCount} · 面板 ${info.panelCount}")
+            if (info.agendaProviderCount > 0) {
+                append(" · 日程提供者 ${info.agendaProviderCount}")
+            }
+        }
         Text(
-            "服务 ${info.serviceCount} · 导航 ${info.navCount}",
+            stats,
             style = MaterialTheme.typography.caption,
             color = mutedColor,
         )

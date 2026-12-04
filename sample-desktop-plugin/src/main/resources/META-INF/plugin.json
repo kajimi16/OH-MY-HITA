@@ -3,7 +3,7 @@
   "id": "com.stupidtree.hita.desktop.sample",
   "type": "jar",
   "name": "Sample Desktop Plugin",
-  "version": "1.0.0",
-  "requiresApi": 1,
+  "version": "2.0.0",
+  "requiresApi": 2,
   "entryClass": "com.stupidtree.hita.desktop.sample.SampleDesktopPlugin"
 }

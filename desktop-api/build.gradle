@@ -1,8 +1,9 @@
 plugins {
     id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
-// 桌面插件契约：纯 JVM，不依赖 Android、Compose 或宿主实现。
+// 桌面插件契约：纯 JVM，不依赖 Android 或宿主实现；Compose 运行时仅 compileOnly，由桌面宿主提供。
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
@@ -10,6 +11,9 @@ java {
 
 dependencies {
     api project(':core-api')
+    compileOnly 'androidx.compose.runtime:runtime:1.12.1'
+    testImplementation 'androidx.compose.runtime:runtime:1.12.1'
+    testImplementation 'junit:junit:4.13.2'
 }
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {

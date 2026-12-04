@@ -26,6 +26,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopConfigStore
 import com.stupidtree.hita.desktop.data.DesktopPaths
@@ -56,6 +57,7 @@ fun main(args: Array<String>) {
     val importIcs = argValue(args, "--import-ics")?.let(::File)
     val uninstallSmoke = "--uninstall-smoke" in args
     val tabArg = argValue(args, "--tab")
+    val panelArg = argValue(args, "--panel")
     val closeAfterMillis = argValue(args, "--close-after")?.toLongOrNull()
 
     // 写最近一次 macOS 应用会话的诊断状态，不记录课表、帐号或本机路径。
@@ -69,37 +71,7 @@ fun main(args: Array<String>) {
         null
     }
 
-    val pluginsDir = resolvePluginsDir()
-    val host = DesktopPluginHost(pluginsDir)
-    val startupErrors = restoreInstalled(host, pluginsDir).toMutableList()
-    if (installJar != null) {
-        runCatching { installLocalJar(host, pluginsDir, installJar) }
-            .onSuccess { println("SMOKE_INSTALL id=${it.id}") }
-            .onFailure {
-                startupErrors += "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
-            }
-    }
-
-    val configFile = defaultConfigFile()
-    val configStore = DesktopConfigStore(configFile.toPath())
-    val configLoad = runCatching { configStore.loadWithStatus() }
-        .onFailure { startupErrors += "配置读取失败：${it.message ?: it.javaClass.simpleName}" }
-        .getOrNull()
-    val loadedConfig = configLoad?.config ?: DesktopConfig()
-    configLoad?.recoveredFromError?.let { startupErrors += it }
-
-    val activeTab = resolveInitialTab(tabArg, loadedConfig.lastTab)
-    val activeTabState = mutableStateOf(activeTab)
-    val persistedTabState = mutableStateOf(loadedConfig.lastTab)
-    val themeModeState = mutableStateOf(loadedConfig.themeMode)
-    val closeToTrayState = mutableStateOf(loadedConfig.closeToTray)
-    val reminderEnabledState = mutableStateOf(loadedConfig.reminderEnabled)
-    val reminderLeadMinutesState = mutableStateOf(loadedConfig.reminderLeadMinutes)
-    val windowWidthState = mutableStateOf(loadedConfig.windowWidthDp)
-    val windowHeightState = mutableStateOf(loadedConfig.windowHeightDp)
-    val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
-    var activeWindowState: WindowState? = null
-
+    val startupErrors = mutableListOf<String>()
     val databaseFile = defaultDatabaseFile()
     val store = runCatching { TimetableStore(databaseFile.toPath()) }
         .onFailure { startupErrors += "课表数据库打开失败：${it.message ?: it.javaClass.simpleName}" }
@@ -129,7 +101,57 @@ fun main(args: Array<String>) {
     }
 
     val timetableState = mutableStateOf(loadedBundle)
+    val activeTimetableIdState = mutableStateOf<String?>(null)
     val pluginRevision = mutableStateOf(0)
+    val agendaRevision = mutableStateOf(0)
+
+    val pluginsDir = resolvePluginsDir()
+    val host = DesktopPluginHost(pluginsDir)
+    val agendaListenerHandle = host.addAgendaChangeListener {
+        agendaRevision.value++
+    }
+    if (store != null) {
+        host.provideGlobal(
+            DesktopTimetableImporter.KEY,
+            HostDesktopTimetableImporter(store) { updated, selectedId ->
+                timetableState.value = updated
+                if (selectedId != null) {
+                    activeTimetableIdState.value = selectedId
+                }
+            },
+        )
+    }
+    startupErrors += restoreInstalled(host, pluginsDir)
+    if (installJar != null) {
+        runCatching { installLocalJar(host, pluginsDir, installJar) }
+            .onSuccess { println("SMOKE_INSTALL id=${it.id}") }
+            .onFailure {
+                startupErrors += "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
+            }
+    }
+
+    val configFile = defaultConfigFile()
+    val configStore = DesktopConfigStore(configFile.toPath())
+    val configLoad = runCatching { configStore.loadWithStatus() }
+        .onFailure { startupErrors += "配置读取失败：${it.message ?: it.javaClass.simpleName}" }
+        .getOrNull()
+    val loadedConfig = configLoad?.config ?: DesktopConfig()
+    configLoad?.recoveredFromError?.let { startupErrors += it }
+
+    val activeTab = resolveInitialTab(tabArg, loadedConfig.lastTab)
+    val activeTabState = mutableStateOf(activeTab)
+    val selectedPanelIdState = mutableStateOf(
+        panelArg?.takeIf { id -> host.panelEntries().any { it.entry.id == id } },
+    )
+    val persistedTabState = mutableStateOf(loadedConfig.lastTab)
+    val themeModeState = mutableStateOf(loadedConfig.themeMode)
+    val closeToTrayState = mutableStateOf(loadedConfig.closeToTray)
+    val reminderEnabledState = mutableStateOf(loadedConfig.reminderEnabled)
+    val reminderLeadMinutesState = mutableStateOf(loadedConfig.reminderLeadMinutes)
+    val windowWidthState = mutableStateOf(loadedConfig.windowWidthDp)
+    val windowHeightState = mutableStateOf(loadedConfig.windowHeightDp)
+    val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
+    var activeWindowState: WindowState? = null
     val shortcutSignal = mutableStateOf<Pair<Int, TimetableShortcutAction>?>(null)
     var shortcutSeq = 0
 
@@ -202,6 +224,7 @@ fun main(args: Array<String>) {
                     .onFailure { System.err.println("desktop config save failed: ${it.message}") }
             }
         }
+        runCatching { agendaListenerHandle.close() }
         runCatching { host.stop() }
             .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
         runCatching { store?.close() }
@@ -338,13 +361,21 @@ fun main(args: Array<String>) {
                     )
                     when (action) {
                         TimetableShortcutAction.SWITCH_TAB_TIMETABLE -> {
+                            selectedPanelIdState.value = null
                             activeTabState.value = DesktopConfig.TAB_TIMETABLE
                             persistedTabState.value = DesktopConfig.TAB_TIMETABLE
                             true
                         }
                         TimetableShortcutAction.SWITCH_TAB_PLUGINS -> {
+                            selectedPanelIdState.value = null
                             activeTabState.value = DesktopConfig.TAB_PLUGINS
                             persistedTabState.value = DesktopConfig.TAB_PLUGINS
+                            true
+                        }
+                        TimetableShortcutAction.SWITCH_TAB_TODAY -> {
+                            selectedPanelIdState.value = null
+                            activeTabState.value = DesktopConfig.TAB_TODAY
+                            persistedTabState.value = DesktopConfig.TAB_TODAY
                             true
                         }
                         null -> false
@@ -381,15 +412,23 @@ fun main(args: Array<String>) {
                         host = host,
                         pluginsDir = pluginsDir,
                         timetable = timetableState.value,
+                        activeTimetableId = activeTimetableIdState.value,
+                        onActiveTimetableIdChanged = { activeTimetableIdState.value = it },
                         store = store,
                         revision = pluginRevision.value,
+                        agendaRevision = agendaRevision.value,
                         startupErrors = startupErrors,
                         snackbar = snackbar,
                         selectedTab = activeTabState.value,
+                        selectedPanelId = selectedPanelIdState.value,
                         themeMode = themeModeState.value,
                         onTabSelected = { newTab ->
+                            selectedPanelIdState.value = null
                             activeTabState.value = newTab
                             persistedTabState.value = newTab
+                        },
+                        onPanelSelected = { panelId ->
+                            selectedPanelIdState.value = panelId
                         },
                         onThemeModeChanged = { newMode ->
                             themeModeState.value = newMode
@@ -455,7 +494,8 @@ fun main(args: Array<String>) {
                     "SMOKE_PLUGINS_BEFORE count=${before.size} " +
                         before.joinToString("; ") {
                             "${it.record.id} v=${it.record.version} entry=${it.record.entryClass} " +
-                                "services=${it.serviceCount} nav=${it.navCount}"
+                                "services=${it.serviceCount} nav=${it.navCount} panels=${it.panelCount} " +
+                                "agenda=${it.agendaProviderCount}"
                         },
                 )
                 var failure = false
@@ -509,11 +549,20 @@ fun main(args: Array<String>) {
                         pluginRevision.value++
                         delay(700)
                         val after = host.installedInfo()
+                        val remainingPanels = host.panelEntries().count { it.pluginId == id }
+                        val remainingAgenda = host.agendaItems().count { it.pluginId == id }
                         println(
                             "SMOKE_PLUGINS_AFTER_UNINSTALL removed=$removed count=${after.size} " +
-                                "stillInstalled=${host.isInstalled(id)}",
+                                "stillInstalled=${host.isInstalled(id)} remainingPanels=$remainingPanels " +
+                                "remainingAgenda=$remainingAgenda",
                         )
-                        if (!removed || after.isNotEmpty() || host.isInstalled(id)) {
+                        if (
+                            !removed ||
+                            after.isNotEmpty() ||
+                            host.isInstalled(id) ||
+                            remainingPanels > 0 ||
+                            remainingAgenda > 0
+                        ) {
                             println("SMOKE_FAIL uninstall did not clear $id")
                             failure = true
                         }
@@ -538,6 +587,7 @@ private fun argValue(args: Array<String>, name: String): String? {
 }
 
 internal fun resolveInitialTab(tabArg: String?, savedTab: Int): Int = when (tabArg?.trim()?.lowercase()) {
+    "today" -> DesktopConfig.TAB_TODAY
     "plugins" -> DesktopConfig.TAB_PLUGINS
     "timetable" -> DesktopConfig.TAB_TIMETABLE
     else -> savedTab.takeIf { it in DesktopConfig.VALID_TAB_RANGE } ?: DesktopConfig.DEFAULT_TAB

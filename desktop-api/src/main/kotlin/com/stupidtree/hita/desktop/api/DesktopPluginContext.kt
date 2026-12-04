@@ -32,4 +32,12 @@ interface DesktopPluginContext {
     val logger: DesktopLogger
 
     val nav: DesktopNavRegistry
+
+    /** v2 交互式 Compose UI 面板注册表；提供默认空实现以保持 v1 自定义上下文兼容。 */
+    val panels: DesktopPanelRegistry
+        get() = NoopDesktopPanelRegistry
+
+    /** v2 今日日程 / DDL 贡献注册表；提供默认空实现以保持 v1 自定义上下文兼容。 */
+    val agenda: DesktopAgendaRegistry
+        get() = NoopDesktopAgendaRegistry
 }

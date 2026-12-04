@@ -1,7 +1,16 @@
 package com.stupidtree.hita.desktop
 
 import com.stupidtree.hita.desktop.api.DesktopPlugin
+import com.stupidtree.hita.desktop.api.DesktopTimetableImportMode
+import com.stupidtree.hita.desktop.api.DesktopTimetableImportRequest
+import com.stupidtree.hita.desktop.api.DesktopTimetableImportResult
+import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
 import com.stupidtree.hita.desktop.data.DesktopPaths
+import com.stupidtree.hita.desktop.data.TimetableBundle
+import com.stupidtree.hita.desktop.data.TimetableMergeResult
+import com.stupidtree.hita.desktop.data.TimetableMergeStrategy
+import com.stupidtree.hita.desktop.data.TimetableMerger
+import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import com.stupidtree.hita.desktop.host.InstalledPluginStore
 import java.io.File
@@ -44,4 +53,38 @@ fun restoreInstalled(host: DesktopPluginHost, pluginsDir: File): List<String> {
             .onFailure { errors += "${record.id}: ${it.message ?: it.javaClass.simpleName}" }
     }
     return errors
+}
+
+/**
+ * 宿主全局课表导入服务实现：将插件提交的标准化课表快照通过 [TimetableMerger] 写入 SQLite 并刷新界面。
+ */
+internal class HostDesktopTimetableImporter(
+    private val store: TimetableStore,
+    private val onUpdated: (TimetableBundle, String?) -> Unit = { _, _ -> },
+) : DesktopTimetableImporter {
+    override fun importTimetable(request: DesktopTimetableImportRequest): DesktopTimetableImportResult {
+        val incoming = TimetableBundle(
+            snapshot = request.snapshot,
+            subjects = request.subjects,
+            events = request.events,
+        )
+        val strategy = when (request.mode) {
+            DesktopTimetableImportMode.UPSERT -> TimetableMergeStrategy.UPSERT
+            DesktopTimetableImportMode.REPLACE_TIMETABLE -> TimetableMergeStrategy.REPLACE_TIMETABLE
+            DesktopTimetableImportMode.REPLACE_ALL -> TimetableMergeStrategy.REPLACE_ALL
+        }
+        var mergeResult: TimetableMergeResult? = null
+        val updated = store.update { existing ->
+            TimetableMerger.merge(existing, incoming, strategy).also { mergeResult = it }.bundle
+        }
+        val merged = checkNotNull(mergeResult)
+        onUpdated(updated, if (request.activateImported) merged.timetableId else null)
+        return DesktopTimetableImportResult(
+            timetableId = merged.timetableId,
+            timetableName = merged.timetableName,
+            addedEvents = merged.addedEvents,
+            updatedEvents = merged.updatedEvents,
+            skippedDuplicates = merged.skippedDuplicates,
+        )
+    }
 }

@@ -1,8 +1,9 @@
 plugins {
     id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
-// 示例 JAR 插件：契约由宿主提供，插件 JAR 不打包 desktop-api/core-api。
+// 示例 JAR 插件：契约与 Compose 运行时均由宿主提供，插件 JAR 仅 compileOnly，绝不打包宿主类。
 java {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
@@ -11,6 +12,8 @@ java {
 dependencies {
     compileOnly project(':desktop-api')
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
+    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
 }
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {

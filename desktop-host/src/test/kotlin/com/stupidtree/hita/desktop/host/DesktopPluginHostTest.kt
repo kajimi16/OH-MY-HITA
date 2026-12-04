@@ -1,6 +1,9 @@
 package com.stupidtree.hita.desktop.host
 
 import com.stupidtree.hita.api.ServiceKey
+import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
+import com.stupidtree.hita.desktop.api.DesktopAgendaItem
+import com.stupidtree.hita.desktop.api.DesktopAgendaStatus
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
@@ -253,6 +256,171 @@ class DesktopPluginHostTest {
 
         assertEquals(1, plugin.uninstallCalls.get())
         assertTrue(InstalledPluginStore(File(dir, "installed.json")).read().isEmpty())
+    }
+
+    @Test
+    fun requiresApiAcceptsV1AndV2AndRejectsFutureOrInvalidVersions() {
+        val host = host()
+        val v1 = object : DesktopPlugin {
+            override val id = "com.example.api1"
+            override val requiresApi = 1
+            override fun install(ctx: DesktopPluginContext) {
+                ctx.nav.register(DesktopNavItem("v1.nav", "V1"))
+            }
+        }
+        val v2 = object : DesktopPlugin {
+            override val id = "com.example.api2"
+            override val requiresApi = DESKTOP_API_VERSION
+            override fun install(ctx: DesktopPluginContext) {
+                ctx.panels.registerPanel("v2.panel", "V2", order = 10) {}
+            }
+        }
+        val future = object : DesktopPlugin {
+            override val id = "com.example.api3"
+            override val requiresApi = DESKTOP_API_VERSION + 1
+            override fun install(ctx: DesktopPluginContext) = Unit
+        }
+        val invalid = object : DesktopPlugin {
+            override val id = "com.example.api0"
+            override val requiresApi = 0
+            override fun install(ctx: DesktopPluginContext) = Unit
+        }
+
+        host.install(v1)
+        host.install(v2)
+        assertThrows(DesktopPluginException::class.java) { host.install(future) }
+        assertThrows(DesktopPluginException::class.java) { host.install(invalid) }
+
+        assertTrue(host.isInstalled("com.example.api1"))
+        assertTrue(host.isInstalled("com.example.api2"))
+        assertFalse(host.isInstalled("com.example.api3"))
+        assertFalse(host.isInstalled("com.example.api0"))
+    }
+
+    @Test
+    fun v2PanelsAndAgendaProvidersAggregateNotifyAndRollBackOnUninstall() {
+        val host = host()
+        val changeCount = AtomicInteger(0)
+        val listener = host.addAgendaChangeListener { changeCount.incrementAndGet() }
+        var toggleEnabled = true
+        lateinit var capturedCtx: DesktopPluginContext
+
+        val pluginA = object : DesktopPlugin {
+            override val id = "com.example.v2.a"
+            override val requiresApi = 2
+            override val displayName = "Plugin A"
+            override fun install(ctx: DesktopPluginContext) {
+                capturedCtx = ctx
+                ctx.panels.registerPanel("panel.b", "Panel B", order = 200) {}
+                ctx.agenda.register("agenda.a") {
+                    if (!toggleEnabled) emptyList() else listOf(
+                        DesktopAgendaItem(
+                            id = "ddl-later",
+                            title = "Later DDL",
+                            dueMillis = 2000L,
+                            sourceLabel = "Plugin A",
+                        ),
+                    )
+                }
+            }
+        }
+        val pluginB = object : DesktopPlugin {
+            override val id = "com.example.v2.b"
+            override val requiresApi = 2
+            override val displayName = "Plugin B"
+            override fun install(ctx: DesktopPluginContext) {
+                ctx.panels.registerPanel("panel.a", "Panel A", order = 50) {}
+                // 冲突注册同一 panelId / providerId 应被拒绝，不影响已有插件。
+                ctx.panels.registerPanel("panel.b", "Duplicate B", order = 1) {}
+                ctx.agenda.register("agenda.a") { emptyList() }
+                ctx.agenda.register("agenda.b") {
+                    listOf(
+                        DesktopAgendaItem(
+                            id = "ddl-earlier",
+                            title = "Earlier DDL",
+                            dueMillis = 1000L,
+                            sourceLabel = "Plugin B",
+                            status = DesktopAgendaStatus.IN_PROGRESS,
+                        ),
+                    )
+                }
+            }
+        }
+
+        host.install(pluginA)
+        host.install(pluginB)
+
+        assertEquals(listOf("panel.a", "panel.b"), host.panelEntries().map { it.entry.id })
+        assertEquals(listOf("Plugin B", "Plugin A"), host.panelEntries().map { it.pluginName })
+        assertEquals(
+            listOf(PanelConflict("panel.b", "com.example.v2.a", "com.example.v2.b")),
+            host.panelConflicts(),
+        )
+        assertEquals(
+            listOf(AgendaConflict("agenda.a", "com.example.v2.a", "com.example.v2.b")),
+            host.agendaConflicts(),
+        )
+        assertEquals(listOf("ddl-earlier", "ddl-later"), host.agendaItems().map { it.item.id })
+
+        val infoA = host.installedInfo().first { it.record.id == "com.example.v2.a" }
+        assertEquals(1, infoA.panelCount)
+        assertEquals(1, infoA.agendaProviderCount)
+
+        val beforeNotify = changeCount.get()
+        toggleEnabled = false
+        capturedCtx.agenda.notifyChanged()
+        assertEquals(beforeNotify + 1, changeCount.get())
+        assertEquals(listOf("ddl-earlier"), host.agendaItems().map { it.item.id })
+
+        assertTrue(host.uninstall("com.example.v2.a"))
+        assertEquals(listOf("panel.a"), host.panelEntries().map { it.entry.id })
+        assertEquals(listOf("ddl-earlier"), host.agendaItems().map { it.item.id })
+
+        assertTrue(host.uninstall("com.example.v2.b"))
+        assertTrue(host.panelEntries().isEmpty())
+        assertTrue(host.agendaItems().isEmpty())
+        listener.close()
+    }
+
+    @Test
+    fun failedV2InstallRollsBackPanelsAndAgendaAndBrokenAgendaProviderIsIsolated() {
+        val host = host()
+        val failingV2 = object : DesktopPlugin {
+            override val id = "com.example.v2.failing"
+            override val requiresApi = 2
+            override fun install(ctx: DesktopPluginContext) {
+                ctx.panels.registerPanel("failing.panel", "Failing") {}
+                ctx.agenda.register("failing.agenda") {
+                    listOf(DesktopAgendaItem("x", "Should roll back", dueMillis = 500L, sourceLabel = "Fail"))
+                }
+                error("boom during v2 install")
+            }
+        }
+        assertThrows(DesktopPluginException::class.java) { host.install(failingV2) }
+        assertTrue(host.panelEntries().isEmpty())
+        assertTrue(host.agendaItems().isEmpty())
+
+        // 故障的 agenda provider 抛异常时不拖垮健康提供者。
+        val brokenAgenda = object : DesktopPlugin {
+            override val id = "com.example.broken.agenda"
+            override val requiresApi = 2
+            override fun install(ctx: DesktopPluginContext) {
+                ctx.agenda.register("broken.provider") { error("provider crashed") }
+            }
+        }
+        val healthyAgenda = object : DesktopPlugin {
+            override val id = "com.example.healthy.agenda"
+            override val requiresApi = 2
+            override fun install(ctx: DesktopPluginContext) {
+                ctx.agenda.register("healthy.provider") {
+                    listOf(DesktopAgendaItem("ok-1", "Healthy Item", dueMillis = 1234L, sourceLabel = "OK"))
+                }
+            }
+        }
+        host.install(brokenAgenda)
+        host.install(healthyAgenda)
+
+        assertEquals(listOf("ok-1"), host.agendaItems().map { it.item.id })
     }
 
     private class RecordingPlugin(
