@@ -31,6 +31,8 @@ class DesktopConfigStoreTest {
         assertEquals(600, result.config.windowHeightDp)
         assertEquals(DesktopConfig.TAB_TIMETABLE, result.config.lastTab)
         assertEquals(DesktopConfig.DEFAULT_MARKET_INDEX_URL, result.config.marketIndexUrl)
+        assertFalse(result.config.alwaysOnTop)
+        assertFalse(result.config.compactPinMode)
     }
 
     @Test
@@ -100,6 +102,57 @@ class DesktopConfigStoreTest {
         assertFalse(loaded.reminderEnabled)
         assertEquals(10, loaded.reminderLeadMinutes)
         assertEquals(DesktopConfig.DEFAULT_MARKET_INDEX_URL, loaded.marketIndexUrl)
+        assertFalse(loaded.alwaysOnTop)
+        assertFalse(loaded.compactPinMode)
+    }
+
+    @Test
+    fun alwaysOnTopAndCompactPinModeRoundTripAndStayCompatibleWithLegacyJson() {
+        val legacyPath = temp.root.toPath().resolve("legacy-desktop-config.json")
+        Files.writeString(
+            legacyPath,
+            """
+            {
+              "themeMode": "light",
+              "windowWidthDp": 960,
+              "windowHeightDp": 640,
+              "lastTab": 2,
+              "closeToTray": true,
+              "reminderEnabled": true,
+              "reminderLeadMinutes": 15,
+              "marketIndexUrl": "https://example.org/index.json"
+            }
+            """.trimIndent(),
+        )
+        val legacyResult = DesktopConfigStore(legacyPath).loadWithStatus()
+        assertNull(legacyResult.recoveredFromError)
+        assertFalse(legacyResult.config.alwaysOnTop)
+        assertFalse(legacyResult.config.compactPinMode)
+        assertEquals(960, legacyResult.config.windowWidthDp)
+        assertEquals(640, legacyResult.config.windowHeightDp)
+        assertEquals(DesktopConfig.TAB_TODAY, legacyResult.config.lastTab)
+
+        val pinPath = temp.root.toPath().resolve("pin-desktop-config.json")
+        val pinnedCompact = DesktopConfig(
+            themeMode = DesktopThemeMode.DARK,
+            windowWidthDp = 1120,
+            windowHeightDp = 720,
+            lastTab = DesktopConfig.TAB_TODAY,
+            alwaysOnTop = true,
+            compactPinMode = true,
+        )
+        DesktopConfigStore(pinPath).save(pinnedCompact)
+        val reloaded = DesktopConfigStore(pinPath).loadWithStatus()
+        assertNull(reloaded.recoveredFromError)
+        assertEquals(pinnedCompact, reloaded.config)
+        assertTrue(reloaded.config.alwaysOnTop)
+        assertTrue(reloaded.config.compactPinMode)
+
+        val pinnedNormal = pinnedCompact.copy(compactPinMode = false)
+        DesktopConfigStore(pinPath).save(pinnedNormal)
+        val reloadedNormal = DesktopConfigStore(pinPath).load()
+        assertTrue(reloadedNormal.alwaysOnTop)
+        assertFalse(reloadedNormal.compactPinMode)
     }
 
     @Test

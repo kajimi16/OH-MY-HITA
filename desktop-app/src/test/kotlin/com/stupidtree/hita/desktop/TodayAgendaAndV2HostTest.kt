@@ -23,6 +23,7 @@ import com.stupidtree.hita.desktop.host.ContributedAgendaItem
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import com.stupidtree.hita.desktop.host.RegisteredDesktopPanel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -316,8 +317,239 @@ class TodayAgendaAndV2HostTest {
         }
     }
 
-    private fun renderOffscreen(content: @androidx.compose.runtime.Composable () -> Unit) {
-        val scene = ImageComposeScene(width = 800, height = 600, content = content)
+    @Test
+    fun compactPinWindowStateSavesAndRestoresNormalBoundsTabAndAlwaysOnTop() {
+        val initialConfig = DesktopConfig(
+            windowWidthDp = 1120,
+            windowHeightDp = 740,
+            lastTab = DesktopConfig.TAB_TIMETABLE,
+            alwaysOnTop = false,
+            compactPinMode = false,
+        )
+        val initial = DesktopWindowPinState.fromConfig(
+            config = initialConfig,
+            initialTab = DesktopConfig.TAB_TIMETABLE,
+            initialPanelId = "sample.panel",
+        )
+        assertFalse(initial.alwaysOnTop)
+        assertFalse(initial.compactPinMode)
+        assertEquals(DesktopWindowBounds(1120, 740), initial.activeBounds())
+        assertEquals(DesktopWindowBounds.MIN_NORMAL, initial.minimumWindowBounds())
+
+        // 进入置顶小窗模式：保存原窗口尺寸/标签页，切到 380x560 并开启 Always-on-Top。
+        val entered = initial.enterCompactPin(
+            currentBounds = DesktopWindowBounds(1240, 810),
+            currentTab = DesktopConfig.TAB_PLUGINS,
+            currentPanelId = "sample.panel",
+        )
+        assertTrue(entered.alwaysOnTop)
+        assertTrue(entered.compactPinMode)
+        assertEquals(DesktopWindowBounds(1240, 810), entered.normalBounds)
+        assertEquals(DesktopWindowBounds.DEFAULT_COMPACT, entered.activeBounds())
+        assertEquals(DesktopWindowBounds.MIN_COMPACT, entered.minimumWindowBounds())
+        assertEquals(DesktopConfig.TAB_PLUGINS, entered.normalTab)
+        assertEquals("sample.panel", entered.normalPanelId)
+
+        // 紧凑小窗期间拖动缩放仅更新 compactBounds，绝不覆盖 normalBounds。
+        val resizedCompact = entered.recordWindowResized(400, 600)
+        assertEquals(DesktopWindowBounds(400, 600), resizedCompact.activeBounds())
+        assertEquals(DesktopWindowBounds(1240, 810), resizedCompact.normalBounds)
+
+        val clampedCompact = resizedCompact.recordWindowResized(120, 200)
+        assertEquals(DesktopWindowBounds.MIN_COMPACT, clampedCompact.activeBounds())
+        assertEquals(DesktopWindowBounds(1240, 810), clampedCompact.normalBounds)
+
+        // 退出置顶小窗：精确恢复原正常宽高、原标签页与原置顶状态。
+        val exited = clampedCompact.exitCompactPin()
+        assertFalse(exited.compactPinMode)
+        assertFalse(exited.alwaysOnTop)
+        assertEquals(DesktopWindowBounds(1240, 810), exited.activeBounds())
+        assertEquals(DesktopWindowBounds.MIN_NORMAL, exited.minimumWindowBounds())
+        assertEquals(DesktopConfig.TAB_PLUGINS, exited.normalTab)
+        assertEquals("sample.panel", exited.normalPanelId)
+
+        // 若进入小窗前用户已手动置顶，退出小窗时保持置顶；若在小窗内主动取消置顶，退出后不恢复置顶。
+        val pinnedBefore = initial.setAlwaysOnTop(true)
+            .enterCompactPin(DesktopWindowBounds(960, 680), DesktopConfig.TAB_TODAY, null)
+        assertTrue(pinnedBefore.exitCompactPin().alwaysOnTop)
+        assertFalse(pinnedBefore.setAlwaysOnTop(false).exitCompactPin().alwaysOnTop)
+
+        // 冷启动直接从持久化 compactPinMode=true 恢复时，退出小窗仍能恢复持久化正常宽高。
+        val coldStartCompact = DesktopWindowPinState.fromConfig(
+            config = DesktopConfig(
+                windowWidthDp = 1080,
+                windowHeightDp = 700,
+                lastTab = DesktopConfig.TAB_TODAY,
+                alwaysOnTop = true,
+                compactPinMode = true,
+            ),
+            initialTab = DesktopConfig.TAB_TODAY,
+        )
+        assertTrue(coldStartCompact.compactPinMode)
+        assertEquals(DesktopWindowBounds.DEFAULT_COMPACT, coldStartCompact.activeBounds())
+        val afterColdExit = coldStartCompact.exitCompactPin()
+        assertFalse(afterColdExit.compactPinMode)
+        assertFalse(afterColdExit.alwaysOnTop)
+        assertEquals(DesktopWindowBounds(1080, 700), afterColdExit.activeBounds())
+    }
+
+    @Test
+    fun trayMenuSnapshotReflectsAlwaysOnTopAndCompactPinToggleStates() {
+        val normal = buildDesktopTrayMenuSnapshot(
+            nextCourseDescription = null,
+            alwaysOnTop = false,
+            compactPinMode = false,
+        )
+        assertEquals("暂无即将开始的课程", normal.upcomingLabel)
+        assertEquals("置顶今日小窗", normal.compactPinLabel)
+        assertEquals("窗口置顶", normal.alwaysOnTopLabel)
+        assertEquals("OH-MY-HITA", normal.tooltip)
+
+        val pinnedNormal = buildDesktopTrayMenuSnapshot(
+            nextCourseDescription = "操作系统 · 10:00 · 15 分钟后",
+            alwaysOnTop = true,
+            compactPinMode = false,
+        )
+        assertEquals("下节课：操作系统 · 10:00 · 15 分钟后", pinnedNormal.upcomingLabel)
+        assertEquals("置顶今日小窗", pinnedNormal.compactPinLabel)
+        assertEquals("✓ 窗口置顶", pinnedNormal.alwaysOnTopLabel)
+        assertEquals("OH-MY-HITA · 窗口置顶", pinnedNormal.tooltip)
+
+        val pinnedCompact = buildDesktopTrayMenuSnapshot(
+            nextCourseDescription = "操作系统 · 10:00 · 15 分钟后",
+            alwaysOnTop = true,
+            compactPinMode = true,
+        )
+        assertEquals("取消置顶小窗", pinnedCompact.compactPinLabel)
+        assertEquals("✓ 窗口置顶", pinnedCompact.alwaysOnTopLabel)
+        assertEquals("OH-MY-HITA · 置顶今日小窗", pinnedCompact.tooltip)
+
+        val unpinnedCompact = buildDesktopTrayMenuSnapshot(
+            nextCourseDescription = null,
+            alwaysOnTop = false,
+            compactPinMode = true,
+        )
+        assertEquals("取消置顶小窗", unpinnedCompact.compactPinLabel)
+        assertEquals("窗口置顶", unpinnedCompact.alwaysOnTopLabel)
+        assertEquals("OH-MY-HITA · 今日小窗", unpinnedCompact.tooltip)
+    }
+
+    @Test
+    fun compactTodayAgendaPrioritizesUrgentDdlsAndRendersLightAndDarkThemesOffscreen() {
+        val now = millis(2026, 12, 4, 10, 15)
+        val bundle = TimetableBundle(
+            snapshot = TimetableSnapshotDto(
+                schemaVersion = 1,
+                timetables = listOf(
+                    TimetableDto(
+                        id = "tt-fall",
+                        name = "2026秋季学期计算机学院主课表",
+                        startTime = millis(2026, 9, 1, 0, 0),
+                        endTime = millis(2026, 12, 31, 23, 59),
+                        periods = TimetableDefaults.periods(),
+                    ),
+                ),
+            ),
+            events = listOf(
+                event("ev-1", "高等数学", millis(2026, 12, 4, 8, 0), millis(2026, 12, 4, 9, 45), 1, 2),
+                event("ev-2", "操作系统原理与实验课程长标题测试", millis(2026, 12, 4, 10, 0), millis(2026, 12, 4, 11, 45), 3, 2),
+                event("ev-3", "计算机网络", millis(2026, 12, 4, 14, 0), millis(2026, 12, 4, 15, 45), 5, 2),
+            ),
+        )
+        val agenda = listOf(
+            ContributedAgendaItem(
+                pluginId = "com.example.grader",
+                providerId = "grader.ddl",
+                item = DesktopAgendaItem(
+                    id = "ddl-done",
+                    title = "已完成实验一",
+                    dueMillis = millis(2026, 12, 4, 7, 0),
+                    sourceLabel = "Grader",
+                    status = DesktopAgendaStatus.DONE,
+                ),
+            ),
+            ContributedAgendaItem(
+                pluginId = "com.example.grader",
+                providerId = "grader.ddl",
+                item = DesktopAgendaItem(
+                    id = "ddl-pending-later",
+                    title = "数据库课程设计终稿",
+                    dueMillis = millis(2026, 12, 6, 23, 59),
+                    sourceLabel = "Grader",
+                    status = DesktopAgendaStatus.PENDING,
+                ),
+            ),
+            ContributedAgendaItem(
+                pluginId = "com.example.geniusta",
+                providerId = "geniusta.ddl",
+                item = DesktopAgendaItem(
+                    id = "ddl-overdue",
+                    title = "网络抓包分析报告（逾期优先展示测试）",
+                    dueMillis = millis(2026, 12, 4, 9, 0),
+                    sourceLabel = "GeniusTA",
+                    status = DesktopAgendaStatus.PENDING,
+                ),
+            ),
+            ContributedAgendaItem(
+                pluginId = "com.example.grader",
+                providerId = "grader.ddl",
+                item = DesktopAgendaItem(
+                    id = "ddl-in-progress",
+                    title = "OS Lab 3 内存管理",
+                    dueMillis = millis(2026, 12, 4, 23, 59),
+                    sourceLabel = "Grader",
+                    status = DesktopAgendaStatus.IN_PROGRESS,
+                ),
+            ),
+            ContributedAgendaItem(
+                pluginId = "com.example.geniusta",
+                providerId = "geniusta.ddl",
+                item = DesktopAgendaItem(
+                    id = "ddl-pending-soon",
+                    title = "编译原理词法分析",
+                    dueMillis = millis(2026, 12, 5, 12, 0),
+                    sourceLabel = "GeniusTA",
+                    status = DesktopAgendaStatus.PENDING,
+                ),
+            ),
+        )
+
+        val snapshot = buildTodayAgendaSnapshot(bundle, "tt-fall", agenda, now, zone)
+        val urgentTop3 = selectCompactUrgentAgendaEntries(snapshot.agendaEntries, maxCount = 3)
+        assertEquals(
+            listOf("ddl-overdue", "ddl-in-progress", "ddl-pending-soon"),
+            urgentTop3.map { it.item.id },
+        )
+
+        // 在 380x560 与 340x420 窄窗口尺寸下验证浅色/深色主题离屏渲染均无异常。
+        for (mode in DesktopThemeMode.entries) {
+            for ((width, height) in listOf(380 to 560, 340 to 420)) {
+                renderOffscreen(width = width, height = height) {
+                    DesktopTheme(mode) {
+                        TodayAgendaPage(
+                            all = bundle,
+                            preferredTimetableId = "tt-fall",
+                            contributedAgenda = agenda,
+                            nowMillis = now,
+                            onJumpToTimetable = {},
+                            onJumpToPlugins = {},
+                            alwaysOnTop = true,
+                            compactPinMode = true,
+                            onToggleAlwaysOnTop = {},
+                            onToggleCompactPin = {},
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderOffscreen(
+        width: Int = 800,
+        height: Int = 600,
+        content: @androidx.compose.runtime.Composable () -> Unit,
+    ) {
+        val scene = ImageComposeScene(width = width, height = height, content = content)
         try {
             assertNotNull(scene.render())
         } finally {

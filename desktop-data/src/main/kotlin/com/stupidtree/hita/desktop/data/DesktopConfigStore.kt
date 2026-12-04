@@ -39,6 +39,8 @@ data class DesktopConfig(
     val reminderEnabled: Boolean = false,
     val reminderLeadMinutes: Int = DEFAULT_REMINDER_LEAD_MINUTES,
     val marketIndexUrl: String = DEFAULT_MARKET_INDEX_URL,
+    val alwaysOnTop: Boolean = false,
+    val compactPinMode: Boolean = false,
 ) {
     /** 将宽高、Tab、提醒提前量与市场索引地址约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
     fun normalized(): DesktopConfig = copy(
@@ -158,6 +160,8 @@ class DesktopConfigStore(private val configPath: Path) {
             reminderEnabled = parsed.reminderEnabled ?: false,
             reminderLeadMinutes = parsed.reminderLeadMinutes ?: DesktopConfig.DEFAULT_REMINDER_LEAD_MINUTES,
             marketIndexUrl = parsed.marketIndexUrl ?: DesktopConfig.DEFAULT_MARKET_INDEX_URL,
+            alwaysOnTop = parsed.alwaysOnTop ?: false,
+            compactPinMode = parsed.compactPinMode ?: false,
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -180,6 +184,8 @@ class DesktopConfigStore(private val configPath: Path) {
                 reminderEnabled = normalized.reminderEnabled,
                 reminderLeadMinutes = normalized.reminderLeadMinutes,
                 marketIndexUrl = normalized.marketIndexUrl,
+                alwaysOnTop = normalized.alwaysOnTop,
+                compactPinMode = normalized.compactPinMode,
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -218,5 +224,7 @@ class DesktopConfigStore(private val configPath: Path) {
         val reminderEnabled: Boolean? = null,
         val reminderLeadMinutes: Int? = null,
         val marketIndexUrl: String? = null,
+        val alwaysOnTop: Boolean? = null,
+        val compactPinMode: Boolean? = null,
     )
 }

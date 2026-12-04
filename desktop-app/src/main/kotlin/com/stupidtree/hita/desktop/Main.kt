@@ -19,6 +19,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.window.Window
@@ -58,6 +59,7 @@ fun main(args: Array<String>) {
     val uninstallSmoke = "--uninstall-smoke" in args
     val tabArg = argValue(args, "--tab")
     val panelArg = argValue(args, "--panel")
+    val compactPinArg = "--compact-pin" in args
     val closeAfterMillis = argValue(args, "--close-after")?.toLongOrNull()
 
     // 写最近一次 macOS 应用会话的诊断状态，不记录课表、帐号或本机路径。
@@ -138,10 +140,20 @@ fun main(args: Array<String>) {
     val loadedConfig = configLoad?.config ?: DesktopConfig()
     configLoad?.recoveredFromError?.let { startupErrors += it }
 
-    val activeTab = resolveInitialTab(tabArg, loadedConfig.lastTab)
+    val initialTab = resolveInitialTab(tabArg, loadedConfig.lastTab)
+    val initialPanelId = panelArg?.takeIf { id -> host.panelEntries().any { it.entry.id == id } }
+    val pinState = mutableStateOf(
+        DesktopWindowPinState.fromConfig(
+            config = loadedConfig,
+            initialTab = initialTab,
+            initialPanelId = initialPanelId,
+            forceCompactPin = compactPinArg,
+        ),
+    )
+    val activeTab = if (pinState.value.compactPinMode) DesktopConfig.TAB_TODAY else initialTab
     val activeTabState = mutableStateOf(activeTab)
     val selectedPanelIdState = mutableStateOf(
-        panelArg?.takeIf { id -> host.panelEntries().any { it.entry.id == id } },
+        if (pinState.value.compactPinMode) null else initialPanelId,
     )
     val persistedTabState = mutableStateOf(loadedConfig.lastTab)
     val themeModeState = mutableStateOf(loadedConfig.themeMode)
@@ -149,8 +161,8 @@ fun main(args: Array<String>) {
     val reminderEnabledState = mutableStateOf(loadedConfig.reminderEnabled)
     val reminderLeadMinutesState = mutableStateOf(loadedConfig.reminderLeadMinutes)
     val marketIndexUrlState = mutableStateOf(loadedConfig.marketIndexUrl)
-    val windowWidthState = mutableStateOf(loadedConfig.windowWidthDp)
-    val windowHeightState = mutableStateOf(loadedConfig.windowHeightDp)
+    val windowWidthState = mutableStateOf(pinState.value.normalBounds.widthDp)
+    val windowHeightState = mutableStateOf(pinState.value.normalBounds.heightDp)
     val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
     var activeWindowState: WindowState? = null
     val shortcutSignal = mutableStateOf<Pair<Int, TimetableShortcutAction>?>(null)
@@ -165,7 +177,8 @@ fun main(args: Array<String>) {
         "CONFIG_FILE ${configFile.absolutePath} exists=${configFile.isFile} " +
             "theme=${loadedConfig.themeMode.wireName} " +
             "size=${loadedConfig.windowWidthDp}x${loadedConfig.windowHeightDp} " +
-            "tab=$activeTab",
+            "tab=$activeTab alwaysOnTop=${pinState.value.alwaysOnTop} " +
+            "compactPin=${pinState.value.compactPinMode}",
     )
     println(
         "SMOKE_START app=$APP_NAME version=${BuildInfo.version} os=${DesktopPaths.detectOs()} " +
@@ -178,7 +191,9 @@ fun main(args: Array<String>) {
 
     fun currentPersistableConfig(): DesktopConfig {
         val ws = activeWindowState
+        val currentPin = pinState.value
         val widthDp = if (
+            !currentPin.compactPinMode &&
             ws != null &&
             ws.placement == WindowPlacement.Floating &&
             !ws.isMinimized &&
@@ -186,9 +201,10 @@ fun main(args: Array<String>) {
         ) {
             ws.size.width.value.roundToInt()
         } else {
-            windowWidthState.value
+            currentPin.normalBounds.widthDp
         }
         val heightDp = if (
+            !currentPin.compactPinMode &&
             ws != null &&
             ws.placement == WindowPlacement.Floating &&
             !ws.isMinimized &&
@@ -196,7 +212,7 @@ fun main(args: Array<String>) {
         ) {
             ws.size.height.value.roundToInt()
         } else {
-            windowHeightState.value
+            currentPin.normalBounds.heightDp
         }
         return DesktopConfig(
             themeMode = themeModeState.value,
@@ -207,6 +223,8 @@ fun main(args: Array<String>) {
             reminderEnabled = reminderEnabledState.value,
             reminderLeadMinutes = reminderLeadMinutesState.value,
             marketIndexUrl = marketIndexUrlState.value,
+            alwaysOnTop = currentPin.alwaysOnTop,
+            compactPinMode = currentPin.compactPinMode,
         ).normalized()
     }
 
@@ -236,9 +254,10 @@ fun main(args: Array<String>) {
     }
 
     application {
+        val initialWindowBounds = remember { pinState.value.activeBounds() }
         val windowState = rememberWindowState(
-            width = loadedConfig.windowWidthDp.dp,
-            height = loadedConfig.windowHeightDp.dp,
+            width = initialWindowBounds.widthDp.dp,
+            height = initialWindowBounds.heightDp.dp,
         )
         activeWindowState = windowState
 
@@ -246,8 +265,81 @@ fun main(args: Array<String>) {
         var windowVisible by remember { mutableStateOf(true) }
         var reopenRequest by remember { mutableStateOf(0) }
         var nextCourse by remember { mutableStateOf<String?>(null) }
+        var suppressResizeUntilNanos by remember { mutableStateOf(0L) }
         val timeline = remember(timetableState.value) { CourseReminderTimeline(timetableState.value.events) }
         val reminderDispatcher = remember { CourseReminderDispatcher() }
+
+        fun currentFloatingBounds(): DesktopWindowBounds? =
+            if (
+                windowState.placement == WindowPlacement.Floating &&
+                !windowState.isMinimized &&
+                windowState.size.width.isSpecified &&
+                windowState.size.height.isSpecified
+            ) {
+                DesktopWindowBounds(
+                    widthDp = windowState.size.width.value.roundToInt(),
+                    heightDp = windowState.size.height.value.roundToInt(),
+                )
+            } else {
+                null
+            }
+
+        fun applyPinState(
+            next: DesktopWindowPinState,
+            exitTabOverride: Int? = null,
+            exitPanelOverride: String? = null,
+        ) {
+            val wasCompact = pinState.value.compactPinMode
+            pinState.value = next
+            windowWidthState.value = next.normalBounds.widthDp
+            windowHeightState.value = next.normalBounds.heightDp
+            if (!wasCompact && next.compactPinMode) {
+                selectedPanelIdState.value = null
+                activeTabState.value = DesktopConfig.TAB_TODAY
+                suppressResizeUntilNanos = System.nanoTime() + 600_000_000L
+            } else if (wasCompact && !next.compactPinMode) {
+                val restoredTab = exitTabOverride ?: next.normalTab
+                val restoredPanel = if (exitTabOverride != null) exitPanelOverride else next.normalPanelId
+                selectedPanelIdState.value = restoredPanel
+                activeTabState.value = restoredTab
+                persistedTabState.value = restoredTab
+                suppressResizeUntilNanos = System.nanoTime() + 600_000_000L
+            }
+        }
+
+        fun toggleCompactPin(bringToFront: Boolean = false) {
+            val current = pinState.value
+            val currentNormalBounds = if (!current.compactPinMode) currentFloatingBounds() else null
+            val updated = current.toggleCompactPin(
+                currentBounds = currentNormalBounds,
+                currentTab = activeTabState.value,
+                currentPanelId = selectedPanelIdState.value,
+            )
+            applyPinState(updated)
+            if (bringToFront) {
+                windowState.isMinimized = false
+                windowVisible = true
+                reopenRequest++
+            }
+        }
+
+        fun setAlwaysOnTop(enabled: Boolean) {
+            pinState.value = pinState.value.setAlwaysOnTop(enabled)
+        }
+
+        fun selectTabFromUser(newTab: Int) {
+            if (pinState.value.compactPinMode) {
+                applyPinState(
+                    next = pinState.value.exitCompactPin(),
+                    exitTabOverride = newTab,
+                    exitPanelOverride = null,
+                )
+            } else {
+                selectedPanelIdState.value = null
+                activeTabState.value = newTab
+                persistedTabState.value = newTab
+            }
+        }
 
         fun quit() {
             tray?.close()
@@ -265,11 +357,22 @@ fun main(args: Array<String>) {
                         reopenRequest++
                     },
                     onQuit = { quit() },
+                    initialAlwaysOnTop = pinState.value.alwaysOnTop,
+                    initialCompactPinMode = pinState.value.compactPinMode,
+                    onToggleCompactPin = { toggleCompactPin(bringToFront = true) },
+                    onToggleAlwaysOnTop = { setAlwaysOnTop(!pinState.value.alwaysOnTop) },
                 )
                 tray = installed
                 onDispose { installed?.close() }
             }
             val installed = tray
+            val currentPin = pinState.value
+            LaunchedEffect(installed, currentPin.alwaysOnTop, currentPin.compactPinMode) {
+                installed?.updatePinState(
+                    alwaysOnTop = currentPin.alwaysOnTop,
+                    compactPinMode = currentPin.compactPinMode,
+                )
+            }
             val enabled = reminderEnabledState.value
             val lead = reminderLeadMinutesState.value
             LaunchedEffect(timeline, installed, enabled, lead) {
@@ -304,15 +407,18 @@ fun main(args: Array<String>) {
                         null
                     }
                 }.collect { size ->
-                    if (size != null) {
-                        windowWidthState.value = size.first
-                        windowHeightState.value = size.second
+                    if (size != null && System.nanoTime() >= suppressResizeUntilNanos) {
+                        val updated = pinState.value.recordWindowResized(size.first, size.second)
+                        pinState.value = updated
+                        windowWidthState.value = updated.normalBounds.widthDp
+                        windowHeightState.value = updated.normalBounds.heightDp
                     }
                 }
             }
 
             LaunchedEffect(Unit) {
                 snapshotFlow {
+                    val currentPin = pinState.value
                     DesktopConfig(
                         themeMode = themeModeState.value,
                         windowWidthDp = windowWidthState.value,
@@ -322,6 +428,8 @@ fun main(args: Array<String>) {
                         reminderEnabled = reminderEnabledState.value,
                         reminderLeadMinutes = reminderLeadMinutesState.value,
                         marketIndexUrl = marketIndexUrlState.value,
+                        alwaysOnTop = currentPin.alwaysOnTop,
+                        compactPinMode = currentPin.compactPinMode,
                     ).normalized()
                 }
                     .distinctUntilChanged()
@@ -340,8 +448,10 @@ fun main(args: Array<String>) {
         }
 
         val windowIcon = remember { loadDesktopWindowIcon() }
+        val activePinState = pinState.value
         Window(
             visible = windowVisible,
+            alwaysOnTop = activePinState.alwaysOnTop,
             onCloseRequest = {
                 if (!smoke && shouldHideToTray(closeToTrayState.value, tray != null)) {
                     windowVisible = false
@@ -349,7 +459,7 @@ fun main(args: Array<String>) {
                     quit()
                 }
             },
-            title = APP_NAME,
+            title = if (activePinState.compactPinMode) "$APP_NAME · 今日小窗" else APP_NAME,
             icon = windowIcon,
             state = windowState,
             onPreviewKeyEvent = { event ->
@@ -364,21 +474,19 @@ fun main(args: Array<String>) {
                     )
                     when (action) {
                         TimetableShortcutAction.SWITCH_TAB_TIMETABLE -> {
-                            selectedPanelIdState.value = null
-                            activeTabState.value = DesktopConfig.TAB_TIMETABLE
-                            persistedTabState.value = DesktopConfig.TAB_TIMETABLE
+                            selectTabFromUser(DesktopConfig.TAB_TIMETABLE)
                             true
                         }
                         TimetableShortcutAction.SWITCH_TAB_PLUGINS -> {
-                            selectedPanelIdState.value = null
-                            activeTabState.value = DesktopConfig.TAB_PLUGINS
-                            persistedTabState.value = DesktopConfig.TAB_PLUGINS
+                            selectTabFromUser(DesktopConfig.TAB_PLUGINS)
                             true
                         }
                         TimetableShortcutAction.SWITCH_TAB_TODAY -> {
-                            selectedPanelIdState.value = null
-                            activeTabState.value = DesktopConfig.TAB_TODAY
-                            persistedTabState.value = DesktopConfig.TAB_TODAY
+                            selectTabFromUser(DesktopConfig.TAB_TODAY)
+                            true
+                        }
+                        TimetableShortcutAction.TOGGLE_COMPACT_PIN -> {
+                            toggleCompactPin()
                             true
                         }
                         null -> false
@@ -399,11 +507,18 @@ fun main(args: Array<String>) {
                     window.requestFocus()
                 }
             }
-            LaunchedEffect(window) {
-                window.minimumSize = java.awt.Dimension(
-                    DesktopConfig.MIN_WINDOW_WIDTH_DP,
-                    DesktopConfig.MIN_WINDOW_HEIGHT_DP,
-                )
+            LaunchedEffect(window, activePinState.compactPinMode) {
+                val minBounds = activePinState.minimumWindowBounds()
+                window.minimumSize = java.awt.Dimension(minBounds.widthDp, minBounds.heightDp)
+                val target = activePinState.activeBounds()
+                if (windowState.placement == WindowPlacement.Floating && !windowState.isMinimized) {
+                    val curW = if (windowState.size.width.isSpecified) windowState.size.width.value.roundToInt() else -1
+                    val curH = if (windowState.size.height.isSpecified) windowState.size.height.value.roundToInt() else -1
+                    if (curW != target.widthDp || curH != target.heightDp) {
+                        suppressResizeUntilNanos = System.nanoTime() + 600_000_000L
+                        windowState.size = DpSize(target.widthDp.dp, target.heightDp.dp)
+                    }
+                }
             }
             DesktopTheme(themeMode = themeModeState.value) {
                 val snackbar = remember { SnackbarHostState() }
@@ -425,13 +540,17 @@ fun main(args: Array<String>) {
                         selectedTab = activeTabState.value,
                         selectedPanelId = selectedPanelIdState.value,
                         themeMode = themeModeState.value,
-                        onTabSelected = { newTab ->
-                            selectedPanelIdState.value = null
-                            activeTabState.value = newTab
-                            persistedTabState.value = newTab
-                        },
+                        onTabSelected = { newTab -> selectTabFromUser(newTab) },
                         onPanelSelected = { panelId ->
-                            selectedPanelIdState.value = panelId
+                            if (pinState.value.compactPinMode && panelId != null) {
+                                applyPinState(
+                                    next = pinState.value.exitCompactPin(),
+                                    exitTabOverride = pinState.value.normalTab,
+                                    exitPanelOverride = panelId,
+                                )
+                            } else {
+                                selectedPanelIdState.value = panelId
+                            }
                         },
                         onThemeModeChanged = { newMode ->
                             themeModeState.value = newMode
@@ -448,6 +567,10 @@ fun main(args: Array<String>) {
                         onMarketIndexUrlChanged = { marketIndexUrlState.value = it },
                         onPluginsChanged = { pluginRevision.value++ },
                         onTimetableChanged = { timetableState.value = it },
+                        alwaysOnTop = activePinState.alwaysOnTop,
+                        compactPinMode = activePinState.compactPinMode,
+                        onAlwaysOnTopChanged = { setAlwaysOnTop(it) },
+                        onToggleCompactPin = { toggleCompactPin() },
                         shortcutEvent = shortcutSignal.value,
                         modifier = Modifier.padding(innerPadding),
                     )
@@ -491,7 +614,8 @@ fun main(args: Array<String>) {
                     "SMOKE_FRAME title='${frame.title}' size=${frame.width}x${frame.height} " +
                         "bounds=${frame.bounds.x},${frame.bounds.y},${frame.bounds.width},${frame.bounds.height} " +
                         "screen=${java.awt.Toolkit.getDefaultToolkit().screenSize} " +
-                        "showing=${frame.isShowing} displayable=${frame.isDisplayable}",
+                        "showing=${frame.isShowing} displayable=${frame.isDisplayable} " +
+                        "alwaysOnTop=${frame.isAlwaysOnTop}",
                 )
 
                 val before = host.installedInfo()

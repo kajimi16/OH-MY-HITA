@@ -13,7 +13,7 @@ import java.time.temporal.TemporalAdjusters
 private const val MAX_TIMETABLE_WEEKS = 60
 
 internal fun shortcutSummaryText(modifier: String = desktopShortcutModifier()): String =
-    "快捷键：←/→ 切周 · T 回到本周 · ${modifier}I 导入课表 · ${modifier}1/2/3 切页 · F1/? 显示帮助"
+    "快捷键：←/→ 切周 · T 回到本周 · ${modifier}I 导入课表 · ${modifier}1/2/3 切页 · ${modifier}Shift+P 置顶小窗 · F1/? 显示帮助"
 
 /**
  * 课表总周次范围。
@@ -48,6 +48,7 @@ internal enum class TimetableShortcutAction {
     SWITCH_TAB_TIMETABLE,
     SWITCH_TAB_PLUGINS,
     SWITCH_TAB_TODAY,
+    TOGGLE_COMPACT_PIN,
     TOGGLE_SHORTCUT_HELP,
 }
 
@@ -151,6 +152,7 @@ internal fun resolveShortcutAction(
         primaryMod && key == Key.One -> return TimetableShortcutAction.SWITCH_TAB_TIMETABLE
         primaryMod && key == Key.Two -> return TimetableShortcutAction.SWITCH_TAB_PLUGINS
         primaryMod && key == Key.Three -> return TimetableShortcutAction.SWITCH_TAB_TODAY
+        primaryMod && isShiftPressed && key == Key.P -> return TimetableShortcutAction.TOGGLE_COMPACT_PIN
         key == Key.F1 || (key == Key.Slash && (primaryMod || isShiftPressed)) ->
             return TimetableShortcutAction.TOGGLE_SHORTCUT_HELP
     }
