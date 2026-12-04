@@ -6,6 +6,7 @@
 
 - **纯 JVM 零额外运行时依赖**：仅使用 JDK 17 标准库 `java.net.http.HttpClient` 与宿主暴露的 `:desktop-api`、`:core-api`、Gson 及 Compose Desktop 运行时（全部为 `compileOnly`，插件 JAR 绝不打包宿主类或 Compose 运行时）。
 - **系统浏览器 + Cookie 会话同步**：支持一键在系统默认浏览器打开深圳教务 / 统一身份认证（直连 `jw.hitsz.edu.cn` 与校外代理 `jw-hitsz-edu-cn.hitsz.edu.cn`），严格校验并清洗 Cookie（拦截 CRLF 注入与控制字符）。
+- **可选内嵌登录（macOS）**：默认包不变。见 [构建方式、会话隔离与平台回退](native/macos/README.md)。
 - **本地隔离凭据存储**：仅持久化至宿主分配的插件专属目录 `ctx.filesDir()/eas-session.json`，并收敛为仅当前用户可读写权限；支持一键「退出并清除凭据」。
 - **课表预览与幂等导入**：支持拉取学期列表、查看课程摘要与时间跨度，通过宿主 `DesktopTimetableImporter` 以「增量合并（UPSERT）」或「替换本学期」写入宿主 `TimetableStore` 并即时刷新「课表」与「今日日程」。
 

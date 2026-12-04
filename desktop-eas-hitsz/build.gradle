@@ -50,3 +50,37 @@ tasks.withType(Test).configureEach {
         exceptionFormat 'full'
     }
 }
+
+// Optional artifact only. The normal plugin and desktop distribution never compile or bundle a browser.
+def macLoginRequested = providers.gradleProperty('withMacEmbeddedEasLogin').map { it.toBoolean() }.orElse(false)
+if (macLoginRequested.get() && System.getProperty('os.name', '').toLowerCase().contains('mac')) {
+    def loginSource = layout.projectDirectory.file('native/macos/EmbeddedEasLogin.m')
+    def helper = layout.buildDirectory.file('optional-eas-login/hitsz-eas-webkit')
+    def compileHelper = tasks.register('compileMacEmbeddedEasLogin') {
+        inputs.file(loginSource)
+        outputs.file(helper)
+        doLast {
+            def out = helper.get().asFile
+            out.parentFile.mkdirs()
+            def slices = ['arm64', 'x86_64'].collect { arch ->
+                def slice = new File(temporaryDir, 'hitsz-eas-webkit-' + arch)
+                exec {
+                    commandLine 'xcrun', 'clang', '-O2', '-fobjc-arc', '-arch', arch, '-mmacosx-version-min=12.0',
+                        '-framework', 'AppKit', '-framework', 'WebKit',
+                        loginSource.asFile.absolutePath, '-o', slice.absolutePath
+                }
+                slice
+            }
+            exec {
+                commandLine 'xcrun', 'lipo', '-create', '-output', out.absolutePath, *slices.collect { it.absolutePath }
+            }
+            exec {
+                commandLine 'codesign', '--force', '--sign', '-', out.absolutePath
+            }
+        }
+    }
+    tasks.named('jar') {
+        dependsOn compileHelper
+        from(helper) { into 'native' }
+    }
+}
