@@ -29,4 +29,6 @@ data class InstalledUiPlugin(
     val requiresServices: Set<String>? = emptySet(),
     val requiresPlugins: List<UiPluginRequirement>? = emptyList(),
     val uiContract: UiPluginContract? = UiPluginContract(),
+    val container: UiContainerOptions? = null,
+    val containerPages: Map<String, UiContainerOptions>? = null,
 )

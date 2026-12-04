@@ -303,6 +303,7 @@ data class PresetTab(
     /** 仅影响底栏可见性；required 为 true 时不可被隐藏。 */
     val visible: Boolean? = null,
     val required: Boolean? = null,
+    val container: com.stupidtree.hitax.uiplugin.UiContainerOptions? = null,
 )
 
 /** 一站式预设：引用一组市场插件，不打包插件源码。 */

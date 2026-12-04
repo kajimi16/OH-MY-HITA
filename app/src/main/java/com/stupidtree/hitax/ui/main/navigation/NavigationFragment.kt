@@ -103,6 +103,12 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
                 ?.openSearch(requireContext(), null, submit = true)
         }
         
+        binding?.cardNotificationChannels?.setOnClickListener {
+            startActivity(Intent(
+                requireContext(), com.stupidtree.hitax.reminder.NotificationPreferencesActivity::class.java,
+            ))
+        }
+
         // 课程提醒开关
         val reminderStore = CourseReminderStore.getInstance(requireContext())
         fun updateReminderSubtitle() {

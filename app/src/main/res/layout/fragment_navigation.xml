@@ -869,6 +869,18 @@
                     android:layout_marginEnd="?attr/designSpacing"
                     android:background="?attr/colorPrimaryDisabled" />
 
+                <TextView
+                    android:id="@+id/card_notification_channels"
+                    android:layout_width="match_parent"
+                    android:layout_height="56dp"
+                    android:gravity="center_vertical"
+                    android:paddingStart="?attr/designSpacing"
+                    android:paddingEnd="?attr/designSpacing"
+                    android:background="?attr/selectableItemBackground"
+                    android:text="@string/host_notifications_title"
+                    android:textColor="?attr/textColorPrimary"
+                    android:textSize="16sp" />
+
                 <!-- 直播课全局开关 -->
                 <LinearLayout
                     android:id="@+id/card_live_course"

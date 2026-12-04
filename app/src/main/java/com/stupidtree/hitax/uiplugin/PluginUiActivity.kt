@@ -1,11 +1,16 @@
 package com.stupidtree.hitax.uiplugin
 
+import android.animation.ValueAnimator
+import android.content.Intent
 import android.graphics.Color
+import android.os.Build
+import android.view.View
+import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
+import com.stupidtree.hitax.market.PresetStateStore
+import com.stupidtree.hitax.ui.main.MainActivity
 import android.os.Bundle
 import android.util.Log
-import android.util.TypedValue
-import android.view.Gravity
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -57,10 +62,25 @@ class PluginUiActivity : AppCompatActivity() {
                 com.stupidtree.hitax.analytics.UsageEventAllowlist.PLUGIN_OPEN,
                 pluginId = id,
             )
+            val pageId = sequenceOf("pageId", "section", "target")
+                .mapNotNull(args::getString).firstOrNull { it.isNotBlank() }
+            val tabIds = record.mainTabs.orEmpty().map { it.id }.toSet()
+            val preset = PresetStateStore.tabs(this).let { tabs ->
+                tabs.firstOrNull { it.id == pageId && it.id in tabIds }?.container
+                    ?: tabs.firstOrNull { it.id == record.id || it.id in tabIds }?.container
+            }
+            val chrome = resolveUiContainer(
+                args.getString("title"), record.name.ifBlank { instance.displayName },
+                pageId?.let { record.containerPages?.get(it) }, preset, record.container,
+            )
             val content = instance.createView(this, host)
+            if (chrome.back != ContainerBack.DEFAULT) {
+                onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                    override fun handleOnBackPressed() = closeFromNavigation(chrome.back)
+                })
+            }
             val toolbar = Toolbar(this).apply {
-                title = args.getString("title")?.takeIf { it.isNotBlank() }
-                    ?: record.name.ifBlank { instance.displayName }
+                title = chrome.title
                 setTitleTextColor(
                     MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.DKGRAY)
                 )
@@ -74,7 +94,8 @@ class PluginUiActivity : AppCompatActivity() {
                         MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.DKGRAY),
                     )
                 }
-                setNavigationOnClickListener { finish() }
+                setNavigationContentDescription("返回")
+                setNavigationOnClickListener { closeFromNavigation(chrome.back) }
                 elevation = resources.displayMetrics.density * 1f
             }
             val root = LinearLayout(this).apply {
@@ -89,6 +110,7 @@ class PluginUiActivity : AppCompatActivity() {
                 addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             }
             setContentView(root)
+            animateEntry(root, chrome.transition)
         } catch (t: Throwable) {
             Log.e(TAG, "load ui plugin failed: $id", t)
             // 坏插件不应反复拖垮入口：停用后下次直接回退内置页面。
@@ -96,6 +118,35 @@ class PluginUiActivity : AppCompatActivity() {
             Toast.makeText(this, "插件加载失败，已停用：${t.message}", Toast.LENGTH_LONG).show()
             finish()
         }
+    }
+
+    private fun closeFromNavigation(back: ContainerBack) {
+        when (back) {
+            ContainerBack.DEFAULT -> finish()
+            ContainerBack.CONFIRM -> {
+                if (isFinishing || isDestroyed) return
+                if (exitDialog?.isShowing == true) return
+                exitDialog = AlertDialog.Builder(this)
+                    .setTitle("离开插件页面？")
+                    .setNegativeButton("继续使用", null)
+                    .setPositiveButton("离开") { _, _ -> finish() }
+                    .show()
+            }
+            ContainerBack.HOME -> {
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                finish()
+            }
+        }
+    }
+
+    private var exitDialog: AlertDialog? = null
+
+    private fun animateEntry(root: View, transition: ContainerTransition) {
+        if (transition == ContainerTransition.DEFAULT || transition == ContainerTransition.NONE) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) return
+        root.alpha = 0f
+        if (transition == ContainerTransition.SLIDE) root.translationX = resources.displayMetrics.density * 24f
+        root.animate().alpha(1f).translationX(0f).setDuration(180).start()
     }
 
     private val args: android.os.Bundle by lazy {
@@ -116,6 +167,7 @@ class PluginUiActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        exitDialog?.dismiss()
         runCatching { plugin?.onDestroy() }
         super.onDestroy()
     }

@@ -2833,6 +2833,11 @@ private fun MorePage(
         Spacer(Modifier.height(8.dp))
         MoreGroup("设置") {
             if (feedback != null) MoreFeedbackSettings(feedback)
+            MoreRow("通知渠道", "课程、成绩与待办通知的声音和震动", R.drawable.ic_baseline_access_alarm_24) {
+                context.startActivity(android.content.Intent(
+                    context, com.stupidtree.hitax.reminder.NotificationPreferencesActivity::class.java,
+                ))
+            }
             MoreToggleRow(
                 "课程提醒",
                 reminderSummary(),

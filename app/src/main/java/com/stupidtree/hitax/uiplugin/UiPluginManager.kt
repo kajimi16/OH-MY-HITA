@@ -284,6 +284,8 @@ class UiPluginManager(private val context: Context) {
         val requiresServices: Set<String> = emptySet(),
         val requiresPlugins: List<UiPluginRequirement> = emptyList(),
         val uiContract: UiPluginContract = UiPluginContract(),
+        val container: UiContainerOptions? = null,
+        val containerPages: Map<String, UiContainerOptions> = emptyMap(),
     )
 
     enum class DependencyIssueKind { MISSING_SERVICE, MISSING_PLUGIN, OPTIONAL_PLUGIN, PRESET_UNVERIFIED }
@@ -392,6 +394,8 @@ class UiPluginManager(private val context: Context) {
                 requiresServices = meta.requiresServices,
                 requiresPlugins = meta.requiresPlugins,
                 uiContract = meta.uiContract,
+                container = meta.container,
+                containerPages = meta.containerPages,
                 mainTabs = meta.mainTabs.ifEmpty {
                     if (com.stupidtree.hita.api.RuntimeUiService.CAP_MAIN_TAB in meta.capabilities) {
                         listOf(
@@ -511,6 +515,8 @@ class UiPluginManager(private val context: Context) {
                         layoutVersion = contract.get("layoutVersion")?.asInt,
                     )
                 } ?: UiPluginContract(),
+                container = uiContainerFromJson(obj.get("container")),
+                containerPages = uiContainerPagesFromJson(obj.get("containerPages")),
                 mainTabs = obj.getAsJsonArray("mainTabs")
                     ?.mapNotNull { element ->
                         runCatching {

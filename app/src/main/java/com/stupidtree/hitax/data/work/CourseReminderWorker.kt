@@ -2,7 +2,6 @@ package com.stupidtree.hitax.data.work
 
 import com.stupidtree.hitax.HitaServices
 import android.app.Application
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -12,6 +11,8 @@ import androidx.core.app.NotificationCompat
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.stupidtree.hitax.R
+import com.stupidtree.hitax.reminder.HostNotice
+import com.stupidtree.hitax.reminder.HostNotificationChannels
 import com.stupidtree.hitax.data.source.preference.CourseReminderStore
 import com.stupidtree.hitax.ui.main.MainActivity
 import com.stupidtree.hitax.utils.TimeTools
@@ -85,7 +86,6 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
 
     private fun sendNotification(event: com.stupidtree.hitax.data.model.timetable.EventItem) {
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        ensureChannel(manager)
 
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
             flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -106,7 +106,7 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
             append(" 即将开始")
         }
 
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+        val notification = HostNotificationChannels.builder(applicationContext, HostNotice.COURSE)
             .setSmallIcon(R.drawable.ic_nav_today)
             .setContentTitle(title)
             .setContentText(content)
@@ -124,7 +124,6 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
         minutes: Int,
     ) {
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        ensureChannel(manager)
 
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
             flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -142,7 +141,7 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
             if (!event.place.isNullOrBlank()) append(" @ ${event.place}")
             append(" 将在 ${minutes}分钟后结束")
         }
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+        val notification = HostNotificationChannels.builder(applicationContext, HostNotice.COURSE)
             .setSmallIcon(R.drawable.ic_nav_today)
             .setContentTitle("⏰ 即将下课")
             .setContentText(content)
@@ -152,21 +151,6 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .build()
         manager.notify(requestCode, notification)
-    }
-
-    private fun ensureChannel(manager: NotificationManager) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "课程提醒",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "在课程开始前或结束前提醒"
-                enableVibration(true)
-                vibrationPattern = longArrayOf(0, 500, 200, 500)
-            }
-            manager.createNotificationChannel(channel)
-        }
     }
 
     private fun getSentReminders(): Set<String> {
@@ -194,7 +178,6 @@ class CourseReminderWorker(appContext: Context, params: WorkerParameters) : Work
     companion object {
         // 一次性任务和周期任务可能同时运行；同进程串行读写已发送记录。
         private val reminderLock = Any()
-        private const val CHANNEL_ID = "course_reminder"
         private const val SP_NAME = "course_reminder_sent"
         private const val KEY_SENT_IDS = "sent_ids"
         private const val KEY_DATE = "date"
