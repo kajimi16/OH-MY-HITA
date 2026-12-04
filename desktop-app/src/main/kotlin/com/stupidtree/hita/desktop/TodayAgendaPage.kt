@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,12 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.Button
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -286,6 +291,32 @@ private fun formatAgendaDue(
     }
 }
 
+private const val COMPACT_URGENT_DDL_PREVIEW_LIMIT = 3
+
+/**
+ * 紧凑置顶小窗中的 DDL 紧急度排序：已逾期 > 进行中 > 待完成 > 已完成，同级别按截止时间升序。
+ */
+internal fun prioritizeAgendaEntriesForCompact(
+    entries: List<TodayAgendaEntry>,
+): List<TodayAgendaEntry> = entries.sortedWith(
+    compareBy<TodayAgendaEntry> { urgencyRank(it.effectiveStatus) }
+        .thenBy { it.item.dueMillis }
+        .thenBy { it.item.id }
+        .thenBy { it.pluginId },
+)
+
+internal fun selectCompactUrgentAgendaEntries(
+    entries: List<TodayAgendaEntry>,
+    maxCount: Int = COMPACT_URGENT_DDL_PREVIEW_LIMIT,
+): List<TodayAgendaEntry> = prioritizeAgendaEntriesForCompact(entries).take(maxCount.coerceAtLeast(0))
+
+private fun urgencyRank(status: DesktopAgendaStatus): Int = when (status) {
+    DesktopAgendaStatus.OVERDUE -> 0
+    DesktopAgendaStatus.IN_PROGRESS -> 1
+    DesktopAgendaStatus.PENDING -> 2
+    DesktopAgendaStatus.DONE -> 3
+}
+
 @Composable
 internal fun TodayAgendaPage(
     all: TimetableBundle,
@@ -294,6 +325,10 @@ internal fun TodayAgendaPage(
     nowMillis: Long,
     onJumpToTimetable: () -> Unit,
     onJumpToPlugins: () -> Unit,
+    alwaysOnTop: Boolean = false,
+    compactPinMode: Boolean = false,
+    onToggleAlwaysOnTop: () -> Unit = {},
+    onToggleCompactPin: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val snapshot = remember(all, preferredTimetableId, contributedAgenda, nowMillis) {
@@ -303,6 +338,18 @@ internal fun TodayAgendaPage(
             contributedAgenda = contributedAgenda,
             nowMillis = nowMillis,
         )
+    }
+    if (compactPinMode) {
+        CompactTodayAgendaContent(
+            snapshot = snapshot,
+            alwaysOnTop = alwaysOnTop,
+            onToggleAlwaysOnTop = onToggleAlwaysOnTop,
+            onExitCompactPin = onToggleCompactPin,
+            onJumpToTimetable = onJumpToTimetable,
+            onJumpToPlugins = onJumpToPlugins,
+            modifier = modifier,
+        )
+        return
     }
     val mutedColor = MaterialTheme.colors.onSurface.copy(alpha = 0.68f)
     val borderColor = MaterialTheme.colors.onSurface.copy(alpha = 0.16f)
@@ -319,13 +366,15 @@ internal fun TodayAgendaPage(
                 .border(1.dp, borderColor, RoundedCornerShape(8.dp))
                 .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     "${snapshot.dateLabel} · ${snapshot.weekdayLabel}",
                     style = MaterialTheme.typography.h6,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 val tableMeta = buildString {
                     append(snapshot.timetableName ?: "尚未导入课表")
@@ -340,8 +389,22 @@ internal fun TodayAgendaPage(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            OutlinedButton(onClick = onJumpToTimetable) {
-                Text("查看课表")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onToggleCompactPin,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("置顶今日小窗", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onJumpToTimetable,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("查看课表", maxLines = 1)
+                }
             }
         }
 
@@ -630,9 +693,422 @@ private fun TodayAgendaItemCard(
 }
 
 @Composable
-private fun StatusPill(text: String, accent: Color) {
-    Box(
+private fun CompactTodayAgendaContent(
+    snapshot: TodayAgendaSnapshot,
+    alwaysOnTop: Boolean,
+    onToggleAlwaysOnTop: () -> Unit,
+    onExitCompactPin: () -> Unit,
+    onJumpToTimetable: () -> Unit,
+    onJumpToPlugins: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val mutedColor = MaterialTheme.colors.onSurface.copy(alpha = 0.72f)
+    val secondaryBodyColor = MaterialTheme.colors.onSurface.copy(alpha = 0.84f)
+    val borderColor = MaterialTheme.colors.onSurface.copy(alpha = 0.18f)
+    var showAllDdls by remember { mutableStateOf(false) }
+    val prioritizedAgenda = remember(snapshot.agendaEntries) {
+        prioritizeAgendaEntriesForCompact(snapshot.agendaEntries)
+    }
+    val visibleAgenda = remember(prioritizedAgenda, showAllDdls) {
+        if (showAllDdls) prioritizedAgenda else prioritizedAgenda.take(COMPACT_URGENT_DDL_PREVIEW_LIMIT)
+    }
+
+    Column(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // 固定顶栏：确保「退出置顶小窗」与置顶状态始终一键可达，无需滚动。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colors.surface, RoundedCornerShape(8.dp))
+                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "今日日程",
+                        style = MaterialTheme.typography.subtitle1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${snapshot.dateLabel} · ${snapshot.weekdayLabel}",
+                        style = MaterialTheme.typography.caption,
+                        color = mutedColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(
+                    onClick = onExitCompactPin,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        "退出置顶小窗",
+                        style = MaterialTheme.typography.caption,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val pinAccent = if (alwaysOnTop) {
+                    MaterialTheme.colors.primary
+                } else {
+                    MaterialTheme.colors.onSurface.copy(alpha = 0.58f)
+                }
+                StatusPill(
+                    text = if (alwaysOnTop) "置顶中" else "未置顶",
+                    accent = pinAccent,
+                    modifier = Modifier.clickable(onClick = onToggleAlwaysOnTop),
+                )
+                Text(
+                    buildString {
+                        append(snapshot.timetableName ?: "未导入课表")
+                        append(" · ")
+                        append(snapshot.weekLabel)
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.caption,
+                    color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "课表",
+                    style = MaterialTheme.typography.caption,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colors.primary,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clickable(onClick = onJumpToTimetable)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            // 1. 当前 / 下一节倒计时高亮卡片
+            val highlight = snapshot.highlight
+            val highlightAccent = when {
+                highlight == null -> MaterialTheme.colors.onSurface.copy(alpha = 0.45f)
+                highlight.isOngoing -> MaterialTheme.colors.secondary
+                else -> MaterialTheme.colors.primary
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (highlight != null) highlightAccent.copy(alpha = 0.12f)
+                        else MaterialTheme.colors.onSurface.copy(alpha = 0.05f),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .border(
+                        1.dp,
+                        if (highlight != null) highlightAccent.copy(alpha = 0.42f) else borderColor,
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (highlight != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusPill(text = highlight.badge, accent = highlightAccent)
+                        Text(
+                            highlight.timeRangeLabel,
+                            style = MaterialTheme.typography.caption,
+                            color = secondaryBodyColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        highlight.title,
+                        style = MaterialTheme.typography.subtitle1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        highlight.subtitle,
+                        style = MaterialTheme.typography.body2,
+                        color = secondaryBodyColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(
+                        if (snapshot.courses.isEmpty()) "今日无安排课程" else "今日课程已全部结束",
+                        style = MaterialTheme.typography.subtitle2,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (snapshot.courses.isEmpty()) {
+                            "点击上方「课表」可导入课表或新建今日日程。"
+                        } else {
+                            "今日共完成 ${snapshot.courses.size} 项课程，可关注下方待办 DDL。"
+                        },
+                        style = MaterialTheme.typography.caption,
+                        color = mutedColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // 2. 紧凑今日时间线
+            CompactSectionHeader(
+                title = "今日课程",
+                countLabel = "${snapshot.courses.size} 项",
+            )
+            if (snapshot.courses.isEmpty()) {
+                EmptySectionBox(
+                    text = "今日暂无课程安排",
+                    borderColor = borderColor,
+                    mutedColor = mutedColor,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (course in snapshot.courses) {
+                        CompactTodayCourseRow(
+                            course = course,
+                            borderColor = borderColor,
+                            mutedColor = mutedColor,
+                            onClick = onJumpToTimetable,
+                        )
+                    }
+                }
+            }
+
+            // 3. 紧急插件 DDL 优先区
+            val hasMoreDdls = prioritizedAgenda.size > COMPACT_URGENT_DDL_PREVIEW_LIMIT
+            CompactSectionHeader(
+                title = "紧急 DDL",
+                countLabel = "${prioritizedAgenda.size} 项",
+                actionLabel = when {
+                    hasMoreDdls -> if (showAllDdls) "收起" else "展开全部"
+                    prioritizedAgenda.isEmpty() -> "管理插件"
+                    else -> null
+                },
+                onAction = when {
+                    hasMoreDdls -> ({ showAllDdls = !showAllDdls })
+                    prioritizedAgenda.isEmpty() -> onJumpToPlugins
+                    else -> null
+                },
+            )
+            if (visibleAgenda.isEmpty()) {
+                EmptySectionBox(
+                    text = "暂无插件待办 DDL",
+                    borderColor = borderColor,
+                    mutedColor = mutedColor,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (entry in visibleAgenda) {
+                        CompactTodayAgendaRow(
+                            entry = entry,
+                            borderColor = borderColor,
+                            mutedColor = mutedColor,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactSectionHeader(
+    title: String,
+    countLabel: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val mutedColor = MaterialTheme.colors.onSurface.copy(alpha = 0.72f)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.subtitle2,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+        Text(
+            countLabel,
+            style = MaterialTheme.typography.caption,
+            color = mutedColor,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (actionLabel != null && onAction != null) {
+            Text(
+                actionLabel,
+                style = MaterialTheme.typography.caption,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colors.primary,
+                maxLines = 1,
+                modifier = Modifier
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactTodayCourseRow(
+    course: TodayCourseItem,
+    borderColor: Color,
+    mutedColor: Color,
+    onClick: () -> Unit,
+) {
+    val accent = when (course.status) {
+        TodayCourseStatus.ONGOING -> MaterialTheme.colors.secondary
+        TodayCourseStatus.UPCOMING -> MaterialTheme.colors.primary
+        TodayCourseStatus.FINISHED -> MaterialTheme.colors.onSurface.copy(alpha = 0.45f)
+    }
+    val cardBg = if (course.status == TodayCourseStatus.ONGOING) {
+        accent.copy(alpha = 0.10f)
+    } else {
+        MaterialTheme.colors.surface
+    }
+    val titleColor = if (course.status == TodayCourseStatus.FINISHED) {
+        mutedColor
+    } else {
+        MaterialTheme.colors.onSurface
+    }
+    Column(
         modifier = Modifier
+            .fillMaxWidth()
+            .background(cardBg, RoundedCornerShape(6.dp))
+            .border(
+                1.dp,
+                if (course.status == TodayCourseStatus.ONGOING) accent.copy(alpha = 0.45f) else borderColor,
+                RoundedCornerShape(6.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                course.event.name,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.body2,
+                fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            StatusPill(text = course.statusLabel, accent = accent)
+        }
+        val meta = listOfNotNull(
+            course.timeRangeLabel,
+            course.periodLabel,
+            course.event.place?.takeIf { it.isNotBlank() },
+            course.detailHint,
+        ).joinToString(" · ")
+        Text(
+            meta,
+            style = MaterialTheme.typography.caption,
+            color = mutedColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun CompactTodayAgendaRow(
+    entry: TodayAgendaEntry,
+    borderColor: Color,
+    mutedColor: Color,
+) {
+    val accent = when (entry.effectiveStatus) {
+        DesktopAgendaStatus.OVERDUE -> MaterialTheme.colors.error
+        DesktopAgendaStatus.IN_PROGRESS -> MaterialTheme.colors.secondary
+        DesktopAgendaStatus.PENDING -> MaterialTheme.colors.primary
+        DesktopAgendaStatus.DONE -> MaterialTheme.colors.onSurface.copy(alpha = 0.45f)
+    }
+    val cardBorder = if (entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) {
+        MaterialTheme.colors.error.copy(alpha = 0.45f)
+    } else {
+        borderColor
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colors.surface, RoundedCornerShape(6.dp))
+            .border(1.dp, cardBorder, RoundedCornerShape(6.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                entry.item.title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.body2,
+                fontWeight = FontWeight.SemiBold,
+                color = if (entry.effectiveStatus == DesktopAgendaStatus.DONE) mutedColor else MaterialTheme.colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            StatusPill(text = entry.statusLabel, accent = accent)
+        }
+        Text(
+            "${entry.item.sourceLabel} · ${entry.dueLabel}",
+            style = MaterialTheme.typography.caption,
+            color = if (entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) MaterialTheme.colors.error else mutedColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StatusPill(
+    text: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
             .background(accent.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
             .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
             .padding(horizontal = 8.dp, vertical = 2.dp),

@@ -36,6 +36,8 @@ internal fun DesktopReminderSettings(
     onCloseToTrayChanged: (Boolean) -> Unit,
     onReminderEnabledChanged: (Boolean) -> Unit,
     onReminderLeadChanged: (Int) -> Unit,
+    alwaysOnTop: Boolean = false,
+    onAlwaysOnTopChanged: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var leadMenu by remember { mutableStateOf(false) }
@@ -47,6 +49,21 @@ internal fun DesktopReminderSettings(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("窗口始终置顶（Always-on-Top）")
+                        Text(
+                            if (alwaysOnTop) "主窗口或今日小窗将保持悬浮在其他窗口之上"
+                            else "开启后窗口保持置顶（无系统托盘环境也可使用）",
+                            style = MaterialTheme.typography.caption,
+                        )
+                    }
+                    Switch(
+                        checked = alwaysOnTop,
+                        onCheckedChange = onAlwaysOnTopChanged,
+                        modifier = Modifier.semantics { contentDescription = "窗口始终置顶" },
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("关闭窗口时驻留托盘")

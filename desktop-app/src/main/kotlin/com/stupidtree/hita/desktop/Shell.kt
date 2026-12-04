@@ -121,6 +121,10 @@ internal fun Shell(
     onMarketIndexUrlChanged: (String) -> Unit = {},
     onPluginsChanged: () -> Unit,
     onTimetableChanged: (TimetableBundle) -> Unit,
+    alwaysOnTop: Boolean = false,
+    compactPinMode: Boolean = false,
+    onAlwaysOnTopChanged: (Boolean) -> Unit = {},
+    onToggleCompactPin: () -> Unit = {},
     shortcutEvent: Pair<Int, TimetableShortcutAction>? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -238,6 +242,24 @@ internal fun Shell(
         }
     }
 
+    if (compactPinMode) {
+        Box(modifier = modifier.fillMaxSize().padding(10.dp)) {
+            TodayAgendaPage(
+                all = timetable,
+                preferredTimetableId = activeTimetableId,
+                contributedAgenda = contributedAgenda,
+                nowMillis = clockMillis,
+                onJumpToTimetable = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
+                onJumpToPlugins = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
+                alwaysOnTop = alwaysOnTop,
+                compactPinMode = true,
+                onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
+                onToggleCompactPin = onToggleCompactPin,
+            )
+        }
+        return
+    }
+
     Column(
         modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -248,18 +270,34 @@ internal fun Shell(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(APP_NAME, style = MaterialTheme.typography.h4, fontWeight = FontWeight.SemiBold)
+                Text(
+                    APP_NAME,
+                    style = MaterialTheme.typography.h4,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Desktop API v$DESKTOP_API_VERSION",
                     style = MaterialTheme.typography.body2,
                     color = mutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                TextButton(onClick = { showSettings = true }) { Text("设置") }
+                TextButton(onClick = { onAlwaysOnTopChanged(!alwaysOnTop) }) {
+                    Text(
+                        if (alwaysOnTop) "已置顶" else "置顶",
+                        fontWeight = if (alwaysOnTop) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (alwaysOnTop) MaterialTheme.colors.primary else mutedColor,
+                        maxLines = 1,
+                    )
+                }
+                TextButton(onClick = { showSettings = true }) { Text("设置", maxLines = 1) }
                 Text(
                     if (themeMode.isDark) "深色主题" else "浅色主题",
                     style = MaterialTheme.typography.body2,
@@ -324,6 +362,10 @@ internal fun Shell(
                     nowMillis = clockMillis,
                     onJumpToTimetable = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
                     onJumpToPlugins = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
+                    alwaysOnTop = alwaysOnTop,
+                    compactPinMode = false,
+                    onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
+                    onToggleCompactPin = onToggleCompactPin,
                 )
                 tab == DesktopConfig.TAB_TIMETABLE -> TimetablePage(
                     all = timetable,
@@ -389,6 +431,8 @@ internal fun Shell(
             onCloseToTrayChanged = onCloseToTrayChanged,
             onReminderEnabledChanged = onReminderEnabledChanged,
             onReminderLeadChanged = onReminderLeadChanged,
+            alwaysOnTop = alwaysOnTop,
+            onAlwaysOnTopChanged = onAlwaysOnTopChanged,
             onDismiss = { showSettings = false },
         )
     }
