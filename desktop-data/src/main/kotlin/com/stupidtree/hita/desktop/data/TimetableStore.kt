@@ -39,7 +39,13 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
 
     @Synchronized
     fun save(bundle: TimetableBundle) {
-        save(bundle.snapshot, bundle.subjects, bundle.events)
+        save(bundle.snapshot, bundle.subjects, bundle.events, bundle.eventDetails)
+    }
+
+    @Synchronized
+    fun update(transform: (TimetableBundle) -> TimetableBundle): TimetableBundle {
+        save(transform(load()))
+        return load()
     }
 
     @Synchronized
@@ -47,6 +53,7 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
         snapshot: TimetableSnapshotDto,
         subjects: List<SubjectDto> = emptyList(),
         events: List<EventDto> = emptyList(),
+        eventDetails: Map<String, DesktopEventDetails> = emptyMap(),
     ) {
         val previousAutoCommit = connection.autoCommit
         connection.autoCommit = false
@@ -59,6 +66,19 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
             insertTimetables(snapshot.timetables)
             insertSubjects(subjects)
             insertEvents(events)
+            if (eventDetails.isNotEmpty()) {
+                connection.prepareStatement(
+                    "INSERT INTO desktop_event_details(event_id, note, manual) VALUES (?, ?, ?)",
+                ).use { statement ->
+                    eventDetails.forEach { (id, details) ->
+                        statement.setString(1, id)
+                        statement.setString(2, details.note)
+                        statement.setBoolean(3, details.manual)
+                        statement.addBatch()
+                    }
+                    statement.executeBatch()
+                }
+            }
             connection.commit()
         } catch (t: Throwable) {
             runCatching { connection.rollback() }
@@ -73,6 +93,7 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
         snapshot = loadSnapshot(),
         subjects = loadSubjects(),
         events = loadEvents(),
+        eventDetails = loadEventDetails(),
     )
 
     @Synchronized
@@ -187,6 +208,18 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
         return result
     }
 
+    private fun loadEventDetails(): Map<String, DesktopEventDetails> =
+        connection.prepareStatement("SELECT event_id, note, manual FROM desktop_event_details").use { statement ->
+            statement.executeQuery().use { rs ->
+                buildMap {
+                    while (rs.next()) {
+                        put(rs.getString("event_id"), DesktopEventDetails(rs.getString("note"), rs.getBoolean("manual")))
+                    }
+                }
+            }
+        }
+
+    @Synchronized
     override fun close() {
         connection.close()
     }
@@ -257,6 +290,17 @@ class TimetableStore(private val databasePath: Path) : AutoCloseable {
                     color INTEGER NOT NULL,
                     FOREIGN KEY(timetable_id) REFERENCES timetables(id) ON DELETE CASCADE,
                     FOREIGN KEY(subject_id) REFERENCES subjects(id) ON DELETE SET NULL
+                )
+                """.trimIndent(),
+            )
+            // 加法表：旧 v1 课表数据库可直接打开；共享 DTO 与版本保持不变。
+            statement.execute(
+                """
+                CREATE TABLE IF NOT EXISTS desktop_event_details (
+                    event_id TEXT PRIMARY KEY,
+                    note TEXT NOT NULL,
+                    manual INTEGER NOT NULL,
+                    FOREIGN KEY(event_id) REFERENCES events(id) ON DELETE CASCADE
                 )
                 """.trimIndent(),
             )

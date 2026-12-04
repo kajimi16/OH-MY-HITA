@@ -2,6 +2,7 @@ package com.stupidtree.hita.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +48,7 @@ import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopThemeMode
+import com.stupidtree.hita.desktop.data.DesktopTimetableActions
 import com.stupidtree.hita.desktop.data.TimetableBundle
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
@@ -60,6 +63,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Properties
+import java.util.UUID
 
 internal const val APP_NAME = "OH-MY-HITA Desktop"
 
@@ -105,6 +109,8 @@ internal fun Shell(
     var showSettings by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var savingTimetable by remember { mutableStateOf(false) }
+    var activeTimetableId by remember { mutableStateOf<String?>(null) }
     val installed = remember(revision) { host.installedInfo() }
     val scope = rememberCoroutineScope()
     val mutedColor = mutedTextColor()
@@ -137,6 +143,7 @@ internal fun Shell(
                 val refreshed = withContext(Dispatchers.IO) {
                     runCatching { store.load() }.getOrDefault(outcome.bundle)
                 }
+                activeTimetableId = outcome.timetableId
                 onTimetableChanged(refreshed)
                 snackbar.showSnackbar(
                     "已导入 ${outcome.timetableName}：新增 ${outcome.addedEvents}、更新 ${outcome.updatedEvents}、跳过重复 ${outcome.skippedDuplicates}",
@@ -144,6 +151,38 @@ internal fun Shell(
             }.onFailure {
                 snackbar.showSnackbar("导入失败：${it.message ?: it.javaClass.simpleName}")
             }
+        }
+    }
+
+    fun updateTimetable(
+        success: String,
+        selectId: String?,
+        transform: (TimetableBundle) -> TimetableBundle,
+    ) {
+        if (store == null || savingTimetable || importing) return
+        savingTimetable = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { store.update(transform) } }
+            savingTimetable = false
+            result.onSuccess { updated ->
+                if (selectId != null) activeTimetableId = selectId
+                onTimetableChanged(updated)
+                snackbar.showSnackbar(success)
+            }.onFailure { snackbar.showSnackbar(it.message ?: "课表修改失败") }
+        }
+    }
+
+    fun exportTimetable(id: String, format: String) {
+        val label = timetable.snapshot.timetables.firstOrNull { it.id == id }?.name ?: "课表"
+        val target = pickExportTarget(label, format) ?: return
+        savingTimetable = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { exportTimetableFile(timetable, target, id, overwrite = false) }
+            }
+            savingTimetable = false
+            result.onSuccess { snackbar.showSnackbar("已导出 ${target.name}") }
+                .onFailure { snackbar.showSnackbar("导出失败：${it.message ?: "写入失败"}") }
         }
     }
 
@@ -208,9 +247,14 @@ internal fun Shell(
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (tab) {
                 DesktopConfig.TAB_TIMETABLE -> TimetablePage(
-                    bundle = timetable,
+                    all = timetable,
+                    preferredId = activeTimetableId,
                     storeAvailable = store != null,
                     importing = importing,
+                    saving = savingTimetable,
+                    onSelect = { activeTimetableId = it },
+                    onUpdate = ::updateTimetable,
+                    onExport = ::exportTimetable,
                     shortcutEvent = shortcutEvent,
                     onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
                 )
@@ -284,17 +328,39 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 private fun TimetablePage(
-    bundle: TimetableBundle,
+    all: TimetableBundle,
+    preferredId: String?,
     storeAvailable: Boolean,
     importing: Boolean,
+    saving: Boolean,
+    onSelect: (String) -> Unit,
+    onUpdate: (String, String?, (TimetableBundle) -> TimetableBundle) -> Unit,
+    onExport: (String, String) -> Unit,
     shortcutEvent: Pair<Int, TimetableShortcutAction>?,
     onImportClick: () -> Unit,
 ) {
     val mutedColor = mutedTextColor()
-    val selected = bundle.snapshot.timetables.firstOrNull()
+    val selected = DesktopTimetableActions.select(all, preferredId)
+    val bundle = remember(all, selected?.id) {
+        selected?.let { DesktopTimetableActions.filterTo(all, it.id) } ?: emptyTimetableBundle()
+    }
     val periods = selected?.periods?.takeIf { it.isNotEmpty() } ?: TimetableDefaults.periods()
-    val timetableKey = selected?.id to bundle.events.size
-    var activeWeek by remember(timetableKey) { mutableStateOf(initialWeekFor(bundle)) }
+    var activeWeek by remember(selected?.id) { mutableStateOf(initialWeekFor(bundle)) }
+    var exportMenu by remember { mutableStateOf(false) }
+    var timetableMenu by remember { mutableStateOf(false) }
+    var eventMenu by remember { mutableStateOf(false) }
+    var creatingTable by remember { mutableStateOf(false) }
+    var deletingTable by remember { mutableStateOf(false) }
+    var creatingEvent by remember(selected?.id) { mutableStateOf(false) }
+    var detailId by remember(selected?.id) { mutableStateOf<String?>(null) }
+    var editId by remember(selected?.id) { mutableStateOf<String?>(null) }
+    var deleteId by remember(selected?.id) { mutableStateOf<String?>(null) }
+    var overlapping by remember(selected?.id) { mutableStateOf<List<EventDto>>(emptyList()) }
+    val busy = importing || saving
+    val editable = storeAvailable && !busy
+    val weeklyEvents = remember(bundle.events, activeWeek) {
+        bundle.events.filter { it.from < activeWeek.endMillis && it.to > activeWeek.startMillis }
+    }
     var weekMenuExpanded by remember { mutableStateOf(false) }
     var showShortcuts by remember { mutableStateOf(false) }
     val weekRange = remember(bundle) { weekRangeFor(bundle) }
@@ -305,7 +371,7 @@ private fun TimetablePage(
             TimetableShortcutAction.PREV_WEEK -> activeWeek = activeWeek.shiftWeeks(-1)
             TimetableShortcutAction.NEXT_WEEK -> activeWeek = activeWeek.shiftWeeks(1)
             TimetableShortcutAction.TODAY -> activeWeek = weekWindowAt(System.currentTimeMillis())
-            TimetableShortcutAction.IMPORT_ICS -> if (storeAvailable && !importing) onImportClick()
+            TimetableShortcutAction.IMPORT_ICS -> if (editable) onImportClick()
             TimetableShortcutAction.TOGGLE_SHORTCUT_HELP -> showShortcuts = !showShortcuts
             else -> Unit
         }
@@ -321,9 +387,45 @@ private fun TimetablePage(
             OutlinedButton(onClick = { showShortcuts = !showShortcuts }) {
                 Text("? 快捷键")
             }
-            OutlinedButton(onClick = onImportClick, enabled = storeAvailable && !importing) {
-                Text(if (importing) "导入中…" else "导入 ICS…")
+            OutlinedButton(onClick = onImportClick, enabled = editable) {
+                Text(if (importing) "导入中…" else "导入 ICS / JSON…")
             }
+            Box {
+                OutlinedButton(onClick = { exportMenu = true }, enabled = !busy && bundle.events.isNotEmpty()) {
+                    Text("导出课表 ▾")
+                }
+                DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                    listOf("ics", "json").forEach { format ->
+                        DropdownMenuItem(onClick = {
+                            exportMenu = false
+                            selected?.let { onExport(it.id, format) }
+                        }) { Text("导出 .${format}") }
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.weight(1f)) {
+                OutlinedButton(
+                    onClick = { timetableMenu = true },
+                    enabled = !busy && all.snapshot.timetables.isNotEmpty(),
+                ) {
+                    Text(selected?.name?.ifBlank { null }?.let { "$it ▾" } ?: "选择课表 ▾",
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                DropdownMenu(expanded = timetableMenu, onDismissRequest = { timetableMenu = false }) {
+                    all.snapshot.timetables.forEach { table ->
+                        DropdownMenuItem(onClick = { onSelect(table.id); timetableMenu = false }) {
+                            Text((table.name?.ifBlank { null } ?: "未命名课表") +
+                                if (table.id == selected?.id) "（当前）" else "")
+                        }
+                    }
+                }
+            }
+            OutlinedButton(onClick = { creatingTable = true }, enabled = editable) { Text("新建课表") }
+            OutlinedButton(onClick = { creatingEvent = true }, enabled = editable && selected != null) { Text("新建日程") }
+            OutlinedButton(onClick = { deletingTable = true }, enabled = editable && selected != null) { Text("删除课表") }
         }
         if (showShortcuts) {
             Text(
@@ -344,7 +446,9 @@ private fun TimetablePage(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (!storeAvailable) "课表数据库不可用" else "尚未导入课表 · 点击“导入 ICS…”或按 ${desktopShortcutModifier()}I 选择文件",
+                    if (!storeAvailable) "课表数据库不可用"
+                    else if (selected == null) "还没有课表 · 导入 ICS / JSON 或新建课表"
+                    else "这个课表还没有日程 · 点击“新建日程”开始",
                     style = MaterialTheme.typography.body2,
                     color = mutedColor,
                 )
@@ -356,9 +460,7 @@ private fun TimetablePage(
             } else {
                 "非学期周"
             }
-            val weekEventsCount = remember(bundle.events, activeWeek) {
-                bundle.events.count { activeWeek.contains(it.from) }
-            }
+            val weekEventsCount = weeklyEvents.size
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -403,8 +505,21 @@ private fun TimetablePage(
                 OutlinedButton(onClick = { activeWeek = weekWindowAt(System.currentTimeMillis()) }) {
                     Text("回到本周")
                 }
+                Box {
+                    OutlinedButton(onClick = { eventMenu = true }, enabled = weeklyEvents.isNotEmpty()) {
+                        Text("本周日程 ▾")
+                    }
+                    DropdownMenu(expanded = eventMenu, onDismissRequest = { eventMenu = false }) {
+                        weeklyEvents.forEach { event ->
+                            DropdownMenuItem(onClick = { detailId = event.id; eventMenu = false }) {
+                                Text("${formatEventTime(event.from)} · ${event.name}", maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
                 Text(
-                    "${selected.name ?: "课表"} · 本周 $weekEventsCount 节 / 共 ${bundle.events.size} 节",
+                    "本周 $weekEventsCount 项 / 共 ${bundle.events.size} 项",
                     style = MaterialTheme.typography.caption,
                     color = mutedColor,
                     maxLines = 1,
@@ -417,8 +532,78 @@ private fun TimetablePage(
                 timetableCells(bundle.events, periods, activeWeek)
             }
             val highlight = currentHighlight(activeWeek, periods)
-            TimetableGrid(periods, activeWeek, cells, highlight, Modifier.fillMaxWidth().weight(1f))
+            TimetableGrid(periods, activeWeek, cells, highlight, Modifier.fillMaxWidth().weight(1f)) { events ->
+                if (events.size == 1) detailId = events.single().id else overlapping = events
+            }
         }
+    }
+
+    if (creatingTable) TimetableNameDialog(onDismiss = { creatingTable = false }) { name ->
+        creatingTable = false
+        val id = "local-${UUID.randomUUID()}"
+        onUpdate("已新建课表", id) { DesktopTimetableActions.create(it, name, id) }
+    }
+    if (deletingTable && selected != null) {
+        TimetableConfirmDelete("删除课表", "确认删除「${selected.name ?: "课表"}」及其全部 ${bundle.events.size} 项日程？其他课表不会受影响。",
+            onDismiss = { deletingTable = false },
+            onConfirm = {
+                deletingTable = false
+                onUpdate("已删除课表", null) { DesktopTimetableActions.deleteTimetable(it, selected.id) }
+            })
+    }
+    if (overlapping.isNotEmpty()) {
+        androidx.compose.material.AlertDialog(
+            onDismissRequest = { overlapping = emptyList() },
+            title = { Text("选择要查看的日程") },
+            text = {
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+                    overlapping.forEach { event ->
+                        androidx.compose.material.TextButton(onClick = {
+                            detailId = event.id
+                            overlapping = emptyList()
+                        }) { Text("${formatEventTime(event.from)} · ${event.name}") }
+                    }
+                }
+            },
+            confirmButton = { androidx.compose.material.TextButton(onClick = { overlapping = emptyList() }) { Text("关闭") } },
+        )
+    }
+    val detail = bundle.events.firstOrNull { it.id == detailId }
+    if (detail != null) {
+        val number = weekRange.weekNumberFor(weekWindowFor(detail.from))
+        TimetableEventDetail(
+            detail, bundle.eventDetails[detail.id],
+            if (number in 1..weekRange.totalWeeks) "第 $number 周" else "非学期周",
+            onDismiss = { detailId = null },
+            onEdit = { editId = detail.id; detailId = null },
+            onDelete = { deleteId = detail.id; detailId = null },
+        )
+    }
+    val editing = bundle.events.firstOrNull { it.id == editId }
+    if (selected != null && (creatingEvent || editing != null)) {
+        val now = System.currentTimeMillis()
+        val defaultFrom = if (activeWeek.contains(now)) now else activeWeek.startMillis + 9 * 60 * 60 * 1000
+        TimetableEventEditor(editing, editing?.let { bundle.eventDetails[it.id] }, defaultFrom,
+            onDismiss = { editId = null; creatingEvent = false },
+            onSave = { draft ->
+                editId = null
+                creatingEvent = false
+                activeWeek = weekWindowFor(draft.from)
+                onUpdate("已保存日程", selected.id) {
+                    DesktopTimetableActions.saveEvent(it, selected.id, draft, editing?.id)
+                }
+            })
+    }
+    val deleting = bundle.events.firstOrNull { it.id == deleteId }
+    if (selected != null && deleting != null) {
+        TimetableConfirmDelete("删除日程", "确认删除「${deleting.name}」？",
+            onDismiss = { deleteId = null },
+            onConfirm = {
+                deleteId = null
+                onUpdate("已删除日程", selected.id) {
+                    DesktopTimetableActions.deleteEvent(it, selected.id, deleting.id)
+                }
+            })
     }
 }
 
@@ -439,6 +624,7 @@ private fun TimetableGrid(
     cells: Map<Pair<Int, Int>, List<EventDto>>,
     todayHighlight: TodayHighlight?,
     modifier: Modifier,
+    onEventsSelected: (List<EventDto>) -> Unit,
 ) {
     val line = MaterialTheme.colors.onSurface.copy(alpha = 0.16f)
     val headerBg = MaterialTheme.colors.onSurface.copy(alpha = 0.04f)
@@ -506,6 +692,9 @@ private fun TimetableGrid(
                             .fillMaxHeight()
                             .background(cellBg)
                             .border(borderWidth, borderColor)
+                            .then(if (events.isEmpty()) Modifier else Modifier.clickable {
+                                onEventsSelected(events)
+                            })
                             .padding(3.dp),
                     ) {
                         if (events.isNotEmpty()) {
@@ -646,4 +835,20 @@ private fun pickFile(title: String, vararg extensions: String): File? {
     dialog.isVisible = true
     val name = dialog.file ?: return null
     return File(dialog.directory ?: ".", name)
+}
+
+
+private fun pickExportTarget(timetableName: String, extension: String): File? {
+    val safeName = timetableName.map { if (it.isLetterOrDigit() || it == ' ' || it == '-') it else '_' }
+        .joinToString("").trim().take(80).ifBlank { "课表" }
+    val dialog = FileDialog(null as Frame?, "导出 .$extension 课表", FileDialog.SAVE)
+    try {
+        dialog.file = "$safeName.$extension"
+        dialog.isVisible = true
+        val name = dialog.file ?: return null
+        val targetName = if (name.endsWith(".$extension", ignoreCase = true)) name else "$name.$extension"
+        return File(dialog.directory ?: ".", targetName)
+    } finally {
+        dialog.dispose()
+    }
 }
