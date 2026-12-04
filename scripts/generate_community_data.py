@@ -130,15 +130,52 @@ def assemble_bug_goal(sections: Dict[str, str], raw_body: str) -> str:
     return clean_bug_field(raw_body)[:600]
 
 
-def classify_track(labels: List[str], module_text: str, title: str) -> Dict[str, str]:
-    joined = " ".join(labels) + " " + module_text + " " + title
-    if "本部" in title or "威海" in title or "独立仓" in joined or "外部独立插件" in module_text:
-        return {"key": "campus", "name": "一校三区扩圈"}
-    if "模块: 桌面端" in labels or "类型: 桌面端" in labels or "desktop-" in joined.lower() or "桌面端" in module_text:
-        return {"key": "desktop", "name": "Compose Desktop"}
-    if "模块: 工程CI" in labels or "tools/plugin-manifest" in joined or "official-plugins" in joined or "runtimeOnly" in joined:
-        return {"key": "tooling", "name": "工具链与工程"}
-    return {"key": "android", "name": "Android 宿主与 AI"}
+# Batch 2 的五条主线与置顶路线图 #18 对齐。历史的一校三区任务归入插件生态。
+TRACKS = {
+    "desktop": ("Compose Desktop", "跨端课表、桌面端体验与独立教务"),
+    "ecosystem": ("插件生态", "市场、插件契约、官方插件与一校三区适配"),
+    "android": ("Android 宿主与 AI", "宿主体验、模块治理与 AI 助手"),
+    "tooling": ("工程与构建", "CI 提速、构建链与代码现代化"),
+    "portal": ("社区门户与文档", "共创门户、社区入口与项目文档"),
+}
+# 路线图明确列入生态主线但旧版标签同时属于 Desktop / CI 的四项。
+ROADMAP_ECOSYSTEM = {43, 44, 45, 46}
+
+
+def classify_track(
+    labels: List[str], module_text: str, title: str, *,
+    repo: str = REPO, number: Optional[int] = None,
+) -> Dict[str, str]:
+    tags = set(labels)
+    text = f"{title} {module_text}".lower()
+    if repo == REPO and number in {4, 6}:
+        key = "android"
+    elif repo == REPO and number == 15:
+        key = "tooling"
+    elif (
+        "社区门户" in text or "portal/" in text or "generate_community_data" in text
+        or ("模块: 文档" in tags and not tags.intersection({"模块: 桌面端", "类型: 桌面端"}))
+    ):
+        key = "portal"
+    elif (
+        (repo == REPO and number in ROADMAP_ECOSYSTEM)
+        or repo.endswith("/official-plugins") or "本部" in title or "威海" in title
+        or any(word in text for word in ("外部独立插件", "official-plugins", "plugin-manifest", "registry v2"))
+        or tags.intersection({"类型: 插件生态", "模块: 插件生态"})
+    ):
+        key = "ecosystem"
+    elif (
+        tags.intersection({"模块: 桌面端", "类型: 桌面端"})
+        or "desktop-" in text or "桌面端" in text
+    ):
+        key = "desktop"
+    elif tags.intersection({"模块: 工程CI", "模块: 构建"}) or "gradle 构建" in text:
+        key = "tooling"
+    elif "类型: 插件" in tags:
+        key = "ecosystem"
+    else:
+        key = "android"
+    return {"key": key, "name": TRACKS[key][0]}
 
 
 def classify_difficulty(labels: List[str], diff_text: str) -> Dict[str, str]:
@@ -205,9 +242,9 @@ def issue_to_task(it: Dict[str, Any], repo: str = REPO) -> Optional[Dict[str, An
     )
     diff_text = clean_bug_field(sections.get("推荐难度", ""))
 
-    track = classify_track(labels, module_text, title)
+    track = classify_track(labels, module_text, title, repo=repo, number=it["number"])
     diff = classify_difficulty(labels, diff_text)
-    if track["key"] == "campus" or "P2" in title:
+    if "本部" in title or "威海" in title or "P2" in title:
         diff = {"key": "advanced", "name": "进阶任务"}
     status = classify_status(state, labels, assignees)
 
@@ -271,6 +308,7 @@ def issue_to_task(it: Dict[str, Any], repo: str = REPO) -> Optional[Dict[str, An
         "statusLabel": status["name"],
         "track": track["key"],
         "trackLabel": track["name"],
+        "milestone": (it.get("milestone") or {}).get("title"),
         "difficulty": diff["key"],
         "difficultyLabel": diff["name"],
         "module": module_text or track["name"],
@@ -295,40 +333,105 @@ def issue_to_task(it: Dict[str, Any], repo: str = REPO) -> Optional[Dict[str, An
 
 
 def compute_stages(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    # 用户反馈 Bug 不计入 0.12.0 路线图 Stage 分母，以免临时 Bug 冲垮里程碑进度条
+    # #18 的 Batch 1 是历史队列；其收官不包括两个独立校区招募。
+    # 每个分子、分母都来自同一队列，迁入明确里程碑的新任务可进入收官。
     planned = [t for t in tasks if t.get("kind") != "bug"]
-    planned_done = sum(1 for t in planned if t["status"] == "done")
-    campus_planned = [t for t in planned if t["track"] == "campus"]
-    return [
-        {
-            "id": "stage-0",
-            "tag": "Stage 0",
-            "title": "社区协作点火",
-            "status": "进行中",
-            "description": "协作流水线、隐私门禁、任务大厅与首批 16 项分级任务上线",
-            "done": 1 + min(planned_done, 4),
-            "total": 5,
-        },
-        {
-            "id": "stage-1",
-            "tag": "Stage 1",
-            "title": "0.12.0 生态闭环与跨端首秀",
-            "status": "当前主线",
-            "description": "registry v2 激活、official-plugins 收敛、Desktop 双端发布与课表互通",
-            "done": planned_done,
-            "total": max(len(planned) - 2, 1),
-        },
-        {
-            "id": "stage-2",
-            "tag": "Stage 2",
-            "title": "0.13.0+ 生态放量",
-            "status": "规划中",
-            "description": "桌面端接入在线插件市场、一校三区整合包与更多校内 AI 数据源",
-            "done": sum(1 for t in campus_planned if t["status"] == "done"),
-            "total": max(len(campus_planned), 2),
-        },
-    ]
 
+    def is_batch1(t: dict) -> bool:
+        return t.get("repo", REPO) == REPO and 2 <= t["number"] <= 17
+
+    def is_closeout(t: dict) -> bool:
+        milestone = t.get("milestone") or ""
+        if re.search(r"(?<![\d.])v?0\.12\.0(?![\d.])", milestone):
+            return True
+        return is_batch1(t) and t["number"] <= 15 and not is_expansion_milestone(t)
+
+    def is_expansion_milestone(t: dict) -> bool:
+        return bool(re.search(r"(?<![\d.])v?0\.(?:1[3-9]|[2-9]\d)\.\d+",
+                              t.get("milestone") or ""))
+
+    batch1 = [t for t in planned if is_batch1(t)]
+    closeout = [t for t in planned if is_closeout(t)]
+    expansion = [t for t in planned if not is_closeout(t) and (not is_batch1(t) or is_expansion_milestone(t))]
+
+    def stage(identifier: str, tag: str, title: str, description: str, cohort: list) -> dict:
+        done = sum(t["status"] == "done" for t in cohort)
+        status = "暂无任务" if not cohort else "已完成" if done == len(cohort) else (
+            "进行中" if done or any(t["status"] == "claimed" for t in cohort) else "待推进"
+        )
+        return {
+            "id": identifier, "tag": tag, "title": title, "status": status,
+            "description": description, "done": done, "total": len(cohort),
+        }
+
+    result = [
+        stage("stage-0", "Stage 0", "社区协作点火", "首批共创任务（#2–#17）完成情况", batch1),
+        stage("stage-1", "Stage 1", "0.12.0 收官", "首批主仓任务与显式纳入 0.12.0 里程碑的任务", closeout),
+        stage("stage-2", "Stage 2", "0.13.0+ 五大赛道", "第二批及之后的共创任务；不计临时 Bug", expansion),
+    ]
+    result[-1]["tracks"] = [
+        {"key": key, "label": label, "done": sum(t["status"] == "done" for t in expansion if t["track"] == key),
+         "total": sum(t["track"] == key for t in expansion)}
+        for key, (label, _) in TRACKS.items()
+    ]
+    return result
+
+
+DESKTOP_FORMATS = {
+    "linux": ((".deb", ".deb"), (".appimage", "AppImage")),
+    "windows": ((".msi", ".msi"), (".zip", ".zip")),
+    "macos": ((".dmg", ".dmg"),),
+}
+DESKTOP_ARTIFACTS = {
+    "desktop-linux-deb": ("linux", ".deb"),
+    "desktop-linux-appimage": ("linux", "AppImage"),
+    "desktop-windows-msi": ("windows", ".msi"),
+    "desktop-windows-portable": ("windows", ".zip"),
+    "desktop-macos-arm64-dmg": ("macos", ".dmg · Apple Silicon"),
+    "desktop-macos-x64-dmg": ("macos", ".dmg · Intel"),
+    "desktop-macos-x86_64-dmg": ("macos", ".dmg · Intel"),
+}
+
+
+def desktop_downloads(token: Optional[str], release: Dict[str, Any]) -> Dict[str, Any]:
+    """只展示真实的 Release 资产或 master CI 中未过期的桌面产物。"""
+    workflow_url = f"https://github.com/{REPO}/actions/workflows/desktop-build.yml"
+    downloads: list[dict] = []
+    for asset in release.get("assets") or []:
+        name = (asset.get("name") or "").lower()
+        url = asset.get("browser_download_url") or ""
+        if not url.startswith(f"https://github.com/{REPO}/releases/download/"):
+            continue
+        for platform, formats in DESKTOP_FORMATS.items():
+            for suffix, label in formats:
+                if name.endswith(suffix) and (suffix != ".zip" or "windows" in name):
+                    downloads.append({"platform": platform, "label": label, "url": url, "source": "release"})
+    released = {(d["platform"], d["label"]) for d in downloads}
+    try:
+        runs = api_get("/actions/workflows/desktop-build.yml/runs?branch=master&status=success&per_page=5", token)
+        for run in runs.get("workflow_runs", []):
+            # 过滤 PR、其他分支及过期产物，不把外部 Fork 构建当成正式预览。
+            if run.get("event") not in {"push", "workflow_dispatch"} or run.get("head_branch") != "master":
+                continue
+            run_path = f"/actions/runs/{int(run['id'])}"
+            run_url = f"https://github.com/{REPO}{run_path}"
+            artifacts = api_get(f"{run_path}/artifacts?per_page=100", token).get("artifacts", [])
+            previews = []
+            for artifact in artifacts:
+                format_info = DESKTOP_ARTIFACTS.get(artifact.get("name"))
+                if not format_info or artifact.get("expired") is not False:
+                    continue
+                platform, label = format_info
+                if (platform, label) in released or (platform, ".dmg") in released:
+                    continue
+                artifact_url = f"{run_url}/artifacts/{int(artifact['id'])}"
+                previews.append({"platform": platform, "label": label, "url": artifact_url, "source": "ci"})
+            if previews:
+                downloads.extend(previews)
+                break
+    except (RuntimeError, OSError, ValueError, KeyError) as exc:
+        print(f"WARN: desktop CI artifact lookup unavailable ({type(exc).__name__})", file=sys.stderr)
+    return {"workflowUrl": workflow_url, "assets": downloads}
 
 
 _LINKED_TASK = re.compile(
@@ -503,6 +606,7 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
         "apkSha256": None,
         "notes": "",
     }
+    rel: Dict[str, Any] = {}
     try:
         rel = api_get("/releases/latest", token, repo=REPO)
         tag = rel.get("tag_name", "v0.11.0")
@@ -533,14 +637,8 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
     contributors = merge_contributors(raw_contribs, all_closed_prs, tasks)
 
     # 计算路线图各赛道与阶段进度
-    track_meta = [
-        ("android", "赛道 A · Android 宿主与 AI", "体验修复、诊断可视化、AI 工具与依赖事务"),
-        ("desktop", "赛道 B · Compose Desktop", "纯 JVM 跨端课表、Windows 适配、双端 CI 与数据互通"),
-        ("tooling", "赛道 C · 插件工具链与工程", "Python 清单校验 CLI、官方插件 Monorepo 与宿主减重"),
-        ("campus", "赛道 D · 一校三区扩圈", "哈工大本部 / 威海教务独立插件招募"),
-    ]
     tracks_summary = []
-    for key, name, desc in track_meta:
+    for key, (name, desc) in TRACKS.items():
         subset = [t for t in tasks if t["track"] == key]
         tracks_summary.append({
             "key": key,
@@ -571,6 +669,7 @@ def build_snapshot(token: Optional[str]) -> Dict[str, Any]:
             "state": "open",
         },
         "latestRelease": latest_release,
+        "desktopDownloads": desktop_downloads(token, rel),
         "metrics": {
             "totalTasks": len(tasks),
             "available": available_count,

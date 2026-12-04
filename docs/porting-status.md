@@ -107,7 +107,7 @@ Shell 入口：
 - 文本/PDF/DOCX/XLSX/PPTX 已接：系统文件选择器 → 解析文本 → 输入框；设备已验证四种格式。
 - 图片/视频已接智谱多模态路由；图片已实际验证；视频 429。用户接受仅图片，视频记为 provider-429 已知缺口。
 - 资源卡片已有渲染和点击代码；端到端互动仍待登录态/API Key 验证。
-- `search_external_resource` 只接 HOA（`ResourceDataService`），未接 HITCS/薪火。
+- `search_external_resource` 并行查询 HOA（`ResourceDataService`）与 [HITCS 公开课程目录](https://github.com/radiant-abyss/HITCS)；HITCS 只下载索引，在本地匹配关键词。资料卡片显示来源，单一来源故障时保留另一来源的结果。薪火暂未接入。
 
 ## API / 产物
 

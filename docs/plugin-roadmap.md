@@ -352,6 +352,8 @@ fun interface Decision<T> {
    - 内置 `plugins.json` 校验：id 唯一、class 非空、requires/provides 是已知 `ServiceKey.name` 的子集。
 4. **文档**：`docs/api/plugin-api.md` 保持权威；后续可从 `ServiceKey` 与 descriptor 生成“能力 → 提供者 → 消费者”表，作为 CI 新鲜度检查。
 
+**用户入口（#4）**：插件市场右上角菜单 → **插件运行诊断**。内置与 DEX 的实际激活情况取自内核，UI 插件单独显示「可由宿主打开」及文件校验、依赖和 preset 状态。页面区分实际服务提供关系和 UI 清单声明，显示宿主白名单状态。页面只读取本地状态，不加载插件、不出网。**复制摘要**生成 schemaVersion 1 JSON；插件、服务与能力用本次导出的关联别名，省略原名称、版本、路径、地址、错误消息和账号信息。这不是原始 debug dump。
+
 **与 dsh 的差异**：不生成完整 config catalog / module graph；先做运行时诊断与两个 CI 守卫，等 descriptor 稳定后再考虑生成文档。
 
 **涉及文件**

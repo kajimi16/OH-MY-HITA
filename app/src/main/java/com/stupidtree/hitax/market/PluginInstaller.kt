@@ -28,7 +28,7 @@ class PluginInstaller(
     private val gson = Gson()
 
     /** 停用集合：保留 plugin.dex，只是不装载。 */
-    private fun disabledIds(): Set<String> =
+    internal fun disabledIds(): Set<String> =
         parseDisabled(if (disabledFile.isFile) disabledFile.readText() else null)
 
     private fun saveDisabled(ids: Set<String>) {

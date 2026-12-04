@@ -132,6 +132,10 @@
             android:exported="false"
             android:theme="@style/AppTheme" />
         <activity
+            android:name=".market.PluginDiagnosticsActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+        <activity
             android:name=".market.PluginMarketActivity"
             android:exported="false"
             android:theme="@style/AppTheme" />

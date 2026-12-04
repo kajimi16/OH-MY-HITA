@@ -27,6 +27,7 @@ import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Tab
 import androidx.compose.material.TabRow
 import androidx.compose.material.Text
+import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,12 +92,21 @@ internal fun Shell(
     themeMode: DesktopThemeMode,
     onTabSelected: (Int) -> Unit,
     onThemeModeChanged: (DesktopThemeMode) -> Unit,
+    trayAvailable: Boolean,
+    closeToTray: Boolean,
+    reminderEnabled: Boolean,
+    reminderLeadMinutes: Int,
+    nextCourse: String?,
+    onCloseToTrayChanged: (Boolean) -> Unit,
+    onReminderEnabledChanged: (Boolean) -> Unit,
+    onReminderLeadChanged: (Int) -> Unit,
     onPluginsChanged: () -> Unit,
     onTimetableChanged: (TimetableBundle) -> Unit,
     shortcutEvent: Pair<Int, TimetableShortcutAction>? = null,
     modifier: Modifier = Modifier,
 ) {
     val tab = selectedTab.coerceIn(DesktopConfig.TAB_TIMETABLE, DesktopConfig.TAB_PLUGINS)
+    var showSettings by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var savingTimetable by remember { mutableStateOf(false) }
@@ -197,6 +207,7 @@ internal fun Shell(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                TextButton(onClick = { showSettings = true }) { Text("设置") }
                 Text(
                     if (themeMode.isDark) "深色主题" else "浅色主题",
                     style = MaterialTheme.typography.body2,
@@ -270,9 +281,28 @@ internal fun Shell(
             }
         }
         Text(
-            "Phase 1.5 · 课表数据与 ICS 导入已接入；插件为本地 JAR",
+            if (tab == DesktopConfig.TAB_TIMETABLE) {
+                nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
+            } else {
+                "插件为本地 JAR"
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.caption,
             color = mutedColor,
+        )
+    }
+
+    if (showSettings) {
+        DesktopReminderSettings(
+            trayAvailable = trayAvailable,
+            closeToTray = closeToTray,
+            reminderEnabled = reminderEnabled,
+            reminderLeadMinutes = reminderLeadMinutes,
+            onCloseToTrayChanged = onCloseToTrayChanged,
+            onReminderEnabledChanged = onReminderEnabledChanged,
+            onReminderLeadChanged = onReminderLeadChanged,
+            onDismiss = { showSettings = false },
         )
     }
 }

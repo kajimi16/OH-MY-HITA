@@ -1,6 +1,9 @@
 package com.stupidtree.hitax.shell.agent
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.text.method.LinkMovementMethod
 import android.widget.TextView
 import android.widget.Toast
@@ -84,6 +87,7 @@ import com.stupidtree.hitax.agent.attachment.ChatAttachmentResult
 import com.stupidtree.hitax.agent.attachment.DocumentTextParser
 import com.stupidtree.hitax.agent.AgentMessage
 import com.stupidtree.hitax.agent.model.AgentResourceCard
+import com.stupidtree.hitax.agent.tools.HitcsCourseIndex
 import com.stupidtree.hitax.agent.settings.AiSettings
 import com.stupidtree.hitax.agent.settings.AiSettingsRepository
 import com.stupidtree.hitax.agent.settings.AiChatProvider
@@ -459,9 +463,11 @@ private fun AgentResourceCards(cards: List<AgentResourceCard>) {
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    if (card.subtitle.isNotBlank()) {
+                    val metadata = listOfNotNull(card.sourceTag, card.subtitle)
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    if (metadata.isNotBlank()) {
                         Text(
-                            card.subtitle,
+                            metadata,
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp),
@@ -474,6 +480,15 @@ private fun AgentResourceCards(cards: List<AgentResourceCard>) {
 }
 
 private fun openResourceCard(context: Context, card: AgentResourceCard) {
+    if (card.source == HitcsCourseIndex.SOURCE) {
+        val url = HitcsCourseIndex.courseUrl(card.path) ?: return
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toString())))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "未找到可打开课程链接的浏览器", Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
     if (card.sourceTag != "HOA" && card.source != "HOA") return
     val host = context.applicationContext as? HApplication ?: return
     val service = host.pluginHost.service(ResourceUiService.KEY) ?: return

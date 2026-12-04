@@ -1,6 +1,7 @@
 export type RouteView = 'home' | 'plugins' | 'tasks'
 
-export type TrackKey = 'android' | 'desktop' | 'tooling' | 'campus'
+export type TrackKey = 'android' | 'desktop' | 'tooling' | 'ecosystem' | 'portal'
+export type SnapshotTrackKey = TrackKey | 'campus'
 export type DifficultyKey = 'good-first' | 'standard' | 'advanced'
 export type TaskStatusKey = 'available' | 'claimed' | 'done' | 'blocked'
 
@@ -22,7 +23,7 @@ export interface CommunityTask {
   state: 'open' | 'closed'
   status: TaskStatusKey
   statusLabel: string
-  track: TrackKey
+  track: SnapshotTrackKey
   trackLabel: string
   difficulty: DifficultyKey
   difficultyLabel: string
@@ -47,10 +48,11 @@ export interface RoadmapStage {
   description: string
   done: number
   total: number
+  tracks?: Array<{ key: TrackKey; label: string; done: number; total: number }>
 }
 
 export interface TrackSummary {
-  key: TrackKey
+  key: SnapshotTrackKey
   name: string
   description: string
   total: number
@@ -68,7 +70,7 @@ export interface Contributor {
   commits: number
   mergedPrs: number
   badges?: ContributorBadge[]
-  tracks?: TrackKey[]
+  tracks?: SnapshotTrackKey[]
 }
 
 export interface LatestRelease {
@@ -82,6 +84,16 @@ export interface LatestRelease {
   apkSizeBytes?: number | null
   apkSha256?: string | null
   notes?: string
+}
+
+export interface DesktopDownloads {
+  workflowUrl: string
+  assets: Array<{
+    platform: 'linux' | 'windows' | 'macos'
+    label: string
+    url: string
+    source: 'release' | 'ci'
+  }>
 }
 
 export interface CommunitySnapshot {
@@ -98,6 +110,7 @@ export interface CommunitySnapshot {
     updatedAt?: string
   }
   latestRelease: LatestRelease
+  desktopDownloads?: DesktopDownloads
   metrics: {
     totalTasks: number
     available: number
