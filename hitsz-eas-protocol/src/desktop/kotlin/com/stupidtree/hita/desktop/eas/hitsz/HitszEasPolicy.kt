@@ -11,10 +11,12 @@ import java.net.URI
 object HitszEasPolicy {
     const val DIRECT_HOST = "jw.hitsz.edu.cn"
     const val PROXY_HOST = "jw-hitsz-edu-cn.hitsz.edu.cn"
+    const val MOBILE_HOST = "mjw.hitsz.edu.cn"
     const val CAS_HOST = "ids.hit.edu.cn"
 
     const val DIRECT_BASE_URL = "https://$DIRECT_HOST"
     const val PROXY_BASE_URL = "https://$PROXY_HOST"
+    const val MOBILE_BASE_URL = "https://$MOBILE_HOST/incoSpringBoot"
 
     /** 统一身份认证直接入口（完成认证后跳转回深圳教务）。 */
     const val CAS_DIRECT_LOGIN_URL =
@@ -23,7 +25,7 @@ object HitszEasPolicy {
     const val DIRECT_LOGIN_URL = "$DIRECT_BASE_URL/authentication/main"
     const val PROXY_LOGIN_URL = "$PROXY_BASE_URL/authentication/main"
 
-    val ALLOWED_EAS_HOSTS: Set<String> = setOf(DIRECT_HOST, PROXY_HOST)
+    val ALLOWED_EAS_HOSTS: Set<String> = setOf(DIRECT_HOST, PROXY_HOST, MOBILE_HOST)
     val ALLOWED_LOGIN_HOSTS: Set<String> = setOf(DIRECT_HOST, PROXY_HOST, CAS_HOST)
 
     /** 校验目标 URL 是否属于允许的深圳教务服务域名（可选放行测试用自定义域名）。 */

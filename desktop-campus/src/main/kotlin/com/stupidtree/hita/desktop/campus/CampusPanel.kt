@@ -9,6 +9,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
+import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
+import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,9 +35,31 @@ private val updatedFormat = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(
 internal fun CampusPanel(
     backend: CampusBackend,
     today: LocalDate = LocalDate.now(campusZone),
+    webLogin: DesktopWebLoginService? = null,
+    sharedSessions: DesktopSharedSessionStore? = null,
 ) {
     var panel by remember { mutableStateOf(Panel.ROOM) }
-    var access by remember { mutableStateOf(QueryAccess()) }
+    var access by remember {
+        val initialEas = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)?.accessToken.orEmpty()
+        mutableStateOf(QueryAccess(eas = initialEas))
+    }
+    DisposableEffect(sharedSessions) {
+        if (sharedSessions == null) {
+            onDispose {}
+        } else {
+            val unsub = sharedSessions.addListener(DesktopSharedSessionScopes.HITSZ_EAS) { session ->
+                val token = session?.accessToken.orEmpty()
+                javax.swing.SwingUtilities.invokeLater {
+                    if (token.isNotBlank()) {
+                        access = QueryAccess(token, access.portal, access.gateway)
+                    } else if (session == null && access.eas.isNotBlank()) {
+                        access = QueryAccess("", access.portal, access.gateway)
+                    }
+                }
+            }
+            onDispose { unsub() }
+        }
+    }
     var showAccess by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val errors = remember { mutableStateMapOf<Panel, String>() }
@@ -86,6 +113,36 @@ internal fun CampusPanel(
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
         errors[panel]?.let { Text(it, color = MaterialTheme.colors.error) }
+        fun loginLibraryInPopup(gateway: Boolean, onCaptured: (String) -> Unit) {
+            val service = webLogin
+            if (busy || service == null || !service.available) return
+            busy = true
+            errors.remove(panel)
+            scope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        service.login(buildLibraryLoginRequest(gateway))
+                    }
+                    when (result) {
+                        is DesktopWebLoginResult.Completed -> {
+                            val header = result.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                            access = QueryAccess(access.eas, header, gateway)
+                            roomCache.clear(); podCache.clear(); library = null; errors.clear()
+                            onCaptured(header)
+                        }
+                        DesktopWebLoginResult.Cancelled -> Unit
+                        is DesktopWebLoginResult.Unavailable -> errors[panel] = result.reason
+                        is DesktopWebLoginResult.Failed -> errors[panel] = result.reason
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    errors[panel] = "图书馆独立登录失败，可改用系统浏览器手动复制 Cookie。"
+                } finally {
+                    busy = false
+                }
+            }
+        }
         when (panel) {
             Panel.ROOM -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,12 +191,22 @@ internal fun CampusPanel(
                 }
             }
             Panel.LIBRARY -> {
-                Button(enabled = !busy, onClick = {
-                    val current = access
-                    refresh(Panel.LIBRARY, { backend.library(current) }) { library = Sample(it) }
-                }) { Text("刷新图书馆") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(enabled = !busy, onClick = {
+                        val current = access
+                        refresh(Panel.LIBRARY, { backend.library(current) }) { library = Sample(it) }
+                    }) { Text("刷新图书馆") }
+                    if (webLogin?.available == true) {
+                        OutlinedButton(enabled = !busy, onClick = {
+                            loginLibraryInPopup(access.gateway) {
+                                val updated = access
+                                refresh(Panel.LIBRARY, { backend.library(updated) }) { library = Sample(it) }
+                            }
+                        }) { Text("一键弹窗登录图书馆") }
+                    }
+                }
                 val result = library
-                if (result == null) Text("点击刷新读取智慧墙；如提示需要登录，请在连接设置选择门户并更新会话。")
+                if (result == null) Text("点击刷新读取智慧墙；如提示需要登录，可一键弹窗登录或在连接设置更新会话。")
                 else {
                     Timestamp(result, errors.containsKey(Panel.LIBRARY))
                     CampusCard("图书馆在馆人数", "当前 ${result.data.inLibrary} 人 · 今日到馆 ${result.data.visitedToday} 人次")
@@ -159,9 +226,20 @@ internal fun CampusPanel(
                             podCache[day] = Sample(it)
                         }
                     }) { Text("刷新静音舱") }
+                    if (webLogin?.available == true) {
+                        OutlinedButton(enabled = !busy, onClick = {
+                            val day = date
+                            loginLibraryInPopup(access.gateway) {
+                                val updated = access
+                                refresh(Panel.PODS, { backend.pods(updated, day) }) {
+                                    podCache[day] = Sample(it)
+                                }
+                            }
+                        }) { Text("一键弹窗登录图书馆") }
+                    }
                 }
                 val result = podCache[date]
-                if (result == null) Text("需配置图书馆门户会话。仅显示查询时段，不支持预约。")
+                if (result == null) Text("需登录图书馆门户；可点击「一键弹窗登录图书馆」自动获取会话。仅支持查询，不支持预约。")
                 else {
                     Timestamp(result, errors.containsKey(Panel.PODS))
                     Text(if (result.data.isEmpty()) "当天没有可显示的静音舱。" else "时段以馆方实际开放情况为准。")
@@ -178,12 +256,17 @@ internal fun CampusPanel(
         }
     }
     if (showAccess) {
-        AccessDialog(access, onDismiss = { showAccess = false }) {
-            access = it
-            buildings = emptyList(); building = null
-            roomCache.clear(); podCache.clear(); library = null; errors.clear()
-            showAccess = false
-        }
+        AccessDialog(
+            value = access,
+            webLogin = webLogin,
+            onDismiss = { showAccess = false },
+            onSave = {
+                access = it
+                buildings = emptyList(); building = null
+                roomCache.clear(); podCache.clear(); library = null; errors.clear()
+                showAccess = false
+            },
+        )
     }
 }
 
@@ -232,11 +315,19 @@ private fun Timestamp(sample: Sample<*>, stale: Boolean) {
 }
 
 @Composable
-private fun AccessDialog(value: QueryAccess, onDismiss: () -> Unit, onSave: (QueryAccess) -> Unit) {
+private fun AccessDialog(
+    value: QueryAccess,
+    webLogin: DesktopWebLoginService? = null,
+    onDismiss: () -> Unit,
+    onSave: (QueryAccess) -> Unit,
+) {
     // 不使用 rememberSaveable、宿主配置或日志。会话只在打开本面板期间保留。
     var eas by remember { mutableStateOf(value.eas) }
     var portal by remember { mutableStateOf(value.portal) }
     var gateway by remember { mutableStateOf(value.gateway) }
+    var loginBusy by remember { mutableStateOf(false) }
+    var loginStatus by remember { mutableStateOf<String?>(null) }
+    val dialogScope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("连接校园服务") },
@@ -248,23 +339,73 @@ private fun AccessDialog(value: QueryAccess, onDismiss: () -> Unit, onSave: (Que
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(gateway, { gateway = it; portal = "" })
+                    Checkbox(gateway, { gateway = it; portal = ""; loginStatus = null })
                     Text("使用学校 aTrust 图书馆入口")
                 }
                 OutlinedTextField(
                     portal, { if (it.length <= 4096) portal = it }, label = { Text("图书馆：所选门户的会话") },
                     singleLine = true, visualTransformation = PasswordVisualTransformation(),
                 )
-                TextButton(onClick = { browse(libraryOrigin(gateway)) }) { Text("在浏览器打开图书馆门户") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (webLogin?.available == true) {
+                        Button(
+                            enabled = !loginBusy,
+                            onClick = {
+                                loginBusy = true
+                                loginStatus = "正在打开图书馆独立登录窗…"
+                                val currentGateway = gateway
+                                dialogScope.launch {
+                                    try {
+                                        val res = withContext(Dispatchers.IO) {
+                                            webLogin.login(buildLibraryLoginRequest(currentGateway))
+                                        }
+                                        when (res) {
+                                            is DesktopWebLoginResult.Completed -> {
+                                                portal = res.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                                                loginStatus = "已自动捕获图书馆会话，点击「应用」生效。"
+                                            }
+                                            DesktopWebLoginResult.Cancelled -> loginStatus = "已取消独立登录。"
+                                            is DesktopWebLoginResult.Unavailable -> loginStatus = res.reason
+                                            is DesktopWebLoginResult.Failed -> loginStatus = res.reason
+                                        }
+                                    } finally {
+                                        loginBusy = false
+                                    }
+                                }
+                            },
+                        ) { Text(if (loginBusy) "等待登录…" else "一键弹窗登录图书馆") }
+                    }
+                    TextButton(enabled = !loginBusy, onClick = { browse(libraryOrigin(gateway)) }) {
+                        Text("在浏览器打开图书馆门户")
+                    }
+                }
+                loginStatus?.let { Text(it, style = MaterialTheme.typography.caption) }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(QueryAccess(eas, portal, gateway)) }) { Text("应用") } },
+        confirmButton = {
+            TextButton(enabled = !loginBusy, onClick = { onSave(QueryAccess(eas, portal, gateway)) }) { Text("应用") }
+        },
         dismissButton = {
             Row {
-                TextButton(onClick = { onSave(QueryAccess()) }) { Text("清除会话") }
-                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(enabled = !loginBusy, onClick = { onSave(QueryAccess()) }) { Text("清除会话") }
+                TextButton(enabled = !loginBusy, onClick = onDismiss) { Text("取消") }
             }
         },
+    )
+}
+
+internal fun buildLibraryLoginRequest(gateway: Boolean): DesktopWebLoginRequest {
+    val host = if (gateway) LIBRARY_GATEWAY else LIBRARY_HOST
+    return DesktopWebLoginRequest(
+        title = if (gateway) "图书馆（aTrust）· 一键登录" else "大学城图书馆 · 一键登录",
+        entryUrl = "${libraryOrigin(gateway)}/space-reservation-fg/?locale=zh_CN",
+        targetHosts = setOf(host),
+        targetPathPrefixes = setOf("/space-reservation-fg"),
+        blockedPathSubstrings = setOf("channelauth", "authserver", "/login"),
+        cookieDomains = if (gateway) setOf(host, "hitsz.edu.cn") else setOf(host),
+        requiredCookieNames = setOf("pima.space-reservation-fg.sid"),
+        allowedCookieNames = if (gateway) emptySet() else setOf("pima.space-reservation-fg.sid"),
+        requireSecureCookies = false,
     )
 }
 

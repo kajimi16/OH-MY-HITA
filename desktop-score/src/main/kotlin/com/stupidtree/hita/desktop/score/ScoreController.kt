@@ -1,6 +1,12 @@
 package com.stupidtree.hita.desktop.score
 
 import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.api.DesktopSharedSession
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
+import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
+import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -37,6 +43,7 @@ data class ScoreUiState(
     val selectedCourseDetail: EvaluatedCourseScore? = null,
     val busy: Boolean = false,
     val busyMessage: String? = null,
+    val sharedSessionAvailable: Boolean = false,
     val infoMessage: String? = null,
     val errorMessage: String? = null,
 ) {
@@ -62,6 +69,8 @@ class ScoreController(
     },
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai"),
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    private val webLogin: DesktopWebLoginService? = null,
+    private val sharedSessions: DesktopSharedSessionStore? = null,
 ) {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
@@ -71,10 +80,34 @@ class ScoreController(
     private var currentSession: ScoreSession? = null
 
     @Volatile
+    private var loggedOutByUser: Boolean = false
+
+    @Volatile
     private var state: ScoreUiState = ScoreUiState()
+
+    private val sharedSessionUnsubscribe: () -> Unit
 
     init {
         restoreLocalState()
+        val initialShared = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)
+        if (initialShared != null) {
+            updateState { it.copy(sharedSessionAvailable = true) }
+        }
+        sharedSessionUnsubscribe = sharedSessions?.addListener(DesktopSharedSessionScopes.HITSZ_EAS) { incoming ->
+            if (closed.get()) return@addListener
+            updateState { it.copy(sharedSessionAvailable = incoming != null) }
+            if (incoming != null &&
+                incoming.sourcePluginId != ScoreDesktopPlugin.PLUGIN_ID &&
+                !loggedOutByUser &&
+                currentSession == null &&
+                !state.busy
+            ) {
+                connectFromSharedSession(autoTriggered = true)
+            }
+        } ?: {}
+        if (currentSession == null && initialShared != null && !loggedOutByUser) {
+            connectFromSharedSession(autoTriggered = true)
+        }
     }
 
     fun currentState(): ScoreUiState = state
@@ -148,6 +181,7 @@ class ScoreController(
                     infoMessage = "已恢复本地教务会话，可点击「刷新成绩」同步最新数据。",
                 )
             }
+            publishSharedSession(savedSession)
             logger.info("restored score session (${ScoreCookieSanitizer.redactForLog(savedSession.cookies)})")
         } else if (savedCache != null && savedCache.scoresByTerm.isNotEmpty()) {
             val defaultTermKey = savedCache.terms.firstOrNull { it.isCurrent }?.termKey
@@ -208,6 +242,85 @@ class ScoreController(
         }
     }
 
+    val webLoginAvailable: Boolean get() = webLogin?.available == true
+    val webLoginBrowserName: String? get() = webLogin?.browserName
+
+    fun openAutoLogin() {
+        val service = webLogin
+        if (closed.get() || state.busy) return
+        if (service == null || !service.available) {
+            updateState { it.copy(errorMessage = "未检测到可用浏览器登录组件，请改用系统浏览器手动粘贴 Cookie。", infoMessage = null) }
+            return
+        }
+        loggedOutByUser = false
+        val mode = state.endpointMode
+        runAsync("正在等待独立登录窗完成教务认证…") {
+            when (val result = service.login(buildLoginRequest(mode))) {
+                is DesktopWebLoginResult.Completed -> {
+                    if (closed.get()) return@runAsync
+                    val clean = ScoreCookieSanitizer.validateMap(result.cookies)
+                    updateState { it.copy(busyMessage = "正在验证教务会话并拉取学期与成绩…") }
+                    verifyAndSyncFromCookies(clean, mode, baseUrlOverride = mode.baseUrl)
+                }
+                DesktopWebLoginResult.Cancelled -> updateState { it.copy(infoMessage = "已取消独立窗口登录。") }
+                is DesktopWebLoginResult.Unavailable -> updateState {
+                    it.copy(errorMessage = result.reason, infoMessage = null)
+                }
+                is DesktopWebLoginResult.Failed -> updateState {
+                    it.copy(errorMessage = result.reason, infoMessage = null)
+                }
+            }
+        }
+    }
+
+    fun loginWithCredentials(username: String, password: String) {
+        val cleanUser = username.trim()
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            updateState { it.copy(errorMessage = "请输入学号和密码", infoMessage = null) }
+            return
+        }
+        if (closed.get() || state.busy) return
+        loggedOutByUser = false
+        logger.info("logging into score plugin via mobile LDAP credentials")
+        runAsync("正在登录深圳移动教务并同步成绩…") {
+            val loginCall = client.loginWithCredentials(cleanUser, password)
+            if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
+            verifyAndSyncFromSession(loginCall.session)
+        }
+    }
+
+    fun connectFromSharedSession(autoTriggered: Boolean = false) {
+        val shared = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)
+        if (shared == null) {
+            if (!autoTriggered) {
+                updateState { it.copy(errorMessage = "当前没有可复用的教务会话，请先登录教务。", infoMessage = null) }
+            }
+            return
+        }
+        if (closed.get() || state.busy) return
+        if (!autoTriggered) loggedOutByUser = false
+        val sharedToken = shared.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val clean = if (sharedToken != null) {
+            shared.cookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .associate { (k, v) -> k.trim() to v.trim() }
+        } else {
+            runCatching { ScoreCookieSanitizer.validateMap(shared.cookies) }.getOrNull() ?: return
+        }
+        val mode = if (shared.baseUrl.contains(ScorePolicy.PROXY_HOST)) {
+            ScoreEndpointMode.PROXY
+        } else {
+            ScoreEndpointMode.DIRECT
+        }
+        val baseUrl = shared.baseUrl.takeIf { it.isNotBlank() }
+            ?: if (sharedToken != null) ScorePolicy.MOBILE_BASE_URL
+            else ScorePolicy.resolveBaseUrl(clean, mode)
+        updateState { it.copy(endpointMode = mode) }
+        runAsync("正在复用已连接的深圳教务会话同步成绩…") {
+            verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = clean, accessToken = sharedToken))
+        }
+    }
+
     fun loginWithCookie(rawCookieInput: String) {
         val cookies = try {
             ScoreCookieSanitizer.parseAndValidate(rawCookieInput)
@@ -215,59 +328,74 @@ class ScoreController(
             updateState { it.copy(errorMessage = e.message, infoMessage = null) }
             return
         }
-        val baseUrl = ScorePolicy.resolveBaseUrl(cookies, state.endpointMode)
-        val candidate = ScoreSession(baseUrl = baseUrl, cookies = cookies)
+        loggedOutByUser = false
         logger.info("verifying score cookie (${ScoreCookieSanitizer.redactForLog(cookies)})")
 
         runAsync("正在验证教务会话并拉取学期与成绩…") {
-            val verified = client.verifySession(candidate)
-            val termsCall = client.fetchTerms(verified.session)
-            var activeSession = termsCall.session
-            val terms = termsCall.value
-            val selectedTerm = terms.firstOrNull { it.isCurrent } ?: terms.firstOrNull()
-            val scoresByTerm = LinkedHashMap<String, List<CourseScore>>()
-            var officialSummary: OfficialScoreSummary? = null
-
-            if (selectedTerm != null) {
-                val scoreCall = client.fetchTermScores(activeSession, selectedTerm, state.queryType)
-                activeSession = scoreCall.session
-                scoresByTerm[selectedTerm.termKey] = scoreCall.value.items
-                officialSummary = scoreCall.value.officialSummary
-            }
-
-            storage.saveSession(activeSession)
-            storage.saveCache(
-                CachedScoreArchive(
-                    savedAtMillis = clockMillis(),
-                    sourceLabel = "深圳教务在线同步",
-                    terms = terms,
-                    scoresByTerm = scoresByTerm,
-                    officialSummary = officialSummary,
-                ),
-            )
-            currentSession = activeSession
-
-            val count = selectedTerm?.let { scoresByTerm[it.termKey]?.size ?: 0 } ?: 0
-            updateState {
-                it.copy(
-                    loggedIn = true,
-                    sessionExpired = false,
-                    connectedBaseUrl = activeSession.baseUrl,
-                    profile = verified.value,
-                    verifiedAtText = formatTimestamp(activeSession.verifiedAtMillis),
-                    dataSourceLabel = "深圳教务在线同步",
-                    terms = terms,
-                    selectedTermKey = selectedTerm?.termKey ?: ScoreAnalytics.ALL_TERMS_KEY,
-                    scoresByTerm = scoresByTerm,
-                    officialSummary = officialSummary,
-                    excludedCourseIds = emptySet(),
-                    selectedCourseDetail = null,
-                    infoMessage = "教务连接成功，已加载 ${terms.size} 个学期，当前学期共 $count 门成绩。",
-                    errorMessage = null,
-                )
-            }
-            logger.info("score session verified (terms=${terms.size}, currentTermScores=$count)")
+            verifyAndSyncFromCookies(cookies, state.endpointMode)
         }
+    }
+
+    private fun verifyAndSyncFromCookies(
+        cookies: Map<String, String>,
+        preferredMode: ScoreEndpointMode,
+        baseUrlOverride: String? = null,
+    ) {
+        val baseUrl = baseUrlOverride?.takeIf { it.isNotBlank() }
+            ?: ScorePolicy.resolveBaseUrl(cookies, preferredMode)
+        verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = cookies))
+    }
+
+    private fun verifyAndSyncFromSession(candidate: ScoreSession) {
+        val verified = client.verifySession(candidate)
+        val termsCall = client.fetchTerms(verified.session)
+        var activeSession = termsCall.session
+        val terms = termsCall.value
+        val selectedTerm = terms.firstOrNull { it.isCurrent } ?: terms.firstOrNull()
+        val scoresByTerm = LinkedHashMap<String, List<CourseScore>>()
+        var officialSummary: OfficialScoreSummary? = null
+
+        if (selectedTerm != null) {
+            val scoreCall = client.fetchTermScores(activeSession, selectedTerm, state.queryType)
+            activeSession = scoreCall.session
+            scoresByTerm[selectedTerm.termKey] = scoreCall.value.items
+            officialSummary = scoreCall.value.officialSummary
+        }
+
+        if (closed.get() || Thread.currentThread().isInterrupted) return
+        storage.saveSession(activeSession)
+        storage.saveCache(
+            CachedScoreArchive(
+                savedAtMillis = clockMillis(),
+                sourceLabel = "深圳教务在线同步",
+                terms = terms,
+                scoresByTerm = scoresByTerm,
+                officialSummary = officialSummary,
+            ),
+        )
+        currentSession = activeSession
+        publishSharedSession(activeSession)
+
+        val count = selectedTerm?.let { scoresByTerm[it.termKey]?.size ?: 0 } ?: 0
+        updateState {
+            it.copy(
+                loggedIn = true,
+                sessionExpired = false,
+                connectedBaseUrl = activeSession.baseUrl,
+                profile = verified.value,
+                verifiedAtText = formatTimestamp(activeSession.verifiedAtMillis),
+                dataSourceLabel = "深圳教务在线同步",
+                terms = terms,
+                selectedTermKey = selectedTerm?.termKey ?: ScoreAnalytics.ALL_TERMS_KEY,
+                scoresByTerm = scoresByTerm,
+                officialSummary = officialSummary,
+                excludedCourseIds = emptySet(),
+                selectedCourseDetail = null,
+                infoMessage = "教务连接成功，已加载 ${terms.size} 个学期，当前学期共 $count 门成绩。",
+                errorMessage = null,
+            )
+        }
+        logger.info("score session verified (terms=${terms.size}, currentTermScores=$count)")
     }
 
     fun refreshScores() {
@@ -320,6 +448,7 @@ class ScoreController(
                 ),
             )
             currentSession = activeSession
+            publishSharedSession(activeSession)
 
             val resolvedKey = if (targetTermKey == ScoreAnalytics.ALL_TERMS_KEY) {
                 ScoreAnalytics.ALL_TERMS_KEY
@@ -583,11 +712,14 @@ class ScoreController(
     }
 
     fun logoutAndClearCredentials() {
+        loggedOutByUser = true
         currentSession = null
         runCatching { storage.clearAll() }
+        runCatching { sharedSessions?.clear(DesktopSharedSessionScopes.HITSZ_EAS) }
         updateState {
             ScoreUiState(
                 endpointMode = it.endpointMode,
+                sharedSessionAvailable = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS) != null,
                 infoMessage = "已退出并彻底清除本地教务凭据与离线成绩缓存。",
             )
         }
@@ -596,10 +728,61 @@ class ScoreController(
 
     fun close() {
         if (closed.compareAndSet(false, true)) {
+            runCatching { sharedSessionUnsubscribe() }
             currentSession = null
             listeners.clear()
+            runCatching { webLogin?.cancelActive() }
             runCatching { executor.shutdownNow() }
         }
+    }
+
+    private fun publishSharedSession(session: ScoreSession) {
+        val store = sharedSessions ?: return
+        runCatching {
+            store.publish(
+                DesktopSharedSession(
+                    scope = DesktopSharedSessionScopes.HITSZ_EAS,
+                    baseUrl = session.baseUrl,
+                    cookies = session.cookies,
+                    sourcePluginId = ScoreDesktopPlugin.PLUGIN_ID,
+                    accessToken = session.accessToken,
+                ),
+            )
+        }
+    }
+
+    private fun buildLoginRequest(mode: ScoreEndpointMode): DesktopWebLoginRequest = when (mode) {
+        ScoreEndpointMode.DIRECT -> DesktopWebLoginRequest(
+            title = "成绩与 GPA · 一键登录深圳教务",
+            entryUrl = ScorePolicy.CAS_DIRECT_LOGIN_URL,
+            targetHosts = setOf(ScorePolicy.DIRECT_HOST),
+            targetPathPrefixes = emptySet(),
+            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust", "caslogin", "/logout"),
+            cookieDomains = setOf(ScorePolicy.DIRECT_HOST),
+            requiredCookieNames = emptySet(),
+            allowedCookieNames = setOf("SESSION", "JSESSIONID", "route"),
+            requiredCookiePath = "/",
+            requireSecureCookies = false,
+            requiredCookieAnyOf = listOf(
+                setOf("SESSION"),
+                setOf("JSESSIONID", "route"),
+                setOf("JSESSIONID"),
+            ),
+            allowHttpTargetLanding = true,
+        )
+
+        ScoreEndpointMode.PROXY -> DesktopWebLoginRequest(
+            title = "成绩与 GPA（校外代理）· 一键登录",
+            entryUrl = ScorePolicy.PROXY_LOGIN_URL,
+            targetHosts = setOf(ScorePolicy.PROXY_HOST),
+            targetPathPrefixes = emptySet(),
+            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust", "caslogin", "/logout"),
+            cookieDomains = setOf(ScorePolicy.PROXY_HOST, "hitsz.edu.cn"),
+            requiredCookieNames = setOf("SESSION"),
+            allowedCookieNames = setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid"),
+            requiredCookiePath = null,
+            requireSecureCookies = false,
+        )
     }
 
     private fun runAsync(busyText: String, block: () -> Unit) {

@@ -235,16 +235,32 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                     error = uiState.graderError,
                     borderColor = borderColor,
                     mutedColor = mutedColor,
-                    onConnectClick = { showGraderConnect = !showGraderConnect },
+                    onConnectClick = {
+                        if (!uiState.graderConnected && controller.webLoginAvailable) {
+                            controller.openGraderAutoLoginAsync { res ->
+                                if (res.isSuccess) {
+                                    graderCookieInput = ""
+                                    showGraderConnect = false
+                                }
+                            }
+                        } else {
+                            showGraderConnect = !showGraderConnect
+                        }
+                    },
                     onRefreshClick = { controller.refreshGraderAsync() },
                     onDisconnectClick = {
                         showGraderConnect = false
                         graderCookieInput = ""
                         controller.disconnectGrader()
                     },
-                    extraActionLabel = "打开网页",
+                    connectLabel = if (!uiState.graderConnected && controller.webLoginAvailable) "一键弹窗登录" else null,
+                    extraActionLabel = if (controller.webLoginAvailable) "手动 Cookie" else "打开网页",
                     onExtraAction = {
-                        browserHint = openExternalBrowser(GraderSessionPolicy.DEFAULT_ORIGIN)
+                        if (controller.webLoginAvailable) {
+                            showGraderConnect = !showGraderConnect
+                        } else {
+                            browserHint = openExternalBrowser(GraderSessionPolicy.DEFAULT_ORIGIN)
+                        }
                     },
                 )
                 PlatformConnectionCard(
@@ -285,10 +301,29 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "请先在浏览器登录 https://grader.hitsz.edu.cn，复制包含 sessionid=... 的 Cookie 值粘贴到下方。凭据仅保存在插件私有目录且限制权限。",
+                        if (controller.webLoginAvailable) {
+                            "推荐点击「一键弹窗登录」完成认证并自动抓取 sessionid；如需手动导入，请复制包含 sessionid=... 的 Cookie 粘贴到下方。"
+                        } else {
+                            "请先在浏览器登录 https://grader.hitsz.edu.cn，复制包含 sessionid=... 的 Cookie 值粘贴到下方。凭据仅保存在插件私有目录且限制权限。"
+                        },
                         style = MaterialTheme.typography.caption,
                         color = mutedColor,
                     )
+                    if (controller.webLoginAvailable) {
+                        Button(
+                            onClick = {
+                                controller.openGraderAutoLoginAsync { res ->
+                                    if (res.isSuccess) {
+                                        graderCookieInput = ""
+                                        showGraderConnect = false
+                                    }
+                                }
+                            },
+                            enabled = !uiState.graderSyncing,
+                        ) {
+                            Text(if (uiState.graderSyncing) "等待登录中…" else "一键弹窗登录 Grader")
+                        }
+                    }
                     OutlinedTextField(
                         value = graderCookieInput,
                         onValueChange = { graderCookieInput = it },
@@ -587,6 +622,7 @@ private fun PlatformConnectionCard(
     onConnectClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onDisconnectClick: () -> Unit,
+    connectLabel: String? = null,
     extraActionLabel: String? = null,
     onExtraAction: (() -> Unit)? = null,
 ) {
@@ -640,7 +676,7 @@ private fun PlatformConnectionCard(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = onConnectClick, enabled = !syncing) {
-                Text(if (connected) "更新会话" else "连接")
+                Text(if (connected) "更新会话" else (connectLabel ?: "连接"))
             }
             if (connected) {
                 OutlinedButton(onClick = onRefreshClick, enabled = !syncing) {

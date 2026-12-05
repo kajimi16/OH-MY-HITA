@@ -1,6 +1,9 @@
 package com.stupidtree.hita.desktop.eas.hitsz
 
 import com.google.gson.JsonParser
+import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
+import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import java.io.Closeable
 import java.io.InputStream
 import java.nio.file.Files
@@ -10,10 +13,126 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Starts only the optional helper shipped in this plugin. Never reads the system browser profile. */
+/** 独立登录窗契约：优先系统原生内嵌窗或宿主隔离浏览器小窗，绝不读取用户日常浏览器配置。 */
 interface HitszEmbeddedLogin : Closeable {
     val available: Boolean
+    val browserName: String? get() = null
     fun open(mode: HitszEasEndpointMode): EmbeddedLoginResult
+}
+
+internal class HostWebLoginHitszEmbeddedLogin(
+    private val service: DesktopWebLoginService,
+) : HitszEmbeddedLogin {
+    override val available: Boolean
+        get() = service.available
+
+    override val browserName: String?
+        get() = service.browserName
+
+    override fun open(mode: HitszEasEndpointMode): EmbeddedLoginResult {
+        if (!available) return EmbeddedLoginResult.Unavailable
+        return when (val result = service.login(buildRequest(mode))) {
+            is DesktopWebLoginResult.Completed -> {
+                val allowed = allowedCookies(mode)
+                val clean = runCatching {
+                    HitszCookieSanitizer.validateMap(result.cookies.filterKeys(allowed::contains))
+                }.getOrNull() ?: return EmbeddedLoginResult.Failed
+                if (!hasSession(mode, clean)) {
+                    EmbeddedLoginResult.Failed
+                } else {
+                    EmbeddedLoginResult.Completed(clean)
+                }
+            }
+            DesktopWebLoginResult.Cancelled -> EmbeddedLoginResult.Cancelled
+            is DesktopWebLoginResult.Unavailable -> EmbeddedLoginResult.Unavailable
+            is DesktopWebLoginResult.Failed -> EmbeddedLoginResult.Failed
+        }
+    }
+
+    override fun close() {
+        runCatching { service.cancelActive() }
+    }
+
+    companion object {
+        fun allowedCookies(mode: HitszEasEndpointMode): Set<String> = when (mode) {
+            HitszEasEndpointMode.DIRECT -> setOf("SESSION", "JSESSIONID", "route")
+            HitszEasEndpointMode.PROXY -> setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid")
+        }
+
+        fun hasSession(mode: HitszEasEndpointMode, cookies: Map<String, String>): Boolean = when (mode) {
+            HitszEasEndpointMode.DIRECT ->
+                !cookies["SESSION"].isNullOrBlank() || !cookies["JSESSIONID"].isNullOrBlank()
+            HitszEasEndpointMode.PROXY ->
+                !cookies["SESSION"].isNullOrBlank()
+        }
+
+        fun buildRequest(mode: HitszEasEndpointMode): DesktopWebLoginRequest = when (mode) {
+            HitszEasEndpointMode.DIRECT -> DesktopWebLoginRequest(
+                title = "深圳教务 · 一键登录",
+                entryUrl = HitszEasPolicy.CAS_DIRECT_LOGIN_URL,
+                targetHosts = setOf(HitszEasPolicy.DIRECT_HOST),
+                targetPathPrefixes = emptySet(),
+                blockedPathSubstrings = BLOCKED_PATHS,
+                cookieDomains = setOf(HitszEasPolicy.DIRECT_HOST),
+                requiredCookieNames = emptySet(),
+                allowedCookieNames = allowedCookies(HitszEasEndpointMode.DIRECT),
+                requiredCookiePath = "/",
+                requireSecureCookies = false,
+                requiredCookieAnyOf = listOf(
+                    setOf("SESSION"),
+                    setOf("JSESSIONID", "route"),
+                    setOf("JSESSIONID"),
+                ),
+                allowHttpTargetLanding = true,
+            )
+
+            HitszEasEndpointMode.PROXY -> DesktopWebLoginRequest(
+                title = "深圳教务（校外代理）· 一键登录",
+                entryUrl = HitszEasPolicy.PROXY_LOGIN_URL,
+                targetHosts = setOf(HitszEasPolicy.PROXY_HOST),
+                targetPathPrefixes = emptySet(),
+                blockedPathSubstrings = BLOCKED_PATHS,
+                cookieDomains = setOf(HitszEasPolicy.PROXY_HOST, "hitsz.edu.cn"),
+                requiredCookieNames = setOf("SESSION"),
+                allowedCookieNames = allowedCookies(HitszEasEndpointMode.PROXY),
+                requiredCookiePath = null,
+                requireSecureCookies = false,
+            )
+        }
+
+        private val BLOCKED_PATHS = setOf(
+            "login",
+            "authserver",
+            "/portal",
+            "/authentication/require",
+            "/trust",
+            "caslogin",
+            "/logout",
+        )
+    }
+}
+
+internal class CompositeHitszEmbeddedLogin(
+    private val delegates: List<HitszEmbeddedLogin>,
+) : HitszEmbeddedLogin {
+    private fun activeDelegate(): HitszEmbeddedLogin? = delegates.firstOrNull { it.available }
+
+    override val available: Boolean
+        get() = activeDelegate() != null
+
+    override val browserName: String?
+        get() = activeDelegate()?.browserName
+
+    override fun open(mode: HitszEasEndpointMode): EmbeddedLoginResult {
+        val delegate = activeDelegate() ?: return EmbeddedLoginResult.Unavailable
+        return delegate.open(mode)
+    }
+
+    override fun close() {
+        for (delegate in delegates) {
+            runCatching { delegate.close() }
+        }
+    }
 }
 
 sealed interface EmbeddedLoginResult {

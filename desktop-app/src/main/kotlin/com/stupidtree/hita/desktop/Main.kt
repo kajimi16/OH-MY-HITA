@@ -32,7 +32,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopConfigStore
 import com.stupidtree.hita.desktop.data.DesktopPaths
@@ -128,6 +130,10 @@ fun main(args: Array<String>) {
 
     val pluginsDir = resolvePluginsDir()
     val host = DesktopPluginHost(pluginsDir, hostLogger)
+    val webLoginService = HostDesktopWebLoginService(hostLogger)
+    val sharedSessionStore = HostDesktopSharedSessionStore()
+    host.provideGlobal(DesktopWebLoginService.KEY, webLoginService)
+    host.provideGlobal(DesktopSharedSessionStore.KEY, sharedSessionStore)
     val agendaListenerHandle = host.addAgendaChangeListener {
         agendaRevision.value++
     }
@@ -164,6 +170,7 @@ fun main(args: Array<String>) {
         )
         if (!ok) {
             runCatching { agendaListenerHandle.close() }
+            runCatching { webLoginService.close() }
             runCatching { host.stop() }
             runCatching { store?.close() }
             hostLogger.logLine("STOP")
@@ -315,6 +322,7 @@ fun main(args: Array<String>) {
             }
         }
         runCatching { agendaListenerHandle.close() }
+        runCatching { webLoginService.close() }
         runCatching { host.stop() }
             .onFailure { System.err.println("plugin host stop failed: ${it.message}") }
         runCatching { store?.close() }

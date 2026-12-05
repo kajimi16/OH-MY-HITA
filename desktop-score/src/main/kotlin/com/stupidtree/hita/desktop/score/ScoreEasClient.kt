@@ -5,12 +5,19 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
+import java.math.BigInteger
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.KeyFactory
+import java.security.PublicKey
+import java.security.spec.RSAPublicKeySpec
+import java.security.spec.X509EncodedKeySpec
 import java.time.Duration
+import java.util.Base64
+import javax.crypto.Cipher
 
 /** 教务 HTTP 响应与可能轮换后的会话快照。 */
 data class ScoreCallResult<T>(
@@ -43,8 +50,127 @@ class ScoreEasClient(
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
 ) {
 
-    /** 校验当前 Cookie 会话是否有效并获取脱敏学生信息摘要。 */
+    /** 通过移动教务 `mjw.hitsz.edu.cn/incoSpringBoot` 学号+密码登录并换取 Bearer Token。 */
+    fun loginWithCredentials(
+        username: String,
+        password: String,
+        mobileBaseUrl: String = ScorePolicy.MOBILE_BASE_URL,
+    ): ScoreCallResult<ScoreStudentProfile> {
+        val cleanUser = username.trim()
+        require(cleanUser.isNotEmpty() && password.isNotEmpty()) { "请输入学号和密码" }
+        val baseUrl = mobileBaseUrl.trimEnd('/')
+        if (!ScorePolicy.isAllowedEasUrl(baseUrl, extraAllowedHosts)) {
+            throw ScoreException.Protocol("不允许访问非深圳教务白名单地址")
+        }
+
+        val sessionCookies = LinkedHashMap<String, String>()
+        val rsaResp = sendRawMobilePost(
+            url = "$baseUrl$PATH_MOBILE_RSA_INIT",
+            body = "",
+            contentType = "application/x-www-form-urlencoded; charset=UTF-8",
+            headers = mapOf(
+                "Authorization" to MOBILE_BASIC_AUTH,
+                "rolecode" to "01",
+                "_lang" to "cn",
+            ),
+            cookies = sessionCookies,
+        )
+        sessionCookies.putAll(rsaResp.rotatedCookies)
+
+        val raskeyResp = sendRawMobilePost(
+            url = "$baseUrl$PATH_MOBILE_RASKEY",
+            body = "",
+            contentType = "application/x-www-form-urlencoded; charset=UTF-8",
+            headers = mapOf(
+                "Authorization" to MOBILE_BASIC_AUTH,
+                "rolecode" to "06",
+                "_lang" to "cn",
+            ),
+            cookies = sessionCookies,
+        )
+        sessionCookies.putAll(raskeyResp.rotatedCookies)
+
+        val rsaKeys = parseRsaPublicKeys(raskeyResp.body)
+        val roleCodes = listOf("06", "01")
+        var lastMessage: String? = null
+
+        fun tryLdap(role: String, rawPass: String): ScoreCallResult<ScoreStudentProfile>? {
+            val ldapResp = sendRawMobilePost(
+                url = "$baseUrl$PATH_MOBILE_LDAP",
+                body = "username=${urlEncode(cleanUser)}&password=${urlEncode(rawPass)}",
+                contentType = "application/x-www-form-urlencoded; charset=UTF-8",
+                headers = mapOf(
+                    "Authorization" to MOBILE_BASIC_AUTH,
+                    "rolecode" to role,
+                    "_lang" to "cn",
+                ),
+                cookies = sessionCookies,
+            )
+            sessionCookies.putAll(ldapResp.rotatedCookies)
+            val root = parseJsonElement(ldapResp.body)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            val accessToken = root.optStringFirst("access_token")
+            if (accessToken.isNullOrBlank()) {
+                val msg = root.optStringFirst("msg", "message", "error_description")
+                if (!msg.isNullOrBlank()) lastMessage = msg
+                return null
+            }
+            val dataObj = root.optObject("data")
+            val infoObj = root.optObject("info")
+            val displayName = dataObj?.optStringFirst("yhxm", "xm")
+                ?: infoObj?.optStringFirst("xm", "yhxm")
+                ?: "深圳教务学生"
+            val stuId = infoObj?.optStringFirst("yhdm") ?: cleanUser
+            val pylx = dataObj?.optStringFirst("pylx")?.takeIf { it.isNotBlank() } ?: "1"
+            val studentType = when (pylx) {
+                "1", "01" -> "本科生"
+                "2", "02" -> "研究生"
+                else -> pylx
+            }
+            val profile = ScoreStudentProfile(
+                displayName = displayName,
+                maskedStudentId = ScoreCookieSanitizer.maskStudentId(stuId),
+                school = dataObj?.optStringFirst("bmmc"),
+                studentType = studentType,
+                studentTypeCode = if (pylx.startsWith("2") || pylx == "02") "2" else "1",
+            )
+            val session = ScoreSession(
+                baseUrl = baseUrl,
+                cookies = LinkedHashMap(sessionCookies),
+                verifiedAtMillis = clockMillis(),
+                profile = profile,
+                accessToken = accessToken,
+            )
+            return ScoreCallResult(value = profile, session = session)
+        }
+
+        for (role in roleCodes) {
+            tryLdap(role, password)?.let { return it }
+        }
+        for (role in roleCodes) {
+            for (key in rsaKeys) {
+                val encrypted = encryptRsa(password, key) ?: continue
+                tryLdap(role, encrypted)?.let { return it }
+            }
+        }
+        throw ScoreException.SessionExpired(lastMessage ?: "学号或密码错误，请重试")
+    }
+
+    /** 校验当前 Cookie 或 Bearer Token 会话是否有效并获取脱敏学生信息摘要。 */
     fun verifySession(session: ScoreSession): ScoreCallResult<ScoreStudentProfile> {
+        if (!session.accessToken.isNullOrBlank()) {
+            val resp = postForm(session, PATH_TERM_LIST_APP, emptyMap(), roleCode = "06")
+            val updatedSession = session.withRotatedCookies(resp.rotatedCookies)
+            ensureAuthenticatedResponse(resp)
+            val terms = parseTerms(resp.body)
+            if (terms.isEmpty()) {
+                throw ScoreException.SessionExpired("教务登录状态已失效，请重新登录")
+            }
+            val profile = updatedSession.profile ?: ScoreStudentProfile(displayName = "已连接深圳教务")
+            return ScoreCallResult(
+                value = profile,
+                session = updatedSession.copy(verifiedAtMillis = clockMillis(), profile = profile),
+            )
+        }
         val resp = postForm(session, PATH_USER_INFO, emptyMap())
         val updatedSession = session.withRotatedCookies(resp.rotatedCookies)
         if (resp.statusCode == 404) {
@@ -71,9 +197,13 @@ class ScoreEasClient(
 
     /** 拉取学年学期列表。 */
     fun fetchTerms(session: ScoreSession): ScoreCallResult<List<ScoreTerm>> {
-        var resp = postForm(session, PATH_TERM_LIST, emptyMap())
+        var resp = if (!session.accessToken.isNullOrBlank()) {
+            postForm(session, PATH_TERM_LIST_APP, emptyMap(), roleCode = "06")
+        } else {
+            postForm(session, PATH_TERM_LIST, emptyMap())
+        }
         var updatedSession = session.withRotatedCookies(resp.rotatedCookies)
-        if (resp.statusCode == 404) {
+        if (session.accessToken.isNullOrBlank() && resp.statusCode == 404) {
             resp = postForm(updatedSession, PATH_TERM_LIST_APP, emptyMap())
             updatedSession = updatedSession.withRotatedCookies(resp.rotatedCookies)
         }
@@ -98,15 +228,17 @@ class ScoreEasClient(
             addProperty("type", "json")
         }.toString()
 
+        val role = if (!session.accessToken.isNullOrBlank()) "06" else "01"
         var resp = postJson(
             session = session,
             path = PATH_SCORE_LIST,
             jsonBody = jsonPayload,
             refererPath = "/cjgl/grcjcx/grcjcx",
+            roleCode = role,
         )
         var updatedSession = session.withRotatedCookies(resp.rotatedCookies)
 
-        if (resp.statusCode == 404) {
+        if (session.accessToken.isNullOrBlank() && resp.statusCode == 404) {
             resp = postForm(
                 session = updatedSession,
                 path = PATH_SCORE_LIST_WEB,
@@ -122,7 +254,26 @@ class ScoreEasClient(
         }
 
         ensureAuthenticatedResponse(resp)
-        val items = parseScores(resp.body, term.termKey, term.displayName)
+        var items = parseScores(resp.body, term.termKey, term.displayName)
+        if (!session.accessToken.isNullOrBlank() && items.isEmpty() && queryType == ScoreQueryType.ALL) {
+            val fallbackPayload = JsonObject().apply {
+                addProperty("xn", term.yearCode)
+                addProperty("xq", term.termCode)
+                addProperty("qzqmFlag", ScoreQueryType.NORMAL.qzqmFlag)
+                addProperty("type", "json")
+            }.toString()
+            val fallbackResp = postJson(
+                session = updatedSession,
+                path = PATH_SCORE_LIST,
+                jsonBody = fallbackPayload,
+                refererPath = "/cjgl/grcjcx/grcjcx",
+                roleCode = "06",
+            )
+            updatedSession = updatedSession.withRotatedCookies(fallbackResp.rotatedCookies)
+            ensureAuthenticatedResponse(fallbackResp)
+            items = parseScores(fallbackResp.body, term.termKey, term.displayName)
+            resp = fallbackResp
+        }
         val inlineSummary = extractOfficialSummary(resp.body)
         val officialSummary = fetchOfficialSummaryBestEffort(updatedSession) ?: inlineSummary
 
@@ -209,22 +360,65 @@ class ScoreEasClient(
         if (!ScorePolicy.isAllowedEasUrl(baseUrl, extraAllowedHosts)) {
             throw ScoreException.Protocol("不允许访问非深圳教务白名单地址")
         }
-        val cookieHeader = ScoreCookieSanitizer.toHeaderValue(session.cookies)
-        val request = HttpRequest.newBuilder()
+        val token = session.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val builder = HttpRequest.newBuilder()
             .uri(URI.create("$baseUrl$path"))
             .timeout(requestTimeout)
-            .header("Accept", "application/json, text/javascript, */*; q=0.01")
             .header("Accept-Language", "zh-CN,zh;q=0.9")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .header("RoleCode", roleCode)
-            .header("Origin", baseUrl)
-            .header("Referer", "$baseUrl$refererPath")
             .header("Content-Type", contentType)
-            .header("Cookie", cookieHeader)
-            .header("User-Agent", DESKTOP_USER_AGENT)
-            .POST(HttpRequest.BodyPublishers.ofString(body, Charsets.UTF_8))
-            .build()
+        if (token != null) {
+            builder.header("Accept", "*/*")
+                .header("Authorization", "bearer $token")
+                .header("rolecode", roleCode)
+                .header("_lang", "cn")
+                .header("User-Agent", MOBILE_USER_AGENT)
+            val cookieStr = session.cookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .joinToString("; ") { (k, v) -> "$k=$v" }
+            if (cookieStr.isNotEmpty()) {
+                builder.header("Cookie", cookieStr)
+            }
+        } else {
+            val cookieHeader = ScoreCookieSanitizer.toHeaderValue(session.cookies)
+            builder.header("Accept", "application/json, text/javascript, */*; q=0.01")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("RoleCode", roleCode)
+                .header("Origin", baseUrl)
+                .header("Referer", "$baseUrl$refererPath")
+                .header("Cookie", cookieHeader)
+                .header("User-Agent", DESKTOP_USER_AGENT)
+        }
+        val request = builder.POST(HttpRequest.BodyPublishers.ofString(body, Charsets.UTF_8)).build()
+        return executeRawPost(request)
+    }
 
+    private fun sendRawMobilePost(
+        url: String,
+        body: String,
+        contentType: String,
+        headers: Map<String, String>,
+        cookies: Map<String, String>,
+    ): RawResponse {
+        val builder = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(requestTimeout)
+            .header("Accept", "*/*")
+            .header("Accept-Language", "zh-CN,zh;q=0.9")
+            .header("Content-Type", contentType)
+            .header("User-Agent", MOBILE_USER_AGENT)
+        for ((k, v) in headers) {
+            builder.header(k, v)
+        }
+        val cookieStr = cookies.entries
+            .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+            .joinToString("; ") { (k, v) -> "$k=$v" }
+        if (cookieStr.isNotEmpty()) {
+            builder.header("Cookie", cookieStr)
+        }
+        return executeRawPost(builder.POST(HttpRequest.BodyPublishers.ofString(body, Charsets.UTF_8)).build())
+    }
+
+    private fun executeRawPost(request: HttpRequest): RawResponse {
         val response = try {
             httpClient.send(request, HttpResponse.BodyHandlers.ofString(Charsets.UTF_8))
         } catch (e: InterruptedException) {
@@ -283,6 +477,52 @@ class ScoreEasClient(
         const val PATH_SCORE_LIST = "/app/cjgl/xscjList?_lang=zh_CN"
         const val PATH_SCORE_LIST_WEB = "/cjgl/grcjcx/grcjcx"
         const val PATH_SCORE_SUMMARY = "/app/cjgl/xfj"
+        const val PATH_MOBILE_RSA_INIT = "/component/queryApplicationSetting/rsa"
+        const val PATH_MOBILE_RASKEY = "/c_raskey"
+        const val PATH_MOBILE_LDAP = "/authentication/ldap"
+
+        private const val MOBILE_BASIC_AUTH = "Basic aW5jb246MTIzNDU="
+        private const val MOBILE_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/144.0.0.0 Safari/537.36"
+
+        private fun parseRsaPublicKeys(body: String): List<PublicKey> {
+            val keys = mutableListOf<PublicKey>()
+            val obj = parseJsonElement(body)?.takeIf { it.isJsonObject }?.asJsonObject ?: return keys
+            val expRaw = obj.optStringFirst("CLIENT_RSA_EXPONENT").orEmpty()
+            val modRaw = obj.optStringFirst("CLIENT_RSA_MODULUS").orEmpty()
+            if (expRaw.isNotEmpty()) {
+                runCatching {
+                    val keyBytes = Base64.getDecoder().decode(expRaw)
+                    keys += KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(keyBytes))
+                }
+            }
+            if (modRaw.isNotEmpty() && expRaw.isNotEmpty()) {
+                for (preferHex in listOf(true, false)) {
+                    val m = parseBigInt(modRaw, preferHex) ?: continue
+                    val e = parseBigInt(expRaw, preferHex) ?: continue
+                    runCatching {
+                        keys += KeyFactory.getInstance("RSA").generatePublic(RSAPublicKeySpec(m, e))
+                    }
+                }
+            }
+            return keys
+        }
+
+        private fun parseBigInt(raw: String, preferHex: Boolean): BigInteger? {
+            val cleaned = raw.trim()
+            if (cleaned.isEmpty()) return null
+            if (cleaned.startsWith("0x", ignoreCase = true)) {
+                return runCatching { BigInteger(cleaned.substring(2), 16) }.getOrNull()
+            }
+            val radix = if (preferHex || !cleaned.all { it.isDigit() }) 16 else 10
+            return runCatching { BigInteger(cleaned, radix) }.getOrNull()
+        }
+
+        private fun encryptRsa(plain: String, key: PublicKey): String? = runCatching {
+            val cipher = Cipher.getInstance("RSA/ECB/PKCS1Padding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            Base64.getEncoder().encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
+        }.getOrNull()
 
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private const val DESKTOP_USER_AGENT =

@@ -3,10 +3,14 @@ package com.stupidtree.hita.desktop.homework
 import com.stupidtree.hita.desktop.api.DesktopAgendaItem
 import com.stupidtree.hita.desktop.api.DesktopAgendaStatus
 import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
+import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaClient
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaConnection
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaSnapshot
 import com.stupidtree.hita.desktop.homework.grader.GraderClient
+import com.stupidtree.hita.desktop.homework.grader.GraderSessionPolicy
 import com.stupidtree.hita.desktop.homework.grader.GraderSnapshot
 import com.stupidtree.hita.desktop.homework.model.HomeworkAttachment
 import com.stupidtree.hita.desktop.homework.model.HomeworkErrorCode
@@ -76,6 +80,7 @@ class HomeworkController(
     private val logger: DesktopLogger? = null,
     private val onAgendaChanged: () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
+    private val webLogin: DesktopWebLoginService? = null,
 ) {
     private val stateLock = Any()
     private val shutdownFlag = AtomicBoolean(false)
@@ -154,11 +159,65 @@ class HomeworkController(
 
     // ---- Grader ----
 
+    val webLoginAvailable: Boolean get() = webLogin?.available == true
+    val webLoginBrowserName: String? get() = webLogin?.browserName
+
+    fun openGraderAutoLoginAsync(onComplete: (Result<Unit>) -> Unit = {}) {
+        val service = webLogin
+        if (service == null || !service.available) {
+            val msg = "未检测到可用浏览器登录组件，请打开网页登录后手动粘贴 sessionid Cookie"
+            updateState { it.copy(graderError = msg) }
+            onComplete(Result.failure(HomeworkException(HomeworkErrorCode.AUTH_EXPIRED, msg)))
+            return
+        }
+        if (shutdownFlag.get() || stateRef.get().graderSyncing) return
+        submitAsync {
+            updateState { it.copy(graderSyncing = true, graderError = null, bannerMessage = "正在等待 Grader 登录窗完成认证…") }
+            val result = runCatching {
+                val request = DesktopWebLoginRequest(
+                    title = "Grader · 一键登录",
+                    entryUrl = GraderSessionPolicy.DEFAULT_ORIGIN,
+                    targetHosts = setOf("grader.hitsz.edu.cn"),
+                    blockedPathSubstrings = setOf("/login", "/accounts/login", "/auth", "authserver"),
+                    cookieDomains = setOf("grader.hitsz.edu.cn"),
+                    requiredCookieNames = setOf("sessionid"),
+                    allowedCookieNames = setOf("sessionid"),
+                    requireSecureCookies = false,
+                )
+                when (val login = service.login(request)) {
+                    is DesktopWebLoginResult.Completed -> {
+                        val sessionId = login.cookies["sessionid"].orEmpty()
+                        val sanitized = GraderSessionPolicy.sessionCookie("sessionid=$sessionId")
+                            ?: throw HomeworkException(HomeworkErrorCode.AUTH_EXPIRED, "未获取有效的 Grader sessionid")
+                        connectGraderSync(sanitized)
+                    }
+                    DesktopWebLoginResult.Cancelled -> {
+                        updateState { it.copy(graderSyncing = false, bannerMessage = "已取消 Grader 独立登录。") }
+                    }
+                    is DesktopWebLoginResult.Unavailable -> {
+                        updateState { it.copy(graderSyncing = false, graderError = login.reason, bannerMessage = null) }
+                        throw HomeworkException(HomeworkErrorCode.AUTH_EXPIRED, login.reason)
+                    }
+                    is DesktopWebLoginResult.Failed -> {
+                        updateState { it.copy(graderSyncing = false, graderError = login.reason, bannerMessage = null) }
+                        throw HomeworkException(HomeworkErrorCode.AUTH_EXPIRED, login.reason)
+                    }
+                }
+                Unit
+            }.onFailure { err ->
+                updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
+            }
+            onComplete(result)
+        }
+    }
+
     fun connectGraderAsync(cookieHeader: String, onComplete: (Result<Unit>) -> Unit = {}) {
         submitAsync {
             val result = runCatching {
                 connectGraderSync(cookieHeader)
                 Unit
+            }.onFailure { err ->
+                updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
             }
             onComplete(result)
         }
@@ -262,6 +321,8 @@ class HomeworkController(
             val result = runCatching {
                 loginGeniusTaSync(username, password)
                 Unit
+            }.onFailure { err ->
+                updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
             }
             onComplete(result)
         }
@@ -305,6 +366,8 @@ class HomeworkController(
             val result = runCatching {
                 connectGeniusTaCookieSync(cookieHeader)
                 Unit
+            }.onFailure { err ->
+                updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
             }
             onComplete(result)
         }
@@ -587,6 +650,7 @@ class HomeworkController(
         geniusTaConnection = null
         updateState { HomeworkUiState() }
         listeners.clear()
+        runCatching { webLogin?.cancelActive() }
         runCatching { executor.shutdownNow() }
     }
 

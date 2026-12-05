@@ -4,6 +4,7 @@ import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.homework.store.HomeworkCredentialStore
 import com.stupidtree.hita.desktop.homework.ui.HomeworkPluginPanel
 
@@ -32,6 +33,7 @@ class HomeworkDesktopPlugin : DesktopPlugin {
             credentialStore = store,
             logger = ctx.logger,
             onAgendaChanged = { ctx.agenda.notifyChanged() },
+            webLogin = ctx.service(DesktopWebLoginService.KEY),
         )
         controller = activeController
 

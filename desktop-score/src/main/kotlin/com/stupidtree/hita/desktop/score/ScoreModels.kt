@@ -65,6 +65,7 @@ data class ScoreSession(
     val cookies: Map<String, String>,
     val verifiedAtMillis: Long = 0L,
     val profile: ScoreStudentProfile? = null,
+    val accessToken: String? = null,
 ) {
     fun withRotatedCookies(rotated: Map<String, String>): ScoreSession {
         if (rotated.isEmpty()) return this
@@ -73,9 +74,9 @@ data class ScoreSession(
         return copy(cookies = merged)
     }
 
-    /** 避免默认 toString 意外打印 Cookie 值。 */
+    /** 避免默认 toString 意外打印 Cookie 或 Bearer Token 值。 */
     override fun toString(): String =
-        "ScoreSession(baseUrl=$baseUrl, cookieKeys=${cookies.keys.sorted()}, verifiedAtMillis=$verifiedAtMillis)"
+        "ScoreSession(baseUrl=$baseUrl, cookieKeys=${cookies.keys.sorted()}, hasAccessToken=${!accessToken.isNullOrBlank()}, verifiedAtMillis=$verifiedAtMillis)"
 }
 
 /** 教务学生非敏感摘要信息（学号已脱敏）。 */

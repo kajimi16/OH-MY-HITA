@@ -5,6 +5,8 @@ import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 
 /**
  * 桌面端成绩查询与 GPA 分析插件入口（`DESKTOP_API_VERSION = 2`）。
@@ -32,6 +34,8 @@ class ScoreDesktopPlugin : DesktopPlugin {
             client = client,
             storage = storage,
             logger = ctx.logger,
+            webLogin = ctx.service(DesktopWebLoginService.KEY),
+            sharedSessions = ctx.service(DesktopSharedSessionStore.KEY),
         )
         controller = scoreController
 
