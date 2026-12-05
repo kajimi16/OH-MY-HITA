@@ -21,6 +21,8 @@ on:
       - 'sample-desktop-plugin/**'
       - 'hitsz-eas-protocol/**'
       - 'desktop-eas-hitsz/**'
+      - 'desktop-campus/**'
+      - 'scripts/verify_packaged_desktop.py'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
@@ -42,6 +44,8 @@ on:
       - 'sample-desktop-plugin/**'
       - 'hitsz-eas-protocol/**'
       - 'desktop-eas-hitsz/**'
+      - 'desktop-campus/**'
+      - 'scripts/verify_packaged_desktop.py'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
@@ -84,7 +88,7 @@ jobs:
           :core-domain:test :core-api:test
           :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test
           :plugin-resolver:test :desktop-focus-timer:test
-          :hitsz-eas-protocol:test :desktop-eas-hitsz:test
+          :hitsz-eas-protocol:test :desktop-eas-hitsz:test :desktop-campus:test
 
       - name: Run Xvfb desktop smoke regression
         run: >
@@ -109,6 +113,13 @@ jobs:
         run: |
           ./gradlew --build-cache :desktop-app:packageDeb :desktop-app:packageAppImageBundle
           ls -lh desktop-app/build/compose/binaries/main/deb/ desktop-app/build/appimage/
+
+      - name: Smoke official plugins in the packaged Linux runtime
+        run: |
+          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" \
+            python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
+              desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar
 
       - name: Upload smoke screenshots
         uses: actions/upload-artifact@v4
@@ -174,6 +185,13 @@ jobs:
           Compress-Archive -Path $distRoot -DestinationPath $zipPath -Force
           Get-ChildItem "desktop-app/build/compose/binaries/main/msi/*.msi", $zipPath
 
+      - name: Smoke official plugins in the packaged Windows runtime
+        shell: pwsh
+        run: |
+          .\gradlew.bat --build-cache :desktop-campus:jar :desktop-eas-hitsz:jar
+          python -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app `
+            desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar
+
       - name: Upload Windows MSI installer
         uses: actions/upload-artifact@v4
         with:
@@ -234,6 +252,12 @@ jobs:
             test -s "$dmg"
             hdiutil verify "$dmg"
           done
+
+      - name: Smoke official plugins in the packaged macOS runtime
+        run: |
+          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar
+          python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
+            desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
