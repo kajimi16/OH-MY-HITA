@@ -22,10 +22,10 @@ internal fun buildDesktopTrayMenuSnapshot(
     alwaysOnTop: Boolean,
     compactPinMode: Boolean,
 ): DesktopTrayMenuSnapshot {
-    val upcomingLabel = nextCourseDescription?.let { "下节课：${it.take(70)}" } ?: "暂无即将开始的课程"
+    val upcomingLabel = nextCourseDescription?.let { "下节课：${it.take(70)}" } ?: "今天暂无后续课程"
     val compactPinLabel = if (compactPinMode) "取消置顶小窗" else "置顶今日小窗"
     val alwaysOnTopLabel = if (alwaysOnTop) "✓ 窗口置顶" else "窗口置顶"
-    val tooltip = when {
+    val tooltip = nextCourseDescription?.take(63) ?: when {
         compactPinMode && alwaysOnTop -> "OH-MY-HITA · 置顶今日小窗"
         compactPinMode -> "OH-MY-HITA · 今日小窗"
         alwaysOnTop -> "OH-MY-HITA · 窗口置顶"

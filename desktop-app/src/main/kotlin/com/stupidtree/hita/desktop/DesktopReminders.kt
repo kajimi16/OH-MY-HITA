@@ -1,7 +1,10 @@
 package com.stupidtree.hita.desktop
 
 import com.stupidtree.hita.api.dto.EventDto
+import com.stupidtree.hita.desktop.data.DesktopReminderSilence
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.ZonedDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -23,6 +26,27 @@ internal data class UpcomingCourse(val event: EventDto, val minutesRemaining: Lo
             else -> start.format(futureFormat)
         }
         return "${event.name} · $whenText"
+    }
+}
+
+/** 托盘只显示当天剩余课程，跨午夜的未来课程由主界面继续显示。 */
+internal fun UpcomingCourse.trayDescription(now: Long, zone: ZoneId): String? {
+    val date = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    if (Instant.ofEpochMilli(event.from).atZone(zone).toLocalDate() != date) return null
+    val room = event.place?.trim()?.takeIf(String::isNotEmpty)?.let { " @ $it" }.orEmpty()
+    return "$minutesRemaining 分钟后 · ${event.name}$room"
+}
+
+/** 半开区间 [起点, 终点)，用当前时区的墙钟；周末按当前本地日期判断。 */
+internal fun isReminderMuted(now: ZonedDateTime, silence: DesktopReminderSilence): Boolean {
+    if (silence.muteWeekends && now.dayOfWeek in setOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY)) return true
+    val start = silence.start ?: return false
+    val end = silence.end ?: return false
+    val time = now.toLocalTime()
+    return when {
+        start < end -> time >= start && time < end
+        start > end -> time >= start || time < end
+        else -> false
     }
 }
 
@@ -57,7 +81,15 @@ internal class CourseReminderTimeline(events: List<EventDto>) {
 internal class CourseReminderDispatcher {
     private val attempted = mutableSetOf<CourseReminderKey>()
 
-    fun dispatch(timeline: CourseReminderTimeline, now: Long, leadMinutes: Int, send: (EventDto) -> Unit) {
+    fun dispatch(
+        timeline: CourseReminderTimeline,
+        now: Long,
+        leadMinutes: Int,
+        muted: Boolean = false,
+        send: (EventDto) -> Unit,
+    ) {
+        // 静音不是一次发送；若静音结束时课程仍未开始且在提醒窗口内，允许提醒。
+        if (muted) return
         // 保留一段时间，应对机器睡眠或小幅向后校时；不随历史课程数无限累积。
         attempted.removeAll { it.startMillis < now - 24L * 60L * MINUTE_MILLIS }
         for (event in timeline.due(now, leadMinutes)) {

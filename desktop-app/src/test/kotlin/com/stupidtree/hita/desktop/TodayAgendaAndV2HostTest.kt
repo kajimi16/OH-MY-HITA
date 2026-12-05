@@ -400,29 +400,29 @@ class TodayAgendaAndV2HostTest {
             alwaysOnTop = false,
             compactPinMode = false,
         )
-        assertEquals("暂无即将开始的课程", normal.upcomingLabel)
+        assertEquals("今天暂无后续课程", normal.upcomingLabel)
         assertEquals("置顶今日小窗", normal.compactPinLabel)
         assertEquals("窗口置顶", normal.alwaysOnTopLabel)
         assertEquals("OH-MY-HITA", normal.tooltip)
 
         val pinnedNormal = buildDesktopTrayMenuSnapshot(
-            nextCourseDescription = "操作系统 · 10:00 · 15 分钟后",
+            nextCourseDescription = "15 分钟后 · 操作系统 @ T2-201",
             alwaysOnTop = true,
             compactPinMode = false,
         )
-        assertEquals("下节课：操作系统 · 10:00 · 15 分钟后", pinnedNormal.upcomingLabel)
+        assertEquals("下节课：15 分钟后 · 操作系统 @ T2-201", pinnedNormal.upcomingLabel)
         assertEquals("置顶今日小窗", pinnedNormal.compactPinLabel)
         assertEquals("✓ 窗口置顶", pinnedNormal.alwaysOnTopLabel)
-        assertEquals("OH-MY-HITA · 窗口置顶", pinnedNormal.tooltip)
+        assertEquals("15 分钟后 · 操作系统 @ T2-201", pinnedNormal.tooltip)
 
         val pinnedCompact = buildDesktopTrayMenuSnapshot(
-            nextCourseDescription = "操作系统 · 10:00 · 15 分钟后",
+            nextCourseDescription = "15 分钟后 · 操作系统 @ T2-201",
             alwaysOnTop = true,
             compactPinMode = true,
         )
         assertEquals("取消置顶小窗", pinnedCompact.compactPinLabel)
         assertEquals("✓ 窗口置顶", pinnedCompact.alwaysOnTopLabel)
-        assertEquals("OH-MY-HITA · 置顶今日小窗", pinnedCompact.tooltip)
+        assertEquals("15 分钟后 · 操作系统 @ T2-201", pinnedCompact.tooltip)
 
         val unpinnedCompact = buildDesktopTrayMenuSnapshot(
             nextCourseDescription = null,

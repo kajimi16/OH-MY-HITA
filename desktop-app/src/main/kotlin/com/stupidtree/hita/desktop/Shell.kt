@@ -60,6 +60,7 @@ import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.data.DesktopConfig
+import com.stupidtree.hita.desktop.data.DesktopReminderSilence
 import com.stupidtree.hita.desktop.data.DesktopThemeMode
 import com.stupidtree.hita.desktop.data.DesktopTimetableActions
 import com.stupidtree.hita.desktop.data.TimetableBundle
@@ -124,6 +125,8 @@ internal fun Shell(
     onCloseToTrayChanged: (Boolean) -> Unit,
     onReminderEnabledChanged: (Boolean) -> Unit,
     onReminderLeadChanged: (Int) -> Unit,
+    reminderSilence: DesktopReminderSilence = DesktopReminderSilence(),
+    onReminderSilenceChanged: (DesktopReminderSilence) -> Unit = {},
     marketIndexUrl: String = DesktopConfig.DEFAULT_MARKET_INDEX_URL,
     onMarketIndexUrlChanged: (String) -> Unit = {},
     onPluginsChanged: () -> Unit,
@@ -478,6 +481,8 @@ internal fun Shell(
             onCloseToTrayChanged = onCloseToTrayChanged,
             onReminderEnabledChanged = onReminderEnabledChanged,
             onReminderLeadChanged = onReminderLeadChanged,
+            reminderSilence = reminderSilence,
+            onReminderSilenceChanged = onReminderSilenceChanged,
             alwaysOnTop = alwaysOnTop,
             onAlwaysOnTopChanged = onAlwaysOnTopChanged,
             autostartSupported = autostartSupported,
