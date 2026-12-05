@@ -92,3 +92,34 @@ if (macLoginRequested.get() && System.getProperty('os.name', '').toLowerCase().c
         from(helper) { into 'native' }
     }
 }
+
+def linuxLoginRequested = providers.gradleProperty('withLinuxEmbeddedEasLogin').map { it.toBoolean() }.orElse(false)
+if (linuxLoginRequested.get() && System.getProperty('os.name', '').toLowerCase().startsWith('linux')) {
+    tasks.named('jar') {
+        from(layout.projectDirectory.file('native/linux/hitsz-eas-webkitgtk')) { into 'native' }
+    }
+}
+
+def winLoginRequested = providers.gradleProperty('withWinEmbeddedEasLogin').map { it.toBoolean() }.orElse(false)
+if (winLoginRequested.get() && System.getProperty('os.name', '').toLowerCase().startsWith('windows')) {
+    def loginSource = layout.projectDirectory.dir('native/windows')
+    def loginOutput = layout.buildDirectory.dir('optional-eas-login/windows')
+    def rid = System.getProperty('os.arch', '').toLowerCase() in ['aarch64', 'arm64'] ? 'win-arm64' : 'win-x64'
+    def compileHelper = tasks.register('compileWinEmbeddedEasLogin') {
+        inputs.files(loginSource.file('EmbeddedEasLogin.csproj'), loginSource.file('Program.cs'))
+        inputs.property('runtimeIdentifier', rid)
+        outputs.file(loginOutput.map { it.file('hitsz-eas-webview2.exe') })
+        doLast {
+            exec {
+                commandLine 'dotnet', 'publish', loginSource.file('EmbeddedEasLogin.csproj').asFile.absolutePath,
+                    '-c', 'Release', '-r', rid, '--self-contained', 'false', '--output',
+                    loginOutput.get().asFile.absolutePath, '--artifacts-path',
+                    layout.buildDirectory.dir('optional-eas-login/dotnet').get().asFile.absolutePath
+            }
+        }
+    }
+    tasks.named('jar') {
+        dependsOn compileHelper
+        from(loginOutput.map { it.file('hitsz-eas-webview2.exe') }) { into 'native' }
+    }
+}

@@ -55,7 +55,7 @@ class HitszEasController(
         Thread(runnable, "hitsz-eas-worker").apply { isDaemon = true }
     },
     private val zone: ZoneId = HitszTimetableMapper.DEFAULT_ZONE,
-    private val embeddedLogin: HitszEmbeddedLogin = MacHitszEmbeddedLogin(),
+    private val embeddedLogin: HitszEmbeddedLogin = NativeHitszEmbeddedLogin(),
 ) {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
@@ -206,7 +206,7 @@ class HitszEasController(
                         loadTimetablePreview(session, term, null)
                     }
                 }
-                EmbeddedLoginResult.Cancelled -> updateState { it.copy(infoMessage = "已取消内嵌登录。") }
+                EmbeddedLoginResult.Cancelled -> updateState { it.copy(infoMessage = "已取消内嵌登录，可使用系统浏览器继续。") }
                 EmbeddedLoginResult.Unavailable, EmbeddedLoginResult.Failed -> updateState {
                     it.copy(errorMessage = "无法完成内嵌登录，请使用系统浏览器登录。", infoMessage = null)
                 }
