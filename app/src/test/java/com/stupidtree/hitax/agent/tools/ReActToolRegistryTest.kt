@@ -19,7 +19,9 @@ class ReActToolRegistryTest {
     fun catalogContainsEveryRegisteredToolAndRequiredFields() {
         val lines = registry.catalog().lines().filter { it.startsWith("- ") }
 
-        assertEquals(14, lines.size)
+        assertEquals(registry.names(), lines.map { it.removePrefix("- ").substringBefore("：") })
+        assertTrue(lines.any { it.startsWith("- query_campus_calendar：") && it.contains("through") })
+        assertTrue(lines.any { it.startsWith("- query_campus_shuttle：") && it.contains("query") })
         assertTrue(lines.any { it.contains("submit_review") && it.contains("必填：course_code,content") })
         assertTrue(lines.any { it.contains("get_course_detail") && it.contains("course_code") })
         assertTrue(lines.any { it.contains("web_search") && it.contains("param") })
