@@ -178,4 +178,55 @@ class MarketIndexTest {
         assertEquals(1, index.uiPlugins.size)
         assertEquals(TrustTier.COMMUNITY, index.uiPlugins.single().effectiveTrustTier())
     }
+
+    @Test
+    fun parsesNextPresetAndUiNextVersions() {
+        val index = gson.fromJson(
+            """
+            {
+              "uiPlugins": [{
+                "schema": 2,
+                "id": "com.stupidtree.hita.ui.next.today",
+                "type": "ui",
+                "name": "今日",
+                "version": "0.1.0",
+                "trustTier": "official",
+                "requiresApi": 15,
+                "apiVersion": 15,
+                "minHostApi": 15,
+                "url": "https://example.invalid/ui-next-today.apk",
+                "sha256": "${"a".repeat(64)}",
+                "versions": [{
+                  "version": "0.1.0",
+                  "url": "https://example.invalid/ui-next-today.apk",
+                  "sha256": "${"a".repeat(64)}",
+                  "requiresApi": 15
+                }]
+              }],
+              "presets": [{
+                "id": "oh-my-hita-next",
+                "name": "OH-MY-HITA Next",
+                "version": "0.1.0",
+                "minHostApi": 15,
+                "shell": "oh-my-hita-next",
+                "plugins": [
+                  {"id": "com.stupidtree.hita.ui.next.today", "kind": "ui", "required": true}
+                ],
+                "tabs": [
+                  {"id": "com.stupidtree.hita.ui.next.today", "title": "今日", "order": 0, "iconAsset": "builtin:today", "required": true}
+                ]
+              }]
+            }
+            """.trimIndent(),
+            MarketIndex::class.java,
+        )
+
+        val ui = index.uiPlugins.single()
+        assertEquals(TrustTier.OFFICIAL, ui.effectiveTrustTier())
+        assertEquals(1, ui.versionOptions().size)
+        val preset = index.presets!!.single()
+        assertEquals("oh-my-hita-next", preset.shell)
+        assertEquals(true, preset.tabs!!.single().required)
+        assertEquals("builtin:today", preset.tabs!!.single().iconAsset)
+    }
 }

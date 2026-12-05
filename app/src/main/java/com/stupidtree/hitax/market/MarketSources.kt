@@ -131,13 +131,22 @@ object MarketSources {
             .filterValues { it == LOCAL_INSTALL_SOURCE }
             .keys
 
+    internal fun filterCustomSources(
+        sources: List<MarketSource>,
+        defaultUrl: String = defaultSource().url,
+    ): List<MarketSource> {
+        val trimmedDefault = defaultUrl.trim()
+        if (trimmedDefault.isEmpty()) return sources
+        return sources.filterNot { it.url == trimmedDefault }
+    }
+
     private fun loadCustom(context: Context): List<MarketSource> = runCatching {
         val raw = prefs(context).getString(KEY_CUSTOM, null) ?: return emptyList()
         val stored = gson.fromJson<List<StoredCustomSource>>(
             raw,
             object : com.google.gson.reflect.TypeToken<List<StoredCustomSource>>() {}.type,
         ).orEmpty()
-        stored.mapNotNull { item ->
+        val parsed = stored.mapNotNull { item ->
             val url = item.url?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             MarketSource(
                 name = item.name?.trim()?.takeIf { it.isNotEmpty() } ?: hostOf(url),
@@ -145,6 +154,7 @@ object MarketSources {
                 enabled = item.enabled != false,
             )
         }
+        filterCustomSources(parsed)
     }.getOrDefault(emptyList())
 
     private fun saveCustom(context: Context, custom: List<MarketSource>) {

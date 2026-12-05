@@ -16,8 +16,11 @@ if (!(slimHostProperty in ['true', 'false'])) {
 }
 def slimHost = slimHostProperty == 'true'
 def legacyRuntimeModules = [':plugin-hita', ':plugin-resource']
-// 插件市场索引地址；留空时读应用私有目录（仅 debug 有内置演示）
-def pluginIndexUrl = (project.findProperty("pluginIndexUrl") ?: "") as String
+// 插件市场索引地址；默认使用官方在线 registry，可通过 -PpluginIndexUrl=... 覆盖（传空串 "" 时切回本地 filesDir/market/index.json 联调）
+def defaultPluginIndexUrl = "https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json"
+def pluginIndexUrl = (project.hasProperty("pluginIndexUrl")
+        ? project.property("pluginIndexUrl")
+        : defaultPluginIndexUrl) as String
 // 使用统计/插件人数后端；换成自己的 Worker 域名即可，路径固定 /api/usage、/api/market/stats。
 def usageBaseUrl = (project.findProperty("usageBaseUrl") ?: "https://api.hita.limpu.cn") as String
 // 由 :api:generateApiAbi 生成；发布插件时把同一个哈希写进索引的 apiAbi。
