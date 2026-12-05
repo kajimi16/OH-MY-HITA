@@ -112,13 +112,14 @@ class IcsImporter {
             ?: parsed.calendarMeta.timetableName
             ?: fallbackTimetableName
             ?: "ICS导入"
-        return build(resolvedId, resolvedName, parsed.events)
+        return build(resolvedId, resolvedName, parsed.events, parsed.calendarMeta.separateLocation)
     }
 
     private fun build(
         timetableId: String,
         timetableName: String,
         rawEvents: List<RawEvent>,
+        separateLocation: Boolean,
     ): IcsImportOutcome {
         val sorted = rawEvents.sortedWith(compareBy<RawEvent> { it.start }.thenBy { it.end })
         val subjects = LinkedHashMap<String, SubjectDto>()
@@ -127,7 +128,14 @@ class IcsImporter {
         val periods = TimetableDefaults.periods()
         val events = mutableListOf<EventDto>()
 
-        for ((index, raw) in sorted.withIndex()) {
+        for ((index, input) in sorted.withIndex()) {
+            // 新版 OH-MY-HITA 的 LOCATION 是标准地址字段，教师单独保存；旧版仍需拆分。
+            val (place, teacher) = if (separateLocation) {
+                TimetableIcsCodec.sanitizeField(input.location) to TimetableIcsCodec.sanitizeField(input.teacher)
+            } else {
+                TimetableIcsCodec.parseLegacyLocation(input.location, input.teacher)
+            }
+            val raw = input.copy(location = place, teacher = teacher)
             val uid = raw.uid?.takeIf { it.isNotBlank() }
             val canonicalKey = TimetableIcsCodec.canonicalEventKey(
                 fromMillis = raw.start,
@@ -268,7 +276,8 @@ class IcsImporter {
             (properties.firstOrNull { it.name == "X-HITA-TIMETABLE-NAME" }
                 ?: properties.firstOrNull { it.name == "X-WR-CALNAME" })?.value?.let(::unescape),
         )
-        return CalendarMeta(timetableId = id, timetableName = name)
+        val schema = properties.firstOrNull { it.name == "X-HITA-SCHEMA" }?.value?.trim()?.toIntOrNull()
+        return CalendarMeta(timetableId = id, timetableName = name, separateLocation = schema == TimetableIcsCodec.SCHEMA_VERSION)
     }
 
     private fun parseEvent(properties: List<Property>): RawEvent {
@@ -291,7 +300,6 @@ class IcsImporter {
         val explicitTeacher = properties.firstOrNull { it.name == "X-HITA-TEACHER" }?.value?.let(::unescape)
             ?: properties.firstOrNull { it.name == "DESCRIPTION" }?.value?.let(::unescape)
                 ?.let(::extractTeacherFromDescription)
-        val (place, teacher) = TimetableIcsCodec.parseLegacyLocation(rawLocation, explicitTeacher)
 
         val uid = TimetableIcsCodec.sanitizeField(
             properties.firstOrNull { it.name == "UID" }?.value,
@@ -309,8 +317,8 @@ class IcsImporter {
             start = start,
             end = end,
             summary = summary,
-            location = place,
-            teacher = teacher,
+            location = rawLocation,
+            teacher = explicitTeacher,
             uid = uid,
             type = type,
             subjectName = subjectName,
@@ -417,6 +425,7 @@ class IcsImporter {
     private data class CalendarMeta(
         val timetableId: String?,
         val timetableName: String?,
+        val separateLocation: Boolean,
     )
 
     private data class ParsedCalendar(

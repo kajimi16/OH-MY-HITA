@@ -1,6 +1,7 @@
 package com.stupidtree.hita.desktop.data
 
 import com.stupidtree.hita.api.dto.EventDto
+import com.stupidtree.hita.api.dto.SubjectDto
 import com.stupidtree.hita.api.dto.TimetableSnapshotDto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -62,6 +63,43 @@ class DesktopTimetableActionsTest {
             assertTrue(reopened.load().eventDetails.isEmpty())
             assertThrows(IllegalArgumentException::class.java) {
                 reopened.update { DesktopTimetableActions.deleteEvent(it, "demo", "import") }
+            }
+        }
+    }
+
+    @Test
+    fun importedCourseCanBeEditedLocallyAndSurvivesReopenWithoutLosingSourceIdentity() {
+        val path = folder.root.toPath().resolve("import-edited.db")
+        val original = EventDto("provider-event", "COM_A", "原名", subjectId = "subject-demo", timetableId = "demo",
+            from = draft.from, to = draft.to, createdAt = 10, color = 7)
+        val table = DesktopTimetableActions.create(empty(), "示例导入", id = "demo")
+        val source = table.snapshot.timetables.single().copy(providerId = "test-provider")
+        val subject = SubjectDto("subject-demo", "来源课程", timetableId = "demo", externalCourseId = "source-course")
+        TimetableStore(path).use { store ->
+            store.save(table.copy(snapshot = table.snapshot.copy(timetables = listOf(source)),
+                subjects = listOf(subject), events = listOf(original)))
+            store.update {
+                DesktopTimetableActions.saveEvent(it, "demo",
+                    draft.copy(from = draft.from + 60_000, to = draft.to + 60_000), original.id)
+            }
+        }
+        TimetableStore(path).use { reopened ->
+            val saved = reopened.load()
+            val updated = saved.events.single()
+            assertEquals(original.id, updated.id)
+            assertEquals(original.type, updated.type)
+            assertEquals(original.subjectId, updated.subjectId)
+            assertEquals(original.createdAt, updated.createdAt)
+            assertEquals(original.color, updated.color)
+            assertEquals("test-provider", saved.snapshot.timetables.single().providerId)
+            assertEquals("source-course", saved.subjects.single().externalCourseId)
+            assertEquals("示例研讨", updated.name)
+            assertEquals("测试教室", updated.place)
+            assertEquals(draft.from + 60_000, updated.from)
+            assertEquals(draft.to + 60_000, updated.to)
+            assertEquals(DesktopEventDetails("合成备注", manual = false), saved.eventDetails[original.id])
+            assertThrows(IllegalArgumentException::class.java) {
+                reopened.update { DesktopTimetableActions.deleteEvent(it, "demo", original.id) }
             }
         }
     }
