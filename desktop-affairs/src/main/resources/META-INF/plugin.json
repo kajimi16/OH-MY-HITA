@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.affairs",
+  "type": "jar",
+  "name": "学工与一站式待办",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.affairs.AffairsDesktopPlugin",
+  "provides": [
+    "hita.desktop.affairs"
+  ],
+  "dependencies": []
+}

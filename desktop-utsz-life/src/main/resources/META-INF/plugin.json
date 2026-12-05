@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.utsz",
+  "type": "jar",
+  "name": "大学城水电与体育",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.utsz.UtszLifeDesktopPlugin",
+  "provides": [
+    "hita.desktop.utsz"
+  ],
+  "dependencies": []
+}

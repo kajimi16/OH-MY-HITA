@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.hiagent",
+  "type": "jar",
+  "name": "校内免费 AI 算力",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.hiagent.HiAgentDesktopPlugin",
+  "provides": [
+    "hita.desktop.hiagent"
+  ],
+  "dependencies": []
+}
