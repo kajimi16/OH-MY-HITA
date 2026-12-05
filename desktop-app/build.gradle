@@ -80,8 +80,13 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Dmg)
             // sqlite-jdbc 需要 java.sql；Gson 反序列化 Kotlin DTO 依赖 sun.misc.Unsafe；
-            // 官方桌面插件（教务/作业/成绩/AI）依赖 java.net.http.HttpClient、TLS EC 与中文字符集。
-            modules('java.sql', 'jdk.unsupported', 'java.net.http', 'jdk.crypto.ec', 'jdk.charsets')
+            // 官方桌面插件（教务/作业/成绩/AI）依赖 java.net.http.HttpClient、TLS EC 与中文字符集；
+            // Windows 额外包含 jdk.crypto.mscapi 以读取系统根证书库（Windows-ROOT）。
+            def nativeModules = ['java.sql', 'jdk.unsupported', 'java.net.http', 'jdk.crypto.ec', 'jdk.charsets']
+            if (org.gradle.internal.os.OperatingSystem.current().isWindows()) {
+                nativeModules.add('jdk.crypto.mscapi')
+            }
+            modules(nativeModules as String[])
             packageName = 'ohmyhita-desktop'
             packageVersion = desktopPackageVersion
             description = 'OH-MY-HITA Desktop'
