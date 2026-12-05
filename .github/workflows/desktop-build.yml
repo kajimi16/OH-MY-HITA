@@ -19,6 +19,8 @@ on:
       - 'desktop-app/**'
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
+      - 'hitsz-eas-protocol/**'
+      - 'desktop-eas-hitsz/**'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
@@ -38,6 +40,8 @@ on:
       - 'desktop-app/**'
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
+      - 'hitsz-eas-protocol/**'
+      - 'desktop-eas-hitsz/**'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
@@ -80,6 +84,7 @@ jobs:
           :core-domain:test :core-api:test
           :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test
           :plugin-resolver:test :desktop-focus-timer:test
+          :hitsz-eas-protocol:test :desktop-eas-hitsz:test
 
       - name: Run Xvfb desktop smoke regression
         run: >
