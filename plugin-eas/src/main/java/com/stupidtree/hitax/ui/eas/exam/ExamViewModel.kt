@@ -7,6 +7,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.switchMap
 import com.stupidtree.component.data.DataState
 import com.stupidtree.component.data.Trigger
+import com.stupidtree.hita.api.TimetableService
 import com.stupidtree.hitax.data.model.eas.ExamItem
 import com.stupidtree.hitax.data.model.eas.TermItem
 import com.stupidtree.hitax.data.repository.EASRepository
@@ -23,13 +24,19 @@ class ExamViewModel(application: Application) : EASViewModel(application) {
         easRepository.getAllTerms()
     }
 
+    private val remoteExamsLiveData: LiveData<DataState<List<ExamItem>>> = pageController.switchMap {
+        easRepository.getExamInfo()
+    }
+
     val selectedTermLiveData: MutableLiveData<TermItem> = MutableLiveData()
     val selectedExamTypeLiveData: MutableLiveData<ExamType> = MutableLiveData(ExamType.ALL)
 
     /** 最近一次教务返回的考试；删备忘录时不能把它一起丢掉。 */
     private var serverExams: List<ExamItem> = emptyList()
+    private var lastRemoteState: DataState<List<ExamItem>>? = null
+    private var memoIds: Set<String> = emptySet()
 
-    private val mergedExams = MediatorLiveData<List<ExamItem>>()
+    private val mergedExams = MediatorLiveData<DataState<List<ExamItem>>>()
 
     /** 合并源或任一筛选条件变化都会重算，不依赖界面手动调用刷新。 */
     val examInfoLiveData: LiveData<DataState<List<ExamItem>>> =
@@ -40,37 +47,81 @@ class ExamViewModel(application: Application) : EASViewModel(application) {
         }
 
     init {
-        mergedExams.addSource(easRepository.getExamInfo()) { state ->
+        mergedExams.addSource(remoteExamsLiveData) { state ->
+            lastRemoteState = state
             if (state.state == DataState.STATE.SUCCESS) {
                 serverExams = state.data.orEmpty()
-                mergedExams.value = serverExams + memoStore.load()
+            }
+            rebuildMerged()
+        }
+        rebuildMerged()
+    }
+
+    private fun rebuildMerged() {
+        val memos = memoStore.load()
+        memoIds = memos.mapTo(HashSet()) { it.memoId }
+        val merged = serverExams + memos
+        val remote = lastRemoteState
+        mergedExams.value = if (merged.isNotEmpty() || remote == null || remote.state == DataState.STATE.SUCCESS) {
+            DataState(merged, DataState.STATE.SUCCESS).apply {
+                if (remote != null && remote.state != DataState.STATE.SUCCESS) {
+                    message = remote.message
+                }
+            }
+        } else {
+            DataState(emptyList<ExamItem>(), remote.state).apply {
+                message = remote.message
             }
         }
     }
 
     private fun publish(target: MutableLiveData<DataState<List<ExamItem>>>) {
-        val data = mergedExams.value ?: return
+        val state = mergedExams.value ?: return
+        if (state.state != DataState.STATE.SUCCESS) {
+            target.value = state
+            return
+        }
+        val data = state.data.orEmpty()
         val term = selectedTermLiveData.value
         val type = selectedExamTypeLiveData.value
-        target.value = DataState(
-            data.filter { matchTerm(it, term) && matchType(it.examType, type) },
-            DataState.STATE.SUCCESS,
-        )
+        val filtered = data.filter { matchTerm(it, term) && matchType(it.examType, type) }
+        target.value = DataState(filtered, DataState.STATE.SUCCESS).apply {
+            message = state.message
+        }
     }
+
+    fun isMemo(item: ExamItem): Boolean = item.memoId in memoIds
 
     fun startRefresh() {
         pageController.value = Trigger.actioning
-        mergedExams.value = serverExams + memoStore.load()
+        rebuildMerged()
     }
 
     fun addMemo(item: ExamItem) {
         memoStore.add(item)
-        mergedExams.value = serverExams + memoStore.load()
+        rebuildMerged()
     }
 
     fun deleteMemo(memoId: String) {
         memoStore.delete(memoId)
-        mergedExams.value = serverExams + memoStore.load()
+        rebuildMerged()
+    }
+
+    fun importAllExams(
+        exams: List<ExamItem>,
+        timetableId: String,
+        timetableService: TimetableService,
+    ): ExamImportResult {
+        val existing = timetableService.getEventsDuringSync(0L, Long.MAX_VALUE)
+        val plan = ExamSupport.planImport(exams, timetableId, existing)
+        if (plan.toInsert.isNotEmpty()) {
+            timetableService.actionAddEvents(plan.toInsert)
+        }
+        return ExamImportResult(
+            totalCount = plan.totalCount,
+            successCount = plan.toInsert.size,
+            skippedCount = plan.skippedCount,
+        )
     }
 
     private fun matchTerm(item: ExamItem, term: TermItem?): Boolean {
@@ -109,6 +160,12 @@ class ExamViewModel(application: Application) : EASViewModel(application) {
             ExamType.ALL -> true
         }
     }
+
+    data class ExamImportResult(
+        val totalCount: Int,
+        val successCount: Int,
+        val skippedCount: Int,
+    )
 
     enum class ExamType {
         ALL,
