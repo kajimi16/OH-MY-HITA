@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.resources",
+  "type": "jar",
+  "name": "教师与课程资源",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.resources.ResourcesDesktopPlugin",
+  "provides": [
+    "hita.desktop.resources"
+  ],
+  "dependencies": []
+}
