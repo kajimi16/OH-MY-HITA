@@ -267,6 +267,7 @@ class HApplication : Application() {
             }
 
             override fun notifyWidgets() {
+                com.stupidtree.hitax.livecourse.LiveCourseCoordinator.refresh(this@HApplication)
                 pluginHost.service(com.stupidtree.hita.api.TimetableUiService.KEY)
                     ?.refreshWidgets(this@HApplication)
             }
@@ -347,6 +348,7 @@ class HApplication : Application() {
         // 内置插件的 enable/disable 会退化成 no-op。启动期只对账，不下载。
         runCatching { replayActivePreset() }
             .onFailure { Log.e(TAG, "startup composition replay failed", it) }
+        com.stupidtree.hitax.livecourse.LiveCourseCoordinator.install(this)
         // Lite widgets can be updated by the launcher before any Lite Activity starts.
         runCatching { com.stupidtree.hitax.market.PresetShellRouter.bindLiteServices(this) }
             .onFailure { Log.e(TAG, "lite service binding failed", it) }

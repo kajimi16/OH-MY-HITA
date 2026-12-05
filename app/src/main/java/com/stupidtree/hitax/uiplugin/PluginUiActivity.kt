@@ -31,6 +31,12 @@ import com.stupidtree.hitax.HApplication
 class PluginUiActivity : AppCompatActivity() {
 
     private var plugin: ComposeUiPlugin? = null
+    private var liveSettingsToolbar: Toolbar? = null
+
+    override fun onResume() {
+        super.onResume()
+        liveSettingsToolbar?.subtitle = com.stupidtree.hitax.livecourse.LiveCourseSettings.pluginSummary(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,6 +102,17 @@ class PluginUiActivity : AppCompatActivity() {
                 }
                 setNavigationContentDescription("返回")
                 setNavigationOnClickListener { closeFromNavigation(chrome.back) }
+                if (id == com.stupidtree.hitax.livecourse.LIVE_UI_PLUGIN_ID) {
+                    liveSettingsToolbar = this
+                    subtitle = com.stupidtree.hitax.livecourse.LiveCourseSettings.pluginSummary(this@PluginUiActivity)
+                    menu.add("实况设置").apply {
+                        setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                        setOnMenuItemClickListener {
+                            com.stupidtree.hitax.livecourse.LiveCourseSettingsActivity.open(this@PluginUiActivity)
+                            true
+                        }
+                    }
+                }
                 elevation = resources.displayMetrics.density * 1f
             }
             val root = LinearLayout(this).apply {

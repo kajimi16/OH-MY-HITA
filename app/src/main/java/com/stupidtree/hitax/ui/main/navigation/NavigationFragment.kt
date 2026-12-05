@@ -149,12 +149,14 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
         // 直播课全局开关：关闭后只保留条目数据，闹钟触发不再拉起前台守护
         binding?.switchLiveCourse?.isChecked = LiveCourseSettings.isEnabled(requireContext())
         binding?.switchLiveCourse?.setOnCheckedChangeListener { _, isChecked ->
+            if (LiveCourseSettings.isEnabled(requireContext()) == isChecked) return@setOnCheckedChangeListener
             LiveCourseSettings.setEnabled(requireContext(), isChecked)
             val msg = if (isChecked) "直播课守护已开启" else "直播课守护已关闭"
             Toast.makeText(requireContext(), msg, Toast.LENGTH_SHORT).show()
         }
+        binding?.liveCourseSubtitle?.text = "课前倒计时、课中进度与通知权限"
         binding?.cardLiveCourse?.setOnClickListener {
-            binding?.switchLiveCourse?.toggle()
+            com.stupidtree.hitax.livecourse.LiveCourseSettingsActivity.open(requireContext())
         }
         
         // ICS 导入
@@ -240,6 +242,12 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
     }
 
     @SuppressLint("SetTextI18n")
+    override fun onResume() {
+        super.onResume()
+        val enabled = context?.let(LiveCourseSettings::isEnabled) ?: return
+        binding?.switchLiveCourse?.isChecked = enabled
+    }
+
     override fun onStart() {
         super.onStart()
         viewModel.startRefresh()
