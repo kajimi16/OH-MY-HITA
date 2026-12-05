@@ -3,6 +3,9 @@ package com.stupidtree.hitax.ui.main
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
+import com.stupidtree.hitax.onboarding.PresetOnboardingActivity
+import com.stupidtree.hitax.onboarding.isAppliedOnboardingPreset
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -52,6 +55,18 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
 
     private var redirectedToShell = false
     private var hitaLMode = false
+    private val onboardingResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (isFinishing || result.resultCode != RESULT_OK) return@registerForActivityResult
+        val applied = result.data?.getStringExtra(PresetOnboardingActivity.EXTRA_APPLIED_PRESET_ID)
+        val committed = com.stupidtree.hitax.market.PresetStateStore.activeId(this)
+        if (!isAppliedOnboardingPreset(applied, committed)) return@registerForActivityResult
+        if (!redirectToActiveShell()) {
+            // The original pager has retained pre-install fragments and tab count.
+            // Retire just this activity; the fresh instance builds from committed layout and live plugin entries.
+            finish()
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+    }
 
     /**
      * 插件贡献的抽屉项。id 由宿主按顺序分配，避免菜单 xml 里写死。
@@ -150,7 +165,7 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
 
     override fun onResume() {
         super.onResume()
-        if (!presetOnboardingSeen()) return
+        if (isFinishing || !presetOnboardingSeen()) return
         if (redirectToActiveShell()) return
         applyCuteBackground()
         maybeAskUsageConsent()
@@ -474,7 +489,7 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
     private fun maybeShowPresetOnboarding() {
         if (presetOnboardingSeen()) return
         if (isFinishing || supportFragmentManager.isStateSaved) return
-        startActivity(Intent(this, com.stupidtree.hitax.onboarding.PresetOnboardingActivity::class.java))
+        onboardingResult.launch(Intent(this, PresetOnboardingActivity::class.java))
     }
 
     /**
@@ -581,7 +596,7 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
             getString(R.string.title_plugin),
             R.drawable.ic_nav_plugin,
         ) {
-            com.stupidtree.hitax.market.FragmentPluginMarket()
+            com.stupidtree.hitax.market.FragmentPluginMarket.embedded()
         }
         host.tabs.entries()
             .filterNot { it.id in baseTabIds }
@@ -700,6 +715,10 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
     }
 
     private fun showHeaderFor(position: Int) {
+        // 嵌入市场保留自己的标题和操作菜单，宿主工具栏不再叠一层标题。
+        val embeddedMarket = pages.getOrNull(position)?.id == R.id.navigation_plugin
+        binding.toolbar.visibility = if (embeddedMarket) GONE else VISIBLE
+        if (embeddedMarket) return
         if (layoutMode) {
             // 布局模式下页面自带标题，宿主只保留一个通用 header 显示当前页名
             listOf(

@@ -6,6 +6,6 @@
   "version": "0.1.0",
   "requiresApi": 2,
   "entryClass": "com.stupidtree.hita.desktop.campus.CampusDesktopPlugin",
-  "provides": [],
+  "provides": ["hita.desktop.campus"],
   "dependencies": []
 }

@@ -59,7 +59,7 @@ class HitszEasController(
         Thread(runnable, "hitsz-eas-worker").apply { isDaemon = true }
     },
     private val zone: ZoneId = HitszTimetableMapper.DEFAULT_ZONE,
-    private val embeddedLogin: HitszEmbeddedLogin = MacHitszEmbeddedLogin(),
+    private val embeddedLogin: HitszEmbeddedLogin = NativeHitszEmbeddedLogin(),
     private val sharedSessions: DesktopSharedSessionStore? = null,
 ) {
     private val lock = Any()

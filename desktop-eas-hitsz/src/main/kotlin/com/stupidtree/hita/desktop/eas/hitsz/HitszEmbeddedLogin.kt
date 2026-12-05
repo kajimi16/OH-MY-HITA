@@ -5,7 +5,9 @@ import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import java.io.Closeable
+import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -140,37 +142,73 @@ sealed interface EmbeddedLoginResult {
     data object Failed : EmbeddedLoginResult
 }
 
-internal class MacHitszEmbeddedLogin : HitszEmbeddedLogin {
+internal enum class EmbeddedLoginPlatform(val helper: String) {
+    MAC("hitsz-eas-webkit"),
+    WINDOWS("hitsz-eas-webview2.exe"),
+    LINUX("hitsz-eas-webkitgtk");
+
+    companion object {
+        fun detect(os: String): EmbeddedLoginPlatform? = when {
+            os.startsWith("Mac", ignoreCase = true) -> MAC
+            os.startsWith("Windows", ignoreCase = true) -> WINDOWS
+            os.startsWith("Linux", ignoreCase = true) -> LINUX
+            else -> null
+        }
+    }
+}
+
+internal class NativeHitszEmbeddedLogin(
+    private val platform: EmbeddedLoginPlatform? = EmbeddedLoginPlatform.detect(System.getProperty("os.name", "")),
+    private val timeoutMillis: Long = TimeUnit.MINUTES.toMillis(8),
+    private val openHelper: (String) -> InputStream? = { NativeHitszEmbeddedLogin::class.java.getResourceAsStream(it) },
+    private val hasHelper: (String) -> Boolean = { NativeHitszEmbeddedLogin::class.java.getResource(it) != null },
+) : HitszEmbeddedLogin {
     private val closed = AtomicBoolean()
     private val child = AtomicReference<Process>()
-    private val platform = System.getProperty("os.name", "").startsWith("Mac", ignoreCase = true)
-    private val resource = "/native/hitsz-eas-webkit"
     override val available: Boolean
-        get() = platform && !closed.get() && javaClass.getResource(resource) != null
+        get() = !closed.get() && platform?.let { hasHelper("/native/${it.helper}") } == true
 
     override fun open(mode: HitszEasEndpointMode): EmbeddedLoginResult {
+        val target = platform ?: return EmbeddedLoginResult.Unavailable
         if (!available) return EmbeddedLoginResult.Unavailable
         val dir = runCatching { Files.createTempDirectory("hita-eas-window-") }.getOrElse {
             return EmbeddedLoginResult.Unavailable
         }
-        val executable = dir.resolve("login")
+        val executable = dir.resolve(target.helper)
         var process: Process? = null
         try {
-            val bytes = javaClass.getResourceAsStream(resource) ?: return EmbeddedLoginResult.Unavailable
+            val bytes = openHelper("/native/${target.helper}")
+                ?: return EmbeddedLoginResult.Unavailable
             bytes.use { Files.copy(it, executable) }
-            if (!executable.toFile().setExecutable(true, true)) return EmbeddedLoginResult.Unavailable
-            val started = ProcessBuilder(executable.toString(), mode.name)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
+            if (target != EmbeddedLoginPlatform.WINDOWS && !executable.toFile().setExecutable(true, true)) {
+                return EmbeddedLoginResult.Unavailable
+            }
+            val args = mutableListOf(executable.toString(), mode.name)
+            if (target == EmbeddedLoginPlatform.WINDOWS) args += dir.resolve("profile").toString()
+            val started = try {
+                ProcessBuilder(args).apply {
+                    redirectError(ProcessBuilder.Redirect.DISCARD)
+                    if (target == EmbeddedLoginPlatform.WINDOWS) {
+                        environment().apply {
+                            // Keep development-machine overrides from attaching a shared browser/profile.
+                            for (key in keys.toList()) if (key.startsWith("WEBVIEW2_", ignoreCase = true)) remove(key)
+                            put("DOTNET_BUNDLE_EXTRACT_BASE_DIR", dir.resolve("bundle").toString())
+                        }
+                    }
+                }.start()
+            } catch (_: java.io.IOException) {
+                return EmbeddedLoginResult.Unavailable
+            }
             process = started
             if (!child.compareAndSet(null, started) || closed.get()) return EmbeddedLoginResult.Cancelled
-            // Read concurrently to avoid pipe backpressure. The helper never writes outside this pipe.
+            // Read concurrently to avoid pipe backpressure. Only the narrow handoff payload comes through this pipe.
             val response = FutureTask { started.inputStream.use { it.readNBytes(MAX_RESPONSE + 1) } }
-            Thread(response, "hitsz-webkit-response").apply { isDaemon = true }.start()
-            if (!started.waitFor(8, TimeUnit.MINUTES)) return EmbeddedLoginResult.Failed
+            Thread(response, "hitsz-native-login-response").apply { isDaemon = true }.start()
+            if (!started.waitFor(timeoutMillis, TimeUnit.MILLISECONDS)) return EmbeddedLoginResult.Failed
             return when (started.exitValue()) {
                 0 -> EmbeddedLoginDecoder.decode(mode, response.get(2, TimeUnit.SECONDS))
                 2 -> EmbeddedLoginResult.Cancelled
+                4 -> EmbeddedLoginResult.Unavailable
                 else -> EmbeddedLoginResult.Failed
             }
         } catch (_: InterruptedException) {
@@ -180,14 +218,40 @@ internal class MacHitszEmbeddedLogin : HitszEmbeddedLogin {
             // Do not propagate exception text; it may contain a platform-specific path or pipe contents.
             return EmbeddedLoginResult.Failed
         } finally {
-            process?.let { it.destroyForcibly(); child.compareAndSet(it, null) }
-            runCatching { Files.deleteIfExists(executable) }
-            runCatching { Files.deleteIfExists(dir) }
+            process?.let {
+                stop(it)
+                child.compareAndSet(it, null)
+            }
+            removeDirectory(dir)
         }
     }
 
     override fun close() {
-        if (closed.compareAndSet(false, true)) child.getAndSet(null)?.destroyForcibly()
+        if (closed.compareAndSet(false, true)) child.getAndSet(null)?.let(::stop)
+    }
+
+    private fun stop(process: Process) {
+        if (!process.isAlive) return
+        // Close only subprocesses started by this isolated helper, never the system browser.
+        runCatching {
+            process.descendants().use { descendants -> descendants.forEach { it.destroyForcibly() } }
+        }
+        runCatching { process.destroyForcibly() }
+        runCatching { process.onExit().get(2, TimeUnit.SECONDS) }
+    }
+
+    private fun removeDirectory(dir: Path) {
+        // Walk does not follow symlinks. WebView2 may be releasing file handles asynchronously.
+        repeat(8) {
+            val removed = runCatching {
+                Files.walk(dir).use { files ->
+                    files.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
+                }
+            }.isSuccess
+            if (removed || !Files.exists(dir)) return
+            if (Thread.currentThread().isInterrupted) return
+            runCatching { Thread.sleep(125) }.onFailure { Thread.currentThread().interrupt() }
+        }
     }
 }
 

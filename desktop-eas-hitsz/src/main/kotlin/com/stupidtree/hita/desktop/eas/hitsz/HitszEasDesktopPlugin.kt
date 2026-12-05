@@ -34,7 +34,7 @@ class HitszEasDesktopPlugin : DesktopPlugin {
         val webLogin = ctx.service(DesktopWebLoginService.KEY)
         val embeddedLogin = CompositeHitszEmbeddedLogin(
             buildList {
-                add(MacHitszEmbeddedLogin())
+                add(NativeHitszEmbeddedLogin())
                 if (webLogin != null) {
                     add(HostWebLoginHitszEmbeddedLogin(webLogin))
                 }

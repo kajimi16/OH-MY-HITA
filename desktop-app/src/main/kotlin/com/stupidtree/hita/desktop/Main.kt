@@ -206,6 +206,7 @@ fun main(args: Array<String>) {
     val closeToTrayState = mutableStateOf(loadedConfig.closeToTray)
     val reminderEnabledState = mutableStateOf(loadedConfig.reminderEnabled)
     val reminderLeadMinutesState = mutableStateOf(loadedConfig.reminderLeadMinutes)
+    val reminderSilenceState = mutableStateOf(loadedConfig.reminderSilence)
     val marketIndexUrlState = mutableStateOf(loadedConfig.marketIndexUrl)
     val windowWidthState = mutableStateOf(pinState.value.normalBounds.widthDp)
     val windowHeightState = mutableStateOf(pinState.value.normalBounds.heightDp)
@@ -293,6 +294,7 @@ fun main(args: Array<String>) {
             closeToTray = closeToTrayState.value,
             reminderEnabled = reminderEnabledState.value,
             reminderLeadMinutes = reminderLeadMinutesState.value,
+            reminderSilence = reminderSilenceState.value,
             marketIndexUrl = marketIndexUrlState.value,
             alwaysOnTop = currentPin.alwaysOnTop,
             compactPinMode = currentPin.compactPinMode,
@@ -469,15 +471,18 @@ fun main(args: Array<String>) {
             }
             val enabled = reminderEnabledState.value
             val lead = reminderLeadMinutesState.value
-            LaunchedEffect(timeline, installed, enabled, lead) {
+            val silence = reminderSilenceState.value
+            LaunchedEffect(timeline, installed, enabled, lead, silence) {
                 val clockFormat = DateTimeFormatter.ofPattern("MM-dd HH:mm")
                 while (true) {
                     val now = System.currentTimeMillis()
                     val zone = ZoneId.systemDefault()
-                    nextCourse = timeline.next(now)?.description(now, zone)
-                    installed?.showUpcoming(nextCourse)
+                    val upcoming = timeline.next(now)
+                    nextCourse = upcoming?.description(now, zone)
+                    installed?.showUpcoming(upcoming?.trayDescription(now, zone))
                     if (enabled && installed != null) {
-                        reminderDispatcher.dispatch(timeline, now, lead) { event ->
+                        val muted = isReminderMuted(Instant.ofEpochMilli(now).atZone(zone), silence)
+                        reminderDispatcher.dispatch(timeline, now, lead, muted = muted) { event ->
                             val start = Instant.ofEpochMilli(event.from).atZone(zone).format(clockFormat)
                             installed.showReminder(event.name, event.place, start)
                         }
@@ -539,6 +544,7 @@ fun main(args: Array<String>) {
                         closeToTray = closeToTrayState.value,
                         reminderEnabled = reminderEnabledState.value,
                         reminderLeadMinutes = reminderLeadMinutesState.value,
+                        reminderSilence = reminderSilenceState.value,
                         marketIndexUrl = marketIndexUrlState.value,
                         alwaysOnTop = currentPin.alwaysOnTop,
                         compactPinMode = currentPin.compactPinMode,
@@ -679,10 +685,12 @@ fun main(args: Array<String>) {
                         closeToTray = closeToTrayState.value,
                         reminderEnabled = reminderEnabledState.value,
                         reminderLeadMinutes = reminderLeadMinutesState.value,
+                        reminderSilence = reminderSilenceState.value,
                         nextCourse = nextCourse,
                         onCloseToTrayChanged = { closeToTrayState.value = it },
                         onReminderEnabledChanged = { reminderEnabledState.value = it },
                         onReminderLeadChanged = { reminderLeadMinutesState.value = it },
+                        onReminderSilenceChanged = { reminderSilenceState.value = it.normalized() },
                         marketIndexUrl = marketIndexUrlState.value,
                         onMarketIndexUrlChanged = { marketIndexUrlState.value = it },
                         onPluginsChanged = { pluginRevision.value++ },
@@ -885,6 +893,17 @@ internal class DesktopFileAndConsoleLogger(
                 target.writeText("${Instant.now()} $header\n", Charsets.UTF_8)
             }
         }
+    }
+
+    fun diagnosticTail(): List<String> = synchronized(lock) {
+        logFile?.let { safeDesktopLogTail(it) }.orEmpty()
+    }
+
+    fun diagnosticDirectory(): File? = logFile?.parentFile
+
+    fun clearDiagnosticLog() {
+        val target = checkNotNull(logFile) { "日志不可用" }
+        synchronized(lock) { if (target.exists()) target.writeText("", Charsets.UTF_8) }
     }
 
     fun logLine(line: String) {

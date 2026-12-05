@@ -14,14 +14,11 @@ import com.stupidtree.hita.desktop.data.TimetableMerger
 import com.stupidtree.hita.desktop.data.TimetableStore
 import com.stupidtree.hita.desktop.data.TimetableTransferCodec
 import com.stupidtree.hitax.data.model.timetable.TimeMath
-import com.stupidtree.hitax.data.model.timetable.WEEK_MILLS
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
-import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 
 /** 应用数据目录：优先 `XDG_DATA_HOME`，否则按平台走 `%LOCALAPPDATA%` / `Application Support` / `~/.local/share`。 */
@@ -124,15 +121,7 @@ data class WeekWindow(val startMillis: Long, val endMillis: Long) {
     fun contains(timestamp: Long): Boolean = timestamp in startMillis until endMillis
 }
 
-fun weekWindowFor(timestamp: Long): WeekWindow {
-    val zone = ZoneId.systemDefault()
-    val monday = Instant.ofEpochMilli(timestamp)
-        .atZone(zone)
-        .toLocalDate()
-        .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    val start = monday.atStartOfDay(zone).toInstant().toEpochMilli()
-    return WeekWindow(start, start + WEEK_MILLS)
-}
+fun weekWindowFor(timestamp: Long): WeekWindow = weekWindowAt(timestamp)
 
 /** 本地星期，周一 = 0，周日 = 6。 */
 fun eventDayIndex(event: EventDto): Int = TimeMath.getDow(event.from).coerceIn(1, 7) - 1
@@ -153,19 +142,4 @@ fun eventPeriodIndex(event: EventDto, periods: List<TimePeriodDto>): Int {
     if (containing >= 0) return containing
     val next = periods.indexOfFirst { it.fromHour * 60 + it.fromMinute >= minute }
     return if (next >= 0) next else periods.lastIndex
-}
-
-/** 网格单元 → 事件；同一格多个事件保持导入顺序。 */
-fun timetableCells(
-    events: List<EventDto>,
-    periods: List<TimePeriodDto>,
-    week: WeekWindow,
-): Map<Pair<Int, Int>, List<EventDto>> {
-    val cells = linkedMapOf<Pair<Int, Int>, MutableList<EventDto>>()
-    for (event in events) {
-        if (!week.contains(event.from)) continue
-        val key = eventDayIndex(event) to eventPeriodIndex(event, periods)
-        cells.getOrPut(key) { mutableListOf() } += event
-    }
-    return cells
 }
