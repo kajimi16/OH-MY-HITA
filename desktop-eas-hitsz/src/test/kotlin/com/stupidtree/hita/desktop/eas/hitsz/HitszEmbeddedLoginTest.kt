@@ -1,12 +1,33 @@
 package com.stupidtree.hita.desktop.eas.hitsz
 
+import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.api.DesktopSharedSession
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
+import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
+import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.net.InetSocketAddress
+import java.util.concurrent.AbstractExecutorService
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class HitszEmbeddedLoginTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
     @Test fun acceptsOnlyTheCorrectModeSessionFromTheHelper() {
         val direct = """{"JSESSIONID":"fixture-only","route":"fixture-only"}""" // pii-ok: synthetic fixture
         val proxy = """{"SESSION":"fixture-only"}""" // pii-ok: synthetic fixture
@@ -36,5 +57,133 @@ class HitszEmbeddedLoginTest {
         helper.close()
         assertFalse(helper.available)
         assertSame(EmbeddedLoginResult.Unavailable, helper.open(HitszEasEndpointMode.DIRECT))
+    }
+
+    @Test fun hostWebLoginAdapterBuildsExpectedRequestAndFiltersCookies() {
+        var capturedRequest: DesktopWebLoginRequest? = null
+        val fakeService = object : DesktopWebLoginService {
+            override val available: Boolean = true
+            override val browserName: String = "Microsoft Edge"
+            override fun login(request: DesktopWebLoginRequest): DesktopWebLoginResult {
+                capturedRequest = request
+                return DesktopWebLoginResult.Completed(
+                    cookies = mapOf(
+                        "JSESSIONID" to "fixture-sid-1", // pii-ok: synthetic fixture
+                        "route" to "fixture-route-1", // pii-ok: synthetic fixture
+                        "CASTGC" to "fixture-drop-me", // pii-ok: synthetic fixture
+                    ),
+                    finalUrl = "https://jw.hitsz.edu.cn/authentication/main",
+                )
+            }
+        }
+        val adapter = HostWebLoginHitszEmbeddedLogin(fakeService)
+        assertTrue(adapter.available)
+        assertEquals("Microsoft Edge", adapter.browserName)
+        val result = adapter.open(HitszEasEndpointMode.DIRECT)
+        assertTrue(result is EmbeddedLoginResult.Completed)
+        val cookies = (result as EmbeddedLoginResult.Completed).cookies
+        assertEquals(mapOf("JSESSIONID" to "fixture-sid-1", "route" to "fixture-route-1"), cookies) // pii-ok: synthetic fixture
+        assertEquals(setOf(HitszEasPolicy.DIRECT_HOST), capturedRequest?.targetHosts)
+        assertEquals(setOf("JSESSIONID", "route"), capturedRequest?.requiredCookieNames)
+
+        val composite = CompositeHitszEmbeddedLogin(listOf(adapter))
+        assertTrue(composite.available)
+        assertEquals("Microsoft Edge", composite.browserName)
+    }
+
+    @Test fun controllerPublishesAndConsumesSharedSessionAndClearsOnLogout() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext(HitszEasClient.PATH_USER_INFO) { ex ->
+            val body = """{"xm":"测试同学","xh":"20990001","yxmc":"计算机学院","pylx":"1"}""".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext(HitszEasClient.PATH_TERM_LIST) { ex ->
+            val body = """[{"XN":"2026-2027","XQ":"1","XNXQMC":"2026-2027秋","SFDQXQ":"1"}]""".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+
+        val sharedBus = FakeSharedSessionBus()
+        val logger = object : DesktopLogger {
+            override fun info(message: String) = Unit
+            override fun warn(message: String, error: Throwable?) = Unit
+            override fun error(message: String, error: Throwable?) = Unit
+        }
+        val directExecutor = object : AbstractExecutorService() {
+            override fun shutdown() = Unit
+            override fun shutdownNow(): MutableList<Runnable> = mutableListOf()
+            override fun isShutdown(): Boolean = false
+            override fun isTerminated(): Boolean = false
+            override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+            override fun execute(command: Runnable) = command.run()
+        }
+        try {
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val session = HitszEasSession(
+                baseUrl = baseUrl,
+                cookies = mapOf("JSESSIONID" to "fixture-shared-1", "route" to "fixture-route-1"), // pii-ok: synthetic fixture
+            )
+            val store = HitszSessionStore(temp.newFolder("eas"), extraAllowedHosts = setOf("127.0.0.1")).apply {
+                save(session)
+            }
+            val controller = HitszEasController(
+                client = HitszEasClient(extraAllowedHosts = setOf("127.0.0.1")),
+                sessionStore = store,
+                importerProvider = { null },
+                logger = logger,
+                executor = directExecutor,
+                sharedSessions = sharedBus,
+            )
+            assertNotNull(sharedBus.get(DesktopSharedSessionScopes.HITSZ_EAS))
+            assertTrue(controller.currentState().loggedIn)
+
+            controller.logoutAndClearCredentials()
+            assertNull(sharedBus.get(DesktopSharedSessionScopes.HITSZ_EAS))
+            assertFalse(controller.currentState().loggedIn)
+
+            // Re-publish from another plugin (Score) and trigger explicit connectFromSharedSession
+            sharedBus.publish(
+                DesktopSharedSession(
+                    scope = DesktopSharedSessionScopes.HITSZ_EAS,
+                    baseUrl = baseUrl,
+                    cookies = mapOf("JSESSIONID" to "fixture-from-score", "route" to "fixture-route-2"), // pii-ok: synthetic fixture
+                    sourcePluginId = "com.stupidtree.hita.desktop.score",
+                ),
+            )
+            assertTrue(controller.currentState().sharedSessionAvailable)
+            controller.connectFromSharedSession()
+            assertTrue(controller.currentState().loggedIn)
+            controller.close()
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private class FakeSharedSessionBus : DesktopSharedSessionStore {
+        private var current: DesktopSharedSession? = null
+        private val listeners = CopyOnWriteArrayList<(DesktopSharedSession?) -> Unit>()
+
+        override fun get(scope: String): DesktopSharedSession? =
+            current?.takeIf { it.scope == scope }
+
+        override fun publish(session: DesktopSharedSession) {
+            current = session
+            listeners.forEach { it(session) }
+        }
+
+        override fun clear(scope: String) {
+            if (current?.scope == scope) {
+                current = null
+                listeners.forEach { it(null) }
+            }
+        }
+
+        override fun addListener(scope: String, listener: (DesktopSharedSession?) -> Unit): () -> Unit {
+            listeners += listener
+            return { listeners -= listener }
+        }
     }
 }

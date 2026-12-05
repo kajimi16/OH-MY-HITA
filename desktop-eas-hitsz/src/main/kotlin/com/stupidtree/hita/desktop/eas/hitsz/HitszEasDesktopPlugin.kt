@@ -5,7 +5,9 @@ import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
+import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 
 /**
  * 深圳教务桌面端插件入口（`DESKTOP_API_VERSION = 2`）。
@@ -29,11 +31,22 @@ class HitszEasDesktopPlugin : DesktopPlugin {
     override fun install(ctx: DesktopPluginContext) {
         val store = HitszSessionStore(ctx.filesDir())
         val client = HitszEasClient()
+        val webLogin = ctx.service(DesktopWebLoginService.KEY)
+        val embeddedLogin = CompositeHitszEmbeddedLogin(
+            buildList {
+                add(MacHitszEmbeddedLogin())
+                if (webLogin != null) {
+                    add(HostWebLoginHitszEmbeddedLogin(webLogin))
+                }
+            },
+        )
         val easController = HitszEasController(
             client = client,
             sessionStore = store,
             importerProvider = { ctx.service(DesktopTimetableImporter.KEY) },
             logger = ctx.logger,
+            embeddedLogin = embeddedLogin,
+            sharedSessions = ctx.service(DesktopSharedSessionStore.KEY),
         )
         controller = easController
 

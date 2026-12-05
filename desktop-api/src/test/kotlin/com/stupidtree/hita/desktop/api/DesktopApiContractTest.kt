@@ -3,6 +3,7 @@ package com.stupidtree.hita.desktop.api
 import com.stupidtree.hita.api.ServiceKey
 import com.stupidtree.hita.api.dto.TimetableSnapshotDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,5 +85,29 @@ class DesktopApiContractTest {
         assertEquals(DesktopAgendaStatus.PENDING, agenda.status)
         assertNull(agenda.subtitle)
         assertNull(agenda.actionUrl)
+    }
+
+    @Test
+    fun webLoginAndSharedSessionKeysAreStableAndRedactSecrets() {
+        assertEquals("hita.desktop.web.login", DesktopWebLoginService.KEY.name)
+        assertEquals("hita.desktop.session.shared", DesktopSharedSessionStore.KEY.name)
+        assertEquals("hitsz.eas", DesktopSharedSessionScopes.HITSZ_EAS)
+
+        val secretValue = "fixture-secret-token-value" // pii-ok: synthetic fixture
+        val result = DesktopWebLoginResult.Completed(
+            cookies = mapOf("JSESSIONID" to secretValue),
+            finalUrl = "https://jw.hitsz.edu.cn/authentication/main",
+        )
+        assertFalse(result.toString().contains(secretValue))
+        assertTrue(result.toString().contains("JSESSIONID"))
+
+        val session = DesktopSharedSession(
+            scope = DesktopSharedSessionScopes.HITSZ_EAS,
+            baseUrl = "https://jw.hitsz.edu.cn",
+            cookies = mapOf("JSESSIONID" to secretValue),
+            sourcePluginId = "com.stupidtree.hita.desktop.eas.hitsz",
+        )
+        assertFalse(session.toString().contains(secretValue))
+        assertTrue(session.toString().contains("JSESSIONID"))
     }
 }

@@ -53,6 +53,7 @@ internal fun HitszEasPluginPanel(
     var uiState by remember(controller) { mutableStateOf(controller.currentState()) }
     var cookieInput by remember { mutableStateOf("") }
     var revealCookie by remember { mutableStateOf(false) }
+    var showManualCookie by remember(controller) { mutableStateOf(!controller.embeddedLoginAvailable) }
 
     DisposableEffect(controller) {
         val unsubscribe = controller.addListener { next ->
@@ -222,7 +223,8 @@ internal fun HitszEasPluginPanel(
             } else {
                 Text(
                     text = if (controller.embeddedLoginAvailable) {
-                        "可在独立窗口内完成认证；也可使用系统浏览器，再手动导入教务会话。"
+                        val browserHint = controller.embeddedLoginBrowserName?.let { "（$it）" }.orEmpty()
+                        "推荐一键弹窗登录$browserHint：进入教务主页后自动抓取会话并加载课表，全程无需手动复制 Cookie。"
                     } else {
                         "请在系统浏览器完成统一认证，再手动导入教务会话。"
                     },
@@ -259,71 +261,95 @@ internal fun HitszEasPluginPanel(
                 }
 
                 if (controller.embeddedLoginAvailable) {
-                    Button(onClick = { controller.openEmbeddedLogin() }, enabled = !uiState.busy) {
-                        Text("在应用内登录深圳教务")
-                    }
-                    Text("登录窗使用独立浏览会话；返回教务页面后仅同步本次教务会话。",
-                        style = MaterialTheme.typography.caption)
-                } else {
-                    Text("此版本未启用可选登录组件，可继续使用系统浏览器。",
-                        style = MaterialTheme.typography.caption)
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { controller.openBrowserLogin() },
-                        enabled = !uiState.busy,
-                    ) {
-                        Text("在浏览器打开深圳统一身份认证")
-                    }
-                    OutlinedButton(
-                        onClick = { controller.copyLoginUrl() },
-                        enabled = !uiState.busy,
-                    ) {
-                        Text("复制登录链接")
-                    }
-                }
-
-                OutlinedTextField(
-                    value = cookieInput,
-                    onValueChange = { cookieInput = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    enabled = !uiState.busy,
-                    label = { Text("粘贴浏览器教务 Cookie（如 JSESSIONID=...; route=... 或 SESSION=...）") },
-                    visualTransformation = if (revealCookie) VisualTransformation.None else PasswordVisualTransformation(),
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = {
-                            val submitted = cookieInput
-                            controller.loginWithCookie(submitted)
-                            cookieInput = ""
-                        },
-                        enabled = !uiState.busy && cookieInput.isNotBlank(),
-                    ) {
-                        Text("验证并保存会话")
-                    }
-                    OutlinedButton(
-                        onClick = { revealCookie = !revealCookie },
-                        enabled = !uiState.busy,
-                    ) {
-                        Text(if (revealCookie) "隐藏输入" else "显示输入")
-                    }
-                    if (uiState.loggedIn) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { controller.openEmbeddedLogin() }, enabled = !uiState.busy) {
+                            Text("一键弹窗登录深圳教务")
+                        }
+                        if (uiState.sharedSessionAvailable) {
+                            OutlinedButton(
+                                onClick = { controller.connectFromSharedSession() },
+                                enabled = !uiState.busy,
+                            ) {
+                                Text("复用已登录会话")
+                            }
+                        }
                         OutlinedButton(
-                            onClick = {
-                                cookieInput = ""
-                                controller.logoutAndClearCredentials()
-                            },
+                            onClick = { showManualCookie = !showManualCookie },
                             enabled = !uiState.busy,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = errorColor),
                         ) {
-                            Text("退出并清除凭据")
+                            Text(if (showManualCookie) "收起手动粘贴" else "手动粘贴 Cookie")
+                        }
+                    }
+                    Text(
+                        text = "登录窗使用全新临时隔离目录，绝不读取日常浏览器数据；完成后自动销毁临时会话。",
+                        style = MaterialTheme.typography.caption,
+                        color = mutedColor,
+                    )
+                } else {
+                    Text(
+                        text = "未检测到可用的本地浏览器登录组件，请使用系统浏览器手动导入会话。",
+                        style = MaterialTheme.typography.caption,
+                        color = mutedColor,
+                    )
+                }
+
+                if (showManualCookie) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { controller.openBrowserLogin() },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text("在浏览器打开深圳统一身份认证")
+                        }
+                        OutlinedButton(
+                            onClick = { controller.copyLoginUrl() },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text("复制登录链接")
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = cookieInput,
+                        onValueChange = { cookieInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = !uiState.busy,
+                        label = { Text("粘贴浏览器教务 Cookie（如 JSESSIONID=...; route=... 或 SESSION=...）") },
+                        visualTransformation = if (revealCookie) VisualTransformation.None else PasswordVisualTransformation(),
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            onClick = {
+                                val submitted = cookieInput
+                                controller.loginWithCookie(submitted)
+                                cookieInput = ""
+                            },
+                            enabled = !uiState.busy && cookieInput.isNotBlank(),
+                        ) {
+                            Text("验证并保存会话")
+                        }
+                        OutlinedButton(
+                            onClick = { revealCookie = !revealCookie },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text(if (revealCookie) "隐藏输入" else "显示输入")
+                        }
+                        if (uiState.loggedIn) {
+                            OutlinedButton(
+                                onClick = {
+                                    cookieInput = ""
+                                    controller.logoutAndClearCredentials()
+                                },
+                                enabled = !uiState.busy,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = errorColor),
+                            ) {
+                                Text("退出并清除凭据")
+                            }
                         }
                     }
                 }

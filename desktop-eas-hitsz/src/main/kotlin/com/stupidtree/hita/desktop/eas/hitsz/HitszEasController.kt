@@ -1,6 +1,9 @@
 package com.stupidtree.hita.desktop.eas.hitsz
 
 import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.api.DesktopSharedSession
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopTimetableImportMode
 import com.stupidtree.hita.desktop.api.DesktopTimetableImportResult
 import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
@@ -31,6 +34,7 @@ data class HitszEasUiState(
     val preview: HitszTimetablePreview? = null,
     val importMode: DesktopTimetableImportMode = DesktopTimetableImportMode.UPSERT,
     val importerAvailable: Boolean = false,
+    val sharedSessionAvailable: Boolean = false,
     val lastImportResult: DesktopTimetableImportResult? = null,
     val busy: Boolean = false,
     val busyMessage: String? = null,
@@ -56,6 +60,7 @@ class HitszEasController(
     },
     private val zone: ZoneId = HitszTimetableMapper.DEFAULT_ZONE,
     private val embeddedLogin: HitszEmbeddedLogin = MacHitszEmbeddedLogin(),
+    private val sharedSessions: DesktopSharedSessionStore? = null,
 ) {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
@@ -68,12 +73,36 @@ class HitszEasController(
     private var currentTimetable: HitszTermTimetable? = null
 
     @Volatile
+    private var loggedOutByUser: Boolean = false
+
+    @Volatile
     private var state: HitszEasUiState = HitszEasUiState(
         importerAvailable = importerProvider() != null,
     )
 
+    private val sharedSessionUnsubscribe: () -> Unit
+
     init {
         restoreSavedSession()
+        val initialShared = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)
+        if (initialShared != null) {
+            updateState { it.copy(sharedSessionAvailable = true) }
+        }
+        sharedSessionUnsubscribe = sharedSessions?.addListener(DesktopSharedSessionScopes.HITSZ_EAS) { incoming ->
+            if (closed.get()) return@addListener
+            updateState { it.copy(sharedSessionAvailable = incoming != null) }
+            if (incoming != null &&
+                incoming.sourcePluginId != HitszEasDesktopPlugin.PLUGIN_ID &&
+                !loggedOutByUser &&
+                currentSession == null &&
+                !state.busy
+            ) {
+                connectFromSharedSession(autoTriggered = true)
+            }
+        } ?: {}
+        if (currentSession == null && initialShared != null && !loggedOutByUser) {
+            connectFromSharedSession(autoTriggered = true)
+        }
     }
 
     fun currentState(): HitszEasUiState = state
@@ -112,6 +141,7 @@ class HitszEasController(
                 infoMessage = "已从本地安全目录恢复教务会话，可点击「刷新状态 / 学期」同步最新学期。",
             )
         }
+        publishSharedSession(saved)
         logger.info("restored local HITSZ EAS session (${HitszCookieSanitizer.redactForLog(saved.cookies)})")
     }
 
@@ -172,6 +202,7 @@ class HitszEasController(
             updateState { it.copy(errorMessage = e.message, infoMessage = null) }
             return
         }
+        loggedOutByUser = false
         val baseUrl = HitszEasPolicy.resolveBaseUrl(cookies, state.endpointMode)
         val candidate = HitszEasSession(baseUrl = baseUrl, cookies = cookies)
         logger.info("verifying HITSZ EAS cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
@@ -180,15 +211,40 @@ class HitszEasController(
     }
 
     val embeddedLoginAvailable: Boolean get() = embeddedLogin.available
+    val embeddedLoginBrowserName: String? get() = embeddedLogin.browserName
+
+    fun connectFromSharedSession(autoTriggered: Boolean = false) {
+        val shared = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)
+        if (shared == null) {
+            if (!autoTriggered) {
+                updateState { it.copy(errorMessage = "当前没有可复用的教务会话，请先一键登录。", infoMessage = null) }
+            }
+            return
+        }
+        if (closed.get() || state.busy) return
+        if (!autoTriggered) loggedOutByUser = false
+        val clean = runCatching { HitszCookieSanitizer.validateMap(shared.cookies) }.getOrNull() ?: return
+        val baseUrl = shared.baseUrl.takeIf { it.isNotBlank() }
+            ?: HitszEasPolicy.resolveBaseUrl(clean, state.endpointMode)
+        val mode = if (baseUrl.contains(HitszEasPolicy.PROXY_HOST)) {
+            HitszEasEndpointMode.PROXY
+        } else {
+            HitszEasEndpointMode.DIRECT
+        }
+        updateState { it.copy(endpointMode = mode) }
+        val candidate = HitszEasSession(baseUrl = baseUrl, cookies = clean)
+        runAsync("正在同步已登录的深圳教务会话…") { verifyAndLoadTerms(candidate) }
+    }
 
     fun openEmbeddedLogin() {
         if (closed.get() || state.busy) return
         if (!embeddedLogin.available) {
-            updateState { it.copy(errorMessage = "未安装可选登录组件，请使用系统浏览器登录。", infoMessage = null) }
+            updateState { it.copy(errorMessage = "未检测到可用登录窗组件，请使用系统浏览器登录。", infoMessage = null) }
             return
         }
+        loggedOutByUser = false
         val mode = state.endpointMode
-        runAsync("正在等待内嵌登录窗…") {
+        runAsync("正在等待独立登录窗完成认证…") {
             when (val result = embeddedLogin.open(mode)) {
                 is EmbeddedLoginResult.Completed -> {
                     if (closed.get()) return@runAsync
@@ -206,9 +262,9 @@ class HitszEasController(
                         loadTimetablePreview(session, term, null)
                     }
                 }
-                EmbeddedLoginResult.Cancelled -> updateState { it.copy(infoMessage = "已取消内嵌登录。") }
+                EmbeddedLoginResult.Cancelled -> updateState { it.copy(infoMessage = "已取消独立窗口登录。") }
                 EmbeddedLoginResult.Unavailable, EmbeddedLoginResult.Failed -> updateState {
-                    it.copy(errorMessage = "无法完成内嵌登录，请使用系统浏览器登录。", infoMessage = null)
+                    it.copy(errorMessage = "未能完成独立窗口登录，可改用系统浏览器并粘贴 Cookie。", infoMessage = null)
                 }
             }
         }
@@ -222,6 +278,7 @@ class HitszEasController(
         sessionStore.save(finalSession)
         currentSession = finalSession
         currentTimetable = null
+        publishSharedSession(finalSession)
 
         val terms = termsResult.getOrNull()?.value.orEmpty()
         val selected = terms.firstOrNull { it.isCurrent } ?: terms.firstOrNull()
@@ -264,6 +321,7 @@ class HitszEasController(
             val updatedSession = termsResult.session
             sessionStore.save(updatedSession)
             currentSession = updatedSession
+            publishSharedSession(updatedSession)
 
             val terms = termsResult.value
             val prevKey = state.selectedTerm?.termKey
@@ -425,13 +483,16 @@ class HitszEasController(
     }
 
     fun logoutAndClearCredentials() {
+        loggedOutByUser = true
         currentSession = null
         currentTimetable = null
         runCatching { sessionStore.clear() }
+        runCatching { sharedSessions?.clear(DesktopSharedSessionScopes.HITSZ_EAS) }
         updateState {
             HitszEasUiState(
                 endpointMode = it.endpointMode,
                 importerAvailable = importerProvider() != null,
+                sharedSessionAvailable = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS) != null,
                 infoMessage = "已退出登录并彻底清除本地教务会话凭据。",
             )
         }
@@ -440,11 +501,26 @@ class HitszEasController(
 
     fun close() {
         if (closed.compareAndSet(false, true)) {
+            runCatching { sharedSessionUnsubscribe() }
             currentSession = null
             currentTimetable = null
             listeners.clear()
             runCatching { embeddedLogin.close() }
             runCatching { executor.shutdownNow() }
+        }
+    }
+
+    private fun publishSharedSession(session: HitszEasSession) {
+        val store = sharedSessions ?: return
+        runCatching {
+            store.publish(
+                DesktopSharedSession(
+                    scope = DesktopSharedSessionScopes.HITSZ_EAS,
+                    baseUrl = session.baseUrl,
+                    cookies = session.cookies,
+                    sourcePluginId = HitszEasDesktopPlugin.PLUGIN_ID,
+                ),
+            )
         }
     }
 
