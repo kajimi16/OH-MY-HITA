@@ -151,11 +151,20 @@ class DesktopPluginHost(
      *
      * @param expectedSha256 非空时必须与文件一致；空值只用于本地开发。
      */
-    fun installFromJar(jar: File, expectedSha256: String? = null): DesktopPlugin {
-        val loaded = JarPluginLoader().load(jar, expectedSha256)
+    fun installFromJar(jar: File, expectedSha256: String? = null, localSource: File? = null): DesktopPlugin {
+        val loaded = try {
+            JarPluginLoader().load(jar, expectedSha256)
+        } catch (failure: Throwable) {
+            lock.withLock {
+                val failureId = (failure as? DesktopPluginException)?.pluginId ?: "unknown-jar"
+                failures[failureId] = failure
+                safeError("desktop plugin install failed: load")
+            }
+            throw failure
+        }
         val result = lock.withLock {
             try {
-                installInternalLocked(loaded.plugin, loaded)
+                installInternalLocked(loaded.plugin, loaded, localSource = localSource?.absolutePath)
             } catch (t: Throwable) {
                 runCatching { loaded.classLoader.close() }
                 throw t
@@ -165,7 +174,63 @@ class DesktopPluginHost(
         return result
     }
 
-    private fun installInternalLocked(plugin: DesktopPlugin, loaded: LoadedJarPlugin?): DesktopPlugin {
+    /**
+     * 在同一把锁内换版。候选和回滚副本均在停用旧插件之前校验；
+     * 不先清空磁盘安装记录，故写入失败、候选钩子失败或崩溃后仍能冷启恢复旧版。
+     */
+    fun reloadLocalJar(id: String, candidateJar: File): DesktopPlugin {
+        try {
+            return lock.withLock {
+                val previous = installed[id]?.record
+                    ?: throw DesktopPluginException(id, "插件未安装")
+                val original = previous.localSource
+                    ?: throw DesktopPluginException(id, "只支持重新加载本地开发 JAR")
+                val cached = previous.jar?.let(::File)
+                    ?: throw DesktopPluginException(id, "缺少回滚副本")
+                val digest = previous.sha256
+                    ?: throw DesktopPluginException(id, "缺少回滚校验值")
+                val loader = JarPluginLoader()
+                var candidate: LoadedJarPlugin? = null
+                var fallback: LoadedJarPlugin? = null
+                try {
+                    val next = loader.load(candidateJar).also { candidate = it }
+                    if (next.plugin.id != id) throw DesktopPluginException(id, "重载候选 JAR 的插件标识不同")
+                    val old = loader.load(cached, digest).also { fallback = it }
+                    detachLocked(id, persist = false)
+                    try {
+                        val updated = installInternalLocked(next.plugin, next, localSource = original)
+                        candidate = null // classloader ownership transferred to the running host.
+                        updated
+                    } catch (rejected: Throwable) {
+                        try {
+                            installInternalLocked(old.plugin, old, localSource = original, persist = false)
+                            fallback = null
+                        } catch (rollback: Throwable) {
+                            rejected.addSuppressed(rollback)
+                            throw DesktopPluginException(id, "热重载失败且未能恢复运行；重启将重试旧版", rejected)
+                        }
+                        throw DesktopPluginException(id, "热重载失败，已恢复旧版本", rejected)
+                    }
+                } catch (error: Throwable) {
+                    failures[id] = error
+                    safeError("desktop plugin reload failed: local")
+                    throw error
+                } finally {
+                    runCatching { candidate?.classLoader?.close() }
+                    runCatching { fallback?.classLoader?.close() }
+                }
+            }
+        } finally {
+            notifyAgendaListeners()
+        }
+    }
+
+    private fun installInternalLocked(
+        plugin: DesktopPlugin,
+        loaded: LoadedJarPlugin?,
+        localSource: String? = null,
+        persist: Boolean = true,
+    ): DesktopPlugin {
         val id = plugin.id
         if (!ID_PATTERN.matches(id)) {
             throw DesktopPluginException(id, "非法插件 id：$id")
@@ -196,9 +261,10 @@ class DesktopPluginHost(
             entryClass = loaded?.manifest?.entryClass ?: plugin.javaClass.name,
             jar = loaded?.jar?.absolutePath,
             sha256 = loaded?.sha256,
+            localSource = localSource,
         )
         try {
-            store.write(recordsLocked() + record)
+            if (persist) store.write(recordsLocked() + record)
         } catch (t: Throwable) {
             throw failInstallLocked(plugin, scope, loaded, t, "installed.json 写入失败")
         }
@@ -236,30 +302,30 @@ class DesktopPluginHost(
 
     /** 卸载插件；未安装返回 false。卸载失败只记录，不阻断注册撤销。 */
     fun uninstall(id: String): Boolean {
-        val removed = lock.withLock {
-            val holder = installed[id] ?: return@withLock false
-            val scope = scopes[id]
-            if (scope != null) {
-                runCatching { holder.plugin.uninstall(scope) }
-                    .onFailure {
-                        failures[id] = it
-                        safeError("desktop plugin uninstall hook failed: $id", it)
-                    }
-                scope.revokeAll()
-            }
-            installed.remove(id)
-            scopes.remove(id)
-            runCatching { holder.loaded?.classLoader?.close() }
-                .onFailure { safeWarn("desktop plugin classloader close failed: $id", it) }
-            runCatching { store.write(recordsLocked()) }
-                .onFailure { safeError("installed.json 写入失败", it) }
-            runCatching { logger.info("desktop plugin uninstalled: $id") }
-            true
-        }
-        if (removed) {
-            notifyAgendaListeners()
-        }
+        val removed = lock.withLock { detachLocked(id) }
+        if (removed) notifyAgendaListeners()
         return removed
+    }
+
+    private fun detachLocked(id: String, persist: Boolean = true): Boolean {
+        val holder = installed[id] ?: return false
+        val scope = scopes[id]
+        if (scope != null) {
+            runCatching { holder.plugin.uninstall(scope) }
+                .onFailure {
+                    failures[id] = it
+                    safeError("desktop plugin uninstall hook failed: $id", it)
+                }
+            scope.revokeAll()
+        }
+        installed.remove(id)
+        scopes.remove(id)
+        runCatching { holder.loaded?.classLoader?.close() }
+            .onFailure { safeWarn("desktop plugin classloader close failed: $id", it) }
+        if (persist) runCatching { store.write(recordsLocked()) }
+            .onFailure { safeError("installed.json 写入失败", it) }
+        runCatching { logger.info("desktop plugin uninstalled: $id") }
+        return true
     }
 
     fun isInstalled(id: String): Boolean = lock.withLock { installed.containsKey(id) }
