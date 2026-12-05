@@ -94,12 +94,45 @@ class DesktopApiContractTest {
         assertEquals("hitsz.eas", DesktopSharedSessionScopes.HITSZ_EAS)
 
         val secretValue = "fixture-secret-token-value" // pii-ok: synthetic fixture
+        val secretLocalStorage = "fixture-ls-jwt-secret" // pii-ok: synthetic fixture
+        val secretQueryToken = "fixture-query-ticket-secret" // pii-ok: synthetic fixture
+        val defaultReq = DesktopWebLoginRequest(
+            title = "Test",
+            entryUrl = "https://ids.hit.edu.cn/authserver/login",
+            targetHosts = setOf("jw.hitsz.edu.cn"),
+            requiredCookieNames = setOf("JSESSIONID"),
+        )
+        assertTrue(defaultReq.preferSilentCasReuse)
+        assertTrue(defaultReq.captureLocalStorageKeys.isEmpty())
+        assertTrue(defaultReq.captureQueryParams.isEmpty())
+
         val result = DesktopWebLoginResult.Completed(
             cookies = mapOf("JSESSIONID" to secretValue),
-            finalUrl = "https://jw.hitsz.edu.cn/authentication/main",
+            finalUrl = "https://jw.hitsz.edu.cn/authentication/main?ticket=$secretQueryToken",
+            localStorage = mapOf("idToken" to secretLocalStorage),
+            queryParams = mapOf("ticket" to secretQueryToken),
         )
-        assertFalse(result.toString().contains(secretValue))
-        assertTrue(result.toString().contains("JSESSIONID"))
+        val rendered = result.toString()
+        assertFalse(rendered.contains(secretValue))
+        assertFalse(rendered.contains(secretLocalStorage))
+        assertFalse(rendered.contains(secretQueryToken))
+        assertTrue(rendered.contains("JSESSIONID"))
+        assertTrue(rendered.contains("idToken"))
+        assertTrue(rendered.contains("ticket"))
+        assertTrue(rendered.contains("finalUrlHost=jw.hitsz.edu.cn"))
+
+        val minimalService = object : DesktopWebLoginService {
+            override val available: Boolean = false
+            override fun login(request: DesktopWebLoginRequest): DesktopWebLoginResult =
+                DesktopWebLoginResult.Unavailable("unavailable")
+        }
+        assertFalse(minimalService.hasSharedProfile)
+        minimalService.clearSharedProfile()
+
+        assertEquals("hita.desktop.write.consent", DesktopWriteConsentService.KEY.name)
+        assertEquals(1, DesktopWriteConsentService.DEFAULT_CONSENT_VERSION)
+        assertTrue(DesktopWriteConsentService.RISK_DISCLAIMER_ZH.contains("内置写操作直接调用学校接口"))
+        assertTrue(DesktopWriteConsentService.RISK_DISCLAIMER_ZH.contains("严禁自动刷课/抢票/代考"))
 
         val session = DesktopSharedSession(
             scope = DesktopSharedSessionScopes.HITSZ_EAS,

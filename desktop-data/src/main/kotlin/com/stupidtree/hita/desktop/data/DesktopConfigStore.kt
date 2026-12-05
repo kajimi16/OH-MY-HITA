@@ -71,6 +71,7 @@ data class DesktopConfig(
     val autostartEnabled: Boolean = false,
     val customShortcuts: Map<String, String> = emptyMap(),
     val reminderSilence: DesktopReminderSilence = DesktopReminderSilence(),
+    val writeActionsConsentVersion: Int = 0,
 ) {
     /** 将宽高、窗口坐标、Tab、提醒提前量、市场索引地址与快捷键绑定约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
     fun normalized(): DesktopConfig {
@@ -96,6 +97,7 @@ data class DesktopConfig(
             windowY = if (hasValidCoords) windowY!!.coerceIn(MIN_WINDOW_COORD, MAX_WINDOW_COORD) else null,
             customShortcuts = normalizeCustomShortcuts(customShortcuts),
             reminderSilence = reminderSilence.normalized(),
+            writeActionsConsentVersion = writeActionsConsentVersion.coerceAtLeast(0),
         )
     }
 
@@ -230,6 +232,7 @@ class DesktopConfigStore(private val configPath: Path) {
                 end = DesktopReminderSilence.parseTime(parsed.reminderQuietEnd),
                 muteWeekends = parsed.reminderMuteWeekends ?: false,
             ),
+            writeActionsConsentVersion = parsed.writeActionsConsentVersion ?: 0,
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -261,6 +264,7 @@ class DesktopConfigStore(private val configPath: Path) {
                 reminderQuietStart = normalized.reminderSilence.start?.let(DesktopReminderSilence::formatTime),
                 reminderQuietEnd = normalized.reminderSilence.end?.let(DesktopReminderSilence::formatTime),
                 reminderMuteWeekends = normalized.reminderSilence.muteWeekends,
+                writeActionsConsentVersion = normalized.writeActionsConsentVersion,
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -308,5 +312,6 @@ class DesktopConfigStore(private val configPath: Path) {
         val reminderQuietStart: String? = null,
         val reminderQuietEnd: String? = null,
         val reminderMuteWeekends: Boolean? = null,
+        val writeActionsConsentVersion: Int? = null,
     )
 }

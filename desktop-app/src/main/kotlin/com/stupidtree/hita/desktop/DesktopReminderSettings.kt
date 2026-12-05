@@ -51,12 +51,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
+import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopReminderSilence
 import java.time.LocalTime
 
 internal enum class DesktopSettingsSection(val title: String) {
     GENERAL("常规与自启"),
+    ACCOUNT("账号与协议"),
     SHORTCUTS("快捷键"),
     ABOUT("关于与诊断"),
 }
@@ -84,6 +86,13 @@ internal fun DesktopReminderSettings(
     onShortcutRecordingChanged: (Boolean) -> Unit = {},
     initialSection: DesktopSettingsSection = DesktopSettingsSection.GENERAL,
     pluginsDirPath: String? = null,
+    hasSharedCasProfile: Boolean = false,
+    onClearSharedCasProfile: () -> Unit = {},
+    writeConsentAccepted: Boolean = false,
+    writeConsentVersion: Int = DesktopWriteConsentService.DEFAULT_CONSENT_VERSION,
+    writeConsentSummary: String = DesktopWriteConsentService.RISK_DISCLAIMER_ZH,
+    onAcceptWriteConsent: () -> Unit = {},
+    onRevokeWriteConsent: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     DisposableEffect(Unit) {
@@ -118,6 +127,13 @@ internal fun DesktopReminderSettings(
                 onShortcutRecordingChanged = onShortcutRecordingChanged,
                 initialSection = initialSection,
                 pluginsDirPath = pluginsDirPath,
+                hasSharedCasProfile = hasSharedCasProfile,
+                onClearSharedCasProfile = onClearSharedCasProfile,
+                writeConsentAccepted = writeConsentAccepted,
+                writeConsentVersion = writeConsentVersion,
+                writeConsentSummary = writeConsentSummary,
+                onAcceptWriteConsent = onAcceptWriteConsent,
+                onRevokeWriteConsent = onRevokeWriteConsent,
                 modifier = Modifier.widthIn(min = 460.dp, max = 580.dp),
             )
         },
@@ -156,6 +172,13 @@ internal fun DesktopSettingsContent(
     onShortcutRecordingChanged: (Boolean) -> Unit = {},
     initialSection: DesktopSettingsSection = DesktopSettingsSection.GENERAL,
     pluginsDirPath: String? = null,
+    hasSharedCasProfile: Boolean = false,
+    onClearSharedCasProfile: () -> Unit = {},
+    writeConsentAccepted: Boolean = false,
+    writeConsentVersion: Int = DesktopWriteConsentService.DEFAULT_CONSENT_VERSION,
+    writeConsentSummary: String = DesktopWriteConsentService.RISK_DISCLAIMER_ZH,
+    onAcceptWriteConsent: () -> Unit = {},
+    onRevokeWriteConsent: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = DesktopDesign.palette
@@ -164,6 +187,7 @@ internal fun DesktopSettingsContent(
     var recordingAction by remember { mutableStateOf<TimetableShortcutAction?>(null) }
     var shortcutFeedback by remember { mutableStateOf<String?>(null) }
     var shortcutFeedbackIsError by remember { mutableStateOf(false) }
+    var accountFeedback by remember { mutableStateOf<String?>(null) }
     val recorderFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(recordingAction, selectedSection) {
@@ -282,6 +306,104 @@ internal fun DesktopSettingsContent(
                         onChange = onReminderSilenceChanged,
                         switchColors = switchColors,
                     )
+                }
+            }
+
+            DesktopSettingsSection.ACCOUNT -> {
+                Column(
+                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "账号与写操作风险协议",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                    )
+
+                    accountFeedback?.let { msg ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.primarySoft, RoundedCornerShape(8.dp))
+                                .border(0.75.dp, palette.primaryBorder, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(msg, fontSize = 12.sp, color = palette.primary)
+                        }
+                    }
+
+                    DesktopDialogCardRow(
+                        title = "全局共享 CAS 登录态",
+                        subtitle = if (hasSharedCasProfile) {
+                            "已保存隔离浏览器配置，校内插件可免重复登录静默换票"
+                        } else {
+                            "当前尚未保存共享 CAS 登录态（首次任一插件登录后自动启用）"
+                        },
+                    ) {
+                        DesktopSecondaryButton(
+                            text = "清除共享会话",
+                            enabled = hasSharedCasProfile,
+                            accent = palette.danger,
+                            onClick = {
+                                onClearSharedCasProfile()
+                                accountFeedback = "已清除全局共享 CAS 登录会话"
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+
+                    DesktopDialogCardRow(
+                        title = "写操作风险协议",
+                        subtitle = if (writeConsentAccepted) {
+                            "已同意协议 v$writeConsentVersion，可随时撤销并改用原网页办理"
+                        } else {
+                            "尚未同意写操作风险协议（执行评教、选课、预约等写操作前需先同意）"
+                        },
+                    ) {
+                        if (writeConsentAccepted) {
+                            DesktopSecondaryButton(
+                                text = "撤销同意",
+                                accent = palette.danger,
+                                onClick = {
+                                    onRevokeWriteConsent()
+                                    accountFeedback = "已撤销写操作风险协议确认"
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        } else {
+                            DesktopPrimaryButton(
+                                text = "阅读并同意",
+                                onClick = {
+                                    onAcceptWriteConsent()
+                                    accountFeedback = "已同意写操作风险协议 v$writeConsentVersion"
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.subtleSurface.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "风险与合规声明",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textSecondary,
+                        )
+                        Text(
+                            text = writeConsentSummary,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = palette.textPrimary,
+                        )
+                    }
                 }
             }
 

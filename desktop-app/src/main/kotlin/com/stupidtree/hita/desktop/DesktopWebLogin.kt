@@ -12,18 +12,27 @@ import java.net.Proxy
 import java.net.ProxySelector
 import java.net.SocketAddress
 import java.net.URI
+import java.net.URLDecoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.WebSocket
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.AclEntry
+import java.nio.file.attribute.AclEntryFlag
+import java.nio.file.attribute.AclEntryPermission
+import java.nio.file.attribute.AclEntryType
+import java.nio.file.attribute.AclFileAttributeView
+import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFilePermissions
 import java.time.Duration
+import java.util.EnumSet
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 /** 探测到的系统 Chromium/Edge 浏览器可执行文件。 */
 internal data class DetectedBrowser(
@@ -139,14 +148,18 @@ internal object ChromiumBrowserLocator {
 }
 
 /**
- * 独立浏览器登录弹窗的白名单校验与 Cookie 严格过滤策略。
+ * 独立浏览器登录弹窗的白名单校验、Cookie 过滤与 query/origin 策略。
  */
 internal object DesktopWebLoginPolicy {
 
+    private const val CAS_HOST = "ids.hit.edu.cn"
+
     fun validateRequest(request: DesktopWebLoginRequest): String? {
-        val hasRequired = request.requiredCookieNames.isNotEmpty() ||
+        val hasRequiredCookies = request.requiredCookieNames.any { it.isNotBlank() } ||
             request.requiredCookieAnyOf.any { group -> group.any { it.isNotBlank() } }
-        if (!hasRequired) {
+        val hasRequiredCapture = request.captureLocalStorageKeys.any { it.isNotBlank() } ||
+            request.captureQueryParams.any { it.isNotBlank() }
+        if (!hasRequiredCookies && !hasRequiredCapture) {
             return "登录请求未指定必需的 Cookie 键名"
         }
         if (request.targetHosts.isEmpty() || request.targetHosts.any { it.isBlank() }) {
@@ -202,6 +215,60 @@ internal object DesktopWebLoginPolicy {
         }
     }
 
+    fun isCasHost(host: String?): Boolean {
+        val normalized = host?.trim()?.lowercase().orEmpty()
+        return normalized == CAS_HOST || normalized.endsWith(".$CAS_HOST")
+    }
+
+    fun isCasLoginUrl(url: String): Boolean {
+        val uri = parseUri(url) ?: return false
+        if (!isCasHost(uri.host)) return false
+        val path = uri.path?.trim()?.lowercase().orEmpty()
+        return "/authserver/login" in path
+    }
+
+    fun isLocalStorageCaptureAllowed(url: String, request: DesktopWebLoginRequest): Boolean {
+        if (!isMatchingTargetUrl(url, request)) return false
+        val host = parseUri(url)?.host ?: return false
+        return !isCasHost(host)
+    }
+
+    fun extractQueryParams(url: String, requestedKeys: Set<String>): Map<String, String>? {
+        val cleanKeys = requestedKeys.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (cleanKeys.isEmpty()) return emptyMap()
+        val uri = parseUri(url) ?: return null
+        val collected = LinkedHashMap<String, String>()
+        uri.rawQuery?.takeIf { it.isNotBlank() }?.let { parseQuerySegment(it, cleanKeys, collected) }
+        uri.rawFragment?.let { fragment ->
+            val qIdx = fragment.indexOf('?')
+            if (qIdx >= 0 && qIdx + 1 < fragment.length) {
+                parseQuerySegment(fragment.substring(qIdx + 1), cleanKeys, collected)
+            }
+        }
+        return if (cleanKeys.all { !collected[it].isNullOrEmpty() }) collected else null
+    }
+
+    private fun parseQuerySegment(
+        segment: String,
+        allowedKeys: Set<String>,
+        out: MutableMap<String, String>,
+    ) {
+        for (pair in segment.split('&')) {
+            if (pair.isEmpty()) continue
+            val eq = pair.indexOf('=')
+            if (eq <= 0) continue
+            val key = decodeQueryComponent(pair.substring(0, eq)).trim()
+            if (key !in allowedKeys) continue
+            val value = decodeQueryComponent(pair.substring(eq + 1))
+            if (value.isNotEmpty()) {
+                out[key] = value
+            }
+        }
+    }
+
+    private fun decodeQueryComponent(raw: String): String =
+        runCatching { URLDecoder.decode(raw, Charsets.UTF_8) }.getOrDefault(raw)
+
     fun extractValidCookies(
         cookies: List<CdpCookie>,
         request: DesktopWebLoginRequest,
@@ -243,8 +310,12 @@ internal object DesktopWebLoginPolicy {
             if (!matchedGroup) return null
         } else {
             val required = request.requiredCookieNames.map { it.trim() }.filter { it.isNotEmpty() }
-            if (required.isEmpty() || required.any { collected[it].isNullOrEmpty() }) {
-                return null
+            if (required.isNotEmpty()) {
+                if (required.any { collected[it].isNullOrEmpty() }) return null
+            } else {
+                val hasCaptureRequirement = request.captureLocalStorageKeys.any { it.isNotBlank() } ||
+                    request.captureQueryParams.any { it.isNotBlank() }
+                if (!hasCaptureRequirement) return null
             }
         }
         return collected
@@ -266,15 +337,18 @@ internal object DesktopWebLoginPolicy {
  * 基于系统已安装 Edge/Chrome/Chromium `--app` 独立小窗 + 本地环回 CDP 的宿主登录服务。
  *
  * 特点：
- * - 使用全新临时 `--user-data-dir`，不接触用户日常浏览器数据，用完立即销毁；
- * - 支持滑块、短信验证码、CAS、WebVPN 与系统代理页面；
+ * - 使用属主私密权限隔离的持久 `--user-data-dir`（默认 `<dataDir>/web-login-profile`），绝不读取日常浏览器数据；
+ * - 当本地已有共享 CAS 会话且请求允许 `preferSilentCasReuse` 时，先尝试无弹窗 `--headless=new` 静默换票；
+ *   若静默命中 CAS 登录页或超时则干净收尾并回退至可见 `--app` 弹窗完成交互登录，保留 `CASTGC` 供后续子系统免登；
  * - 本地 DevTools 连接强制直连 `127.0.0.1` (`Proxy.NO_PROXY`)，绕开系统 HTTP 代理避免握手失败；
- * - 只提取请求白名单域下的必需 Cookie，绝不回传、持久化或打印第三方域凭据。
+ * - 只提取请求白名单域下的必需 Cookie、指定 `localStorage` 键及 URL/Hash Query 参数，绝不泄露第三方凭据。
  */
 internal class HostDesktopWebLoginService(
     private val logger: DesktopLogger,
     private val browserProvider: () -> DetectedBrowser? = { ChromiumBrowserLocator.locate() },
     private val extraLaunchArgs: List<String> = emptyList(),
+    private val sharedProfileDir: Path = DesktopPaths.resolveDataDir().resolve("web-login-profile"),
+    private val headlessTimeoutMillis: Long = DEFAULT_HEADLESS_TIMEOUT_MILLIS,
 ) : DesktopWebLoginService {
 
     private data class PageTarget(
@@ -284,10 +358,18 @@ internal class HostDesktopWebLoginService(
         val webSocketDebuggerUrl: String?,
     )
 
+    private sealed interface AttemptOutcome {
+        data class Success(val result: DesktopWebLoginResult.Completed) : AttemptOutcome
+        data object Cancelled : AttemptOutcome
+        data class FallbackToVisible(val reason: String) : AttemptOutcome
+        data class Failed(val result: DesktopWebLoginResult.Failed) : AttemptOutcome
+    }
+
     private val closed = AtomicBoolean(false)
     private val activeLock = Any()
     private var activeProcess: Process? = null
     private var activeCancelled = AtomicBoolean(false)
+    internal val launchModeHistory = CopyOnWriteArrayList<String>()
 
     private val loopbackHttpClient: HttpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(4))
@@ -300,6 +382,14 @@ internal class HostDesktopWebLoginService(
     override val browserName: String?
         get() = browserProvider()?.name
 
+    override val hasSharedProfile: Boolean
+        get() = runCatching {
+            if (!Files.isDirectory(sharedProfileDir)) return@runCatching false
+            Files.list(sharedProfileDir).use { stream ->
+                stream.anyMatch { entry -> entry.fileName?.toString() !in TRANSIENT_PROFILE_FILES }
+            }
+        }.getOrDefault(false)
+
     override fun login(request: DesktopWebLoginRequest): DesktopWebLoginResult {
         if (closed.get()) {
             return DesktopWebLoginResult.Unavailable("宿主登录服务已关闭")
@@ -311,30 +401,72 @@ internal class HostDesktopWebLoginService(
         val browser = browserProvider()
             ?: return DesktopWebLoginResult.Unavailable("未检测到系统 Microsoft Edge 或 Google Chrome，请改用系统浏览器手动登录。")
 
-        val profileDir = runCatching { Files.createTempDirectory("ohmyhita-weblogin-") }.getOrElse { err ->
-            logger.warn("web login temp dir create failed", err)
-            return DesktopWebLoginResult.Failed("无法创建临时隔离登录目录")
+        val shouldTrySilentHeadless = request.preferSilentCasReuse && hasSharedProfile
+        if (!ensureOwnerRestrictedProfileDir(sharedProfileDir)) {
+            return DesktopWebLoginResult.Failed("无法创建隔离登录配置目录")
         }
 
+        val visibleTimeoutMillis = request.timeoutSeconds.coerceIn(10, 900) * 1000L
+        if (shouldTrySilentHeadless) {
+            val quickTimeoutMillis = minOf(headlessTimeoutMillis.coerceAtLeast(1_000L), visibleTimeoutMillis)
+            logger.info("attempting silent CAS reuse in headless mode (browser=${browser.name}, hosts=${request.targetHosts.sorted()})")
+            when (
+                val headlessOutcome = runBrowserAttempt(
+                    browser = browser,
+                    request = request,
+                    profileDir = sharedProfileDir,
+                    headless = true,
+                    timeoutMillis = quickTimeoutMillis,
+                )
+            ) {
+                is AttemptOutcome.Success -> return headlessOutcome.result
+                is AttemptOutcome.Cancelled -> return DesktopWebLoginResult.Cancelled
+                is AttemptOutcome.FallbackToVisible -> {
+                    logger.info("silent CAS headless fallback to interactive window (${headlessOutcome.reason})")
+                }
+                is AttemptOutcome.Failed -> {
+                    logger.info("silent CAS headless fallback to interactive window (${headlessOutcome.result.reason})")
+                }
+            }
+        }
+
+        return when (
+            val visibleOutcome = runBrowserAttempt(
+                browser = browser,
+                request = request,
+                profileDir = sharedProfileDir,
+                headless = false,
+                timeoutMillis = visibleTimeoutMillis,
+            )
+        ) {
+            is AttemptOutcome.Success -> visibleOutcome.result
+            is AttemptOutcome.Cancelled -> DesktopWebLoginResult.Cancelled
+            is AttemptOutcome.Failed -> visibleOutcome.result
+            is AttemptOutcome.FallbackToVisible ->
+                DesktopWebLoginResult.Failed("独立登录窗执行失败，请改用系统浏览器手动登录。")
+        }
+    }
+
+    private fun runBrowserAttempt(
+        browser: DetectedBrowser,
+        request: DesktopWebLoginRequest,
+        profileDir: Path,
+        headless: Boolean,
+        timeoutMillis: Long,
+    ): AttemptOutcome {
         val cancelledFlag = AtomicBoolean(false)
         var process: Process? = null
         var browserWsPath: String? = null
         var debugPort: Int? = null
         try {
-            val command = buildList {
-                add(browser.executable.toString())
-                add("--app=${request.entryUrl}")
-                add("--user-data-dir=${profileDir.toAbsolutePath()}")
-                add("--remote-debugging-port=0")
-                add("--window-size=${request.windowWidth.coerceIn(640, 1600)},${request.windowHeight.coerceIn(480, 1200)}")
-                add("--no-first-run")
-                add("--no-default-browser-check")
-                add("--disable-sync")
-                add("--disable-extensions")
-                add("--disable-default-apps")
-                add("--disable-features=msEdgeFRE,msEdgeAccountConsistency")
-                addAll(extraLaunchArgs)
-            }
+            runCatching { Files.deleteIfExists(profileDir.resolve("DevToolsActivePort")) }
+            val command = buildLaunchCommand(
+                browser = browser,
+                request = request,
+                profileDir = profileDir,
+                headless = headless,
+            )
+            launchModeHistory += if (headless) "headless" else "visible"
             val started = ProcessBuilder(command)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)
@@ -344,30 +476,33 @@ internal class HostDesktopWebLoginService(
             synchronized(activeLock) {
                 if (closed.get()) {
                     destroyProcessTree(started)
-                    return DesktopWebLoginResult.Cancelled
+                    return AttemptOutcome.Cancelled
                 }
                 activeProcess?.let { destroyProcessTree(it) }
                 activeProcess = started
                 activeCancelled = cancelledFlag
             }
 
-            logger.info("opened isolated web login window (browser=${browser.name}, hosts=${request.targetHosts.sorted()})")
+            if (!headless) {
+                logger.info("opened isolated web login window (browser=${browser.name}, hosts=${request.targetHosts.sorted()})")
+            }
 
             val devToolsEndpoint = waitForDevToolsActivePort(
                 profileDir = profileDir,
                 process = started,
                 cancelled = cancelledFlag,
                 timeoutMillis = 15_000L,
-            ) ?: return if (cancelledFlag.get() || closed.get()) {
-                DesktopWebLoginResult.Cancelled
-            } else {
-                DesktopWebLoginResult.Failed("未能建立浏览器本地调试端口连接，请改用系统浏览器登录。")
+            ) ?: return when {
+                cancelledFlag.get() || closed.get() -> AttemptOutcome.Cancelled
+                headless -> AttemptOutcome.FallbackToVisible("devtools_unavailable")
+                else -> AttemptOutcome.Failed(
+                    DesktopWebLoginResult.Failed("未能建立浏览器本地调试端口连接，请改用系统浏览器登录。"),
+                )
             }
 
             debugPort = devToolsEndpoint.first
             browserWsPath = devToolsEndpoint.second
 
-            val timeoutMillis = request.timeoutSeconds.coerceIn(10, 900) * 1000L
             val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
             var sawPageTarget = false
             var emptyPageStreak = 0
@@ -376,22 +511,29 @@ internal class HostDesktopWebLoginService(
 
             while (System.nanoTime() < deadlineNanos) {
                 if (cancelledFlag.get() || closed.get()) {
-                    return DesktopWebLoginResult.Cancelled
+                    return AttemptOutcome.Cancelled
                 }
 
                 val targets = queryPageTargets(debugPort)
                 if (targets == null) {
                     if (!started.isAlive) {
-                        return if (sawPageTarget) {
-                            DesktopWebLoginResult.Cancelled
-                        } else {
-                            DesktopWebLoginResult.Failed("登录窗口提前关闭，未获取会话。")
+                        return when {
+                            cancelledFlag.get() || closed.get() -> AttemptOutcome.Cancelled
+                            headless -> AttemptOutcome.FallbackToVisible("headless_exited")
+                            sawPageTarget -> AttemptOutcome.Cancelled
+                            else -> AttemptOutcome.Failed(
+                                DesktopWebLoginResult.Failed("登录窗口提前关闭，未获取会话。"),
+                            )
                         }
                     }
                     if (sawPageTarget) {
                         emptyPageStreak++
                         if (emptyPageStreak >= 5) {
-                            return DesktopWebLoginResult.Cancelled
+                            return if (headless) {
+                                AttemptOutcome.FallbackToVisible("headless_pages_closed")
+                            } else {
+                                AttemptOutcome.Cancelled
+                            }
                         }
                     }
                     Thread.sleep(POLL_INTERVAL_MILLIS)
@@ -405,7 +547,11 @@ internal class HostDesktopWebLoginService(
                 } else if (sawPageTarget) {
                     emptyPageStreak++
                     if (emptyPageStreak >= 4) {
-                        return DesktopWebLoginResult.Cancelled
+                        return if (headless) {
+                            AttemptOutcome.FallbackToVisible("headless_pages_closed")
+                        } else {
+                            AttemptOutcome.Cancelled
+                        }
                     }
                 }
 
@@ -415,49 +561,83 @@ internal class HostDesktopWebLoginService(
                         lastLoggedPageLocation = safeLoc
                         logger.info("web login navigated ($safeLoc)")
                     }
+                    if (headless && isInteractiveCasLoginRendered(target)) {
+                        closeBrowserGracefully(debugPort, browserWsPath, started)
+                        return AttemptOutcome.FallbackToVisible("cas_login_required")
+                    }
                     if (!DesktopWebLoginPolicy.isMatchingTargetUrl(target.url, request)) continue
+
+                    val queryParams = DesktopWebLoginPolicy.extractQueryParams(target.url, request.captureQueryParams)
+                        ?: continue
                     val rawCookies = fetchCookiesForTarget(
                         port = debugPort,
                         target = target,
                         browserWsPath = browserWsPath,
-                    )
-                    if (rawCookies != null) {
-                        val validCookies = DesktopWebLoginPolicy.extractValidCookies(rawCookies, request)
-                        if (validCookies != null) {
-                            logger.info(
-                                "captured web login cookies (keys=${validCookies.keys.sorted()}, host=${safeHost(target.url)})",
-                            )
-                            closeBrowserGracefully(debugPort, browserWsPath)
-                            return DesktopWebLoginResult.Completed(
-                                cookies = validCookies,
-                                finalUrl = target.url,
-                            )
-                        } else {
-                            val seenKeys = rawCookies.map { "${it.domain}:${it.name}" }.sorted().distinct().joinToString(",")
-                            if (seenKeys != lastLoggedCookieKeys) {
-                                lastLoggedCookieKeys = seenKeys
-                                logger.info("web login target matched ($safeLoc), waiting for session cookies; seenKeys=[$seenKeys]")
-                            }
+                    ) ?: continue
+                    val validCookies = DesktopWebLoginPolicy.extractValidCookies(rawCookies, request)
+                    if (validCookies == null) {
+                        val seenKeys = rawCookies.map { "${it.domain}:${it.name}" }.sorted().distinct().joinToString(",")
+                        if (seenKeys != lastLoggedCookieKeys) {
+                            lastLoggedCookieKeys = seenKeys
+                            logger.info("web login target matched ($safeLoc), waiting for session cookies; seenKeys=[$seenKeys]")
                         }
+                        continue
                     }
+
+                    val localStorage = if (request.captureLocalStorageKeys.any { it.isNotBlank() }) {
+                        fetchLocalStorageForTarget(target, request) ?: continue
+                    } else {
+                        emptyMap()
+                    }
+
+                    logger.info(
+                        "captured web login session (cookieKeys=${validCookies.keys.sorted()}, " +
+                            "localStorageKeys=${localStorage.keys.sorted()}, queryParamKeys=${queryParams.keys.sorted()}, " +
+                            "host=${safeHost(target.url)}, silentHeadless=$headless)",
+                    )
+                    closeBrowserGracefully(debugPort, browserWsPath, started)
+                    return AttemptOutcome.Success(
+                        DesktopWebLoginResult.Completed(
+                            cookies = validCookies,
+                            finalUrl = target.url,
+                            localStorage = localStorage,
+                            queryParams = queryParams,
+                        ),
+                    )
                 }
 
                 if (!started.isAlive && sawPageTarget) {
-                    return DesktopWebLoginResult.Cancelled
+                    return if (headless) {
+                        AttemptOutcome.FallbackToVisible("headless_exited")
+                    } else {
+                        AttemptOutcome.Cancelled
+                    }
                 }
                 Thread.sleep(POLL_INTERVAL_MILLIS)
             }
 
-            return DesktopWebLoginResult.Failed("登录超时，请重新点击一键登录或在系统浏览器完成后重试。")
+            return if (headless) {
+                AttemptOutcome.FallbackToVisible("headless_timeout")
+            } else {
+                AttemptOutcome.Failed(
+                    DesktopWebLoginResult.Failed("登录超时，请重新点击一键登录或在系统浏览器完成后重试。"),
+                )
+            }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            return DesktopWebLoginResult.Cancelled
+            return AttemptOutcome.Cancelled
         } catch (err: Exception) {
             logger.warn("web login window failed: ${err.javaClass.simpleName}")
-            return DesktopWebLoginResult.Failed("独立登录窗执行失败，请改用系统浏览器手动登录。")
+            return if (headless) {
+                AttemptOutcome.FallbackToVisible("headless_error")
+            } else {
+                AttemptOutcome.Failed(
+                    DesktopWebLoginResult.Failed("独立登录窗执行失败，请改用系统浏览器手动登录。"),
+                )
+            }
         } finally {
             if (debugPort != null && browserWsPath != null) {
-                runCatching { closeBrowserGracefully(debugPort, browserWsPath) }
+                runCatching { closeBrowserGracefully(debugPort, browserWsPath, process) }
             }
             process?.let { proc ->
                 synchronized(activeLock) {
@@ -467,7 +647,40 @@ internal class HostDesktopWebLoginService(
                 }
                 destroyProcessTree(proc)
             }
-            deleteDirectoryWithRetry(profileDir)
+        }
+    }
+
+    private fun buildLaunchCommand(
+        browser: DetectedBrowser,
+        request: DesktopWebLoginRequest,
+        profileDir: Path,
+        headless: Boolean,
+    ): List<String> = buildList {
+        val useHeadlessUrlArg = headless || extraLaunchArgs.any { it.startsWith("--headless") }
+        add(browser.executable.toString())
+        if (headless) {
+            if (extraLaunchArgs.none { it.startsWith("--headless") }) {
+                add("--headless=new")
+            }
+            if ("--disable-gpu" !in extraLaunchArgs) {
+                add("--disable-gpu")
+            }
+        }
+        if (!useHeadlessUrlArg) {
+            add("--app=${request.entryUrl}")
+            add("--window-size=${request.windowWidth.coerceIn(640, 1600)},${request.windowHeight.coerceIn(480, 1200)}")
+        }
+        add("--user-data-dir=${profileDir.toAbsolutePath()}")
+        add("--remote-debugging-port=0")
+        add("--no-first-run")
+        add("--no-default-browser-check")
+        add("--disable-sync")
+        add("--disable-extensions")
+        add("--disable-default-apps")
+        add("--disable-features=msEdgeFRE,msEdgeAccountConsistency")
+        addAll(extraLaunchArgs)
+        if (useHeadlessUrlArg) {
+            add(request.entryUrl)
         }
     }
 
@@ -483,10 +696,133 @@ internal class HostDesktopWebLoginService(
         }
     }
 
+    override fun clearSharedProfile() {
+        cancelActive()
+        deleteDirectoryWithRetry(sharedProfileDir)
+    }
+
     override fun close() {
         if (closed.compareAndSet(false, true)) {
             cancelActive()
         }
+    }
+
+    private fun ensureOwnerRestrictedProfileDir(dir: Path): Boolean = runCatching {
+        Files.createDirectories(dir)
+        val posixView = Files.getFileAttributeView(dir, PosixFileAttributeView::class.java)
+        if (posixView != null) {
+            runCatching {
+                Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"))
+            }.onFailure { err ->
+                logger.warn("failed to set POSIX 0700 on shared profile dir", err)
+            }
+        } else {
+            val aclView = Files.getFileAttributeView(dir, AclFileAttributeView::class.java)
+            if (aclView != null) {
+                runCatching {
+                    val owner = Files.getOwner(dir)
+                    val entry = AclEntry.newBuilder()
+                        .setType(AclEntryType.ALLOW)
+                        .setPrincipal(owner)
+                        .setPermissions(EnumSet.allOf(AclEntryPermission::class.java))
+                        .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
+                        .build()
+                    aclView.acl = listOf(entry)
+                }.onFailure { err ->
+                    logger.warn("failed to restrict Windows ACL on shared profile dir", err)
+                }
+            }
+        }
+        true
+    }.getOrElse { err ->
+        logger.warn("web login shared profile dir create failed", err)
+        false
+    }
+
+    private fun isInteractiveCasLoginRendered(target: PageTarget): Boolean {
+        if (!DesktopWebLoginPolicy.isCasLoginUrl(target.url)) return false
+        val wsUrl = target.webSocketDebuggerUrl?.takeIf { it.isNotBlank() } ?: return false
+        val script = """
+            (() => {
+              try {
+                if (document.readyState !== 'complete') return false;
+                return document.querySelector('#casLoginForm, #pwdLoginDiv, #username, input[type="password"], .auth_login_content') !== null;
+              } catch (e) {
+                return false;
+              }
+            })()
+        """.trimIndent()
+        val reply = runCatching {
+            sendCdpCommand(
+                wsUrl = wsUrl,
+                method = "Runtime.evaluate",
+                paramsJson = """{"expression":${jsonString(script)},"returnByValue":true}""",
+                timeoutMillis = 1_500L,
+            )
+        }.getOrNull() ?: return false
+        return runCatching {
+            val root = JsonParser.parseString(reply).asJsonObject
+            root.getAsJsonObject("result")
+                ?.getAsJsonObject("result")
+                ?.get("value")
+                ?.takeIf { it.isJsonPrimitive }
+                ?.asBoolean ?: false
+        }.getOrDefault(false)
+    }
+
+    private fun fetchLocalStorageForTarget(
+        target: PageTarget,
+        request: DesktopWebLoginRequest,
+    ): Map<String, String>? {
+        val cleanKeys = request.captureLocalStorageKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanKeys.isEmpty()) return emptyMap()
+        if (!DesktopWebLoginPolicy.isLocalStorageCaptureAllowed(target.url, request)) return null
+        val wsUrl = target.webSocketDebuggerUrl?.takeIf { it.isNotBlank() } ?: return null
+        val keysJson = cleanKeys.joinToString(",", "[", "]") { jsonString(it) }
+        val script = """
+            (() => {
+              try {
+                const keys = $keysJson;
+                const out = {};
+                for (let i = 0; i < keys.length; i++) {
+                  const k = keys[i];
+                  const v = window.localStorage.getItem(k);
+                  if (v !== null && v !== undefined && String(v).length > 0) {
+                    out[k] = String(v);
+                  }
+                }
+                return JSON.stringify(out);
+              } catch (e) {
+                return "";
+              }
+            })()
+        """.trimIndent()
+        val reply = runCatching {
+            sendCdpCommand(
+                wsUrl = wsUrl,
+                method = "Runtime.evaluate",
+                paramsJson = """{"expression":${jsonString(script)},"returnByValue":true}""",
+            )
+        }.getOrNull() ?: return null
+        val jsonText = runCatching {
+            val root = JsonParser.parseString(reply).asJsonObject
+            root.getAsJsonObject("result")
+                ?.getAsJsonObject("result")
+                ?.get("value")
+                ?.takeIf { it.isJsonPrimitive }
+                ?.asString
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val obj = JsonParser.parseString(jsonText).asJsonObject
+            val collected = LinkedHashMap<String, String>()
+            for (key in cleanKeys) {
+                val value = obj.get(key)?.takeIf { it.isJsonPrimitive }?.asString
+                if (!value.isNullOrEmpty()) {
+                    collected[key] = value
+                }
+            }
+            if (cleanKeys.all { !collected[it].isNullOrEmpty() }) collected else null
+        }.getOrNull()
     }
 
     private fun waitForDevToolsActivePort(
@@ -586,7 +922,11 @@ internal class HostDesktopWebLoginService(
         }
     }.getOrNull()
 
-    private fun closeBrowserGracefully(port: Int, browserWsPath: String) {
+    private fun closeBrowserGracefully(
+        port: Int,
+        browserWsPath: String,
+        process: Process? = null,
+    ) {
         val browserWsUrl = "ws://127.0.0.1:$port$browserWsPath"
         runCatching {
             sendCdpCommand(
@@ -595,6 +935,10 @@ internal class HostDesktopWebLoginService(
                 paramsJson = "{}",
                 timeoutMillis = 1_500L,
             )
+        }
+        if (process != null && process.isAlive) {
+            // 等待浏览器把 Cookie/CASTGC 落盘并释放 SingletonLock，避免立即强杀导致会话丢失。
+            runCatching { process.waitFor(2_500L, TimeUnit.MILLISECONDS) }
         }
     }
 
@@ -710,6 +1054,13 @@ internal class HostDesktopWebLoginService(
 
     private companion object {
         private const val POLL_INTERVAL_MILLIS = 300L
+        private const val DEFAULT_HEADLESS_TIMEOUT_MILLIS = 10_000L
+        private val TRANSIENT_PROFILE_FILES = setOf(
+            "DevToolsActivePort",
+            "SingletonLock",
+            "SingletonSocket",
+            "SingletonCookie",
+        )
 
         private val NO_PROXY_SELECTOR: ProxySelector = object : ProxySelector() {
             override fun select(uri: URI?): List<Proxy> = listOf(Proxy.NO_PROXY)

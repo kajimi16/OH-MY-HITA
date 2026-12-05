@@ -5,6 +5,7 @@ import com.stupidtree.hita.desktop.api.DesktopSharedSession
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
+import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 import com.stupidtree.hita.desktop.data.DesktopOs
 import com.stupidtree.hita.desktop.data.DesktopPaths
 import com.sun.net.httpserver.HttpServer
@@ -21,6 +22,7 @@ import org.junit.rules.TemporaryFolder
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 class DesktopWebLoginTest {
 
@@ -220,8 +222,14 @@ class DesktopWebLoginTest {
         }
         server.start()
 
+        val cdpLogs = mutableListOf<String>()
+        val cdpLogger = object : DesktopLogger {
+            override fun info(message: String) { cdpLogs += "INFO: $message" }
+            override fun warn(message: String, error: Throwable?) { cdpLogs += "WARN: $message (${error?.javaClass?.simpleName})" }
+            override fun error(message: String, error: Throwable?) { cdpLogs += "ERROR: $message (${error?.javaClass?.simpleName})" }
+        }
         val service = HostDesktopWebLoginService(
-            logger = noopLogger,
+            logger = cdpLogger,
             browserProvider = { browser },
             extraLaunchArgs = buildList {
                 add("--headless=new")
@@ -230,6 +238,7 @@ class DesktopWebLoginTest {
                     add("--no-sandbox")
                 }
             },
+            sharedProfileDir = temp.newFolder("shared-profile-cdp").toPath(),
         )
         try {
             val port = server.address.port
@@ -248,10 +257,320 @@ class DesktopWebLoginTest {
                     allowLoopbackForTesting = true,
                 ),
             )
-            assertTrue("Expected Completed result, got $result", result is DesktopWebLoginResult.Completed)
+            assertTrue("Expected Completed result, got $result; logs=${cdpLogs.joinToString(" | ")}", result is DesktopWebLoginResult.Completed)
             val completed = result as DesktopWebLoginResult.Completed
             assertEquals(expectedJsid, completed.cookies["JSESSIONID"])
             assertEquals(expectedRoute, completed.cookies["route"])
+        } finally {
+            service.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun extractQueryParamsSupportsStandardHashAndPercentEncoding() {
+        val standardAndHash = DesktopWebLoginPolicy.extractQueryParams(
+            url = "https://example.edu.cn/auth?a=hello%20world&ignored=secret#/home/callback?t=fixture-hash-t&code=200", // pii-ok: synthetic fixture
+            requestedKeys = setOf("a", "t", "code"),
+        )
+        assertEquals(
+            mapOf("a" to "hello world", "t" to "fixture-hash-t", "code" to "200"), // pii-ok: synthetic fixture
+            standardAndHash,
+        )
+
+        val missing = DesktopWebLoginPolicy.extractQueryParams(
+            url = "https://example.edu.cn/#/home?t=only-one",
+            requestedKeys = setOf("t", "missingKey"),
+        )
+        assertNull(missing)
+    }
+
+    @Test
+    fun completedResultRedactsSecretsAndBlocksLocalStorageOnCasOrigin() {
+        val cookieSecret = "fixture-cookie-secret-val" // pii-ok: synthetic fixture
+        val lsSecret = "fixture-ls-secret-val" // pii-ok: synthetic fixture
+        val querySecret = "fixture-query-secret-val" // pii-ok: synthetic fixture
+        val completed = DesktopWebLoginResult.Completed(
+            cookies = mapOf("JSESSIONID" to cookieSecret),
+            finalUrl = "https://jw.hitsz.edu.cn/#/home?ticket=$querySecret",
+            localStorage = mapOf("idToken" to lsSecret),
+            queryParams = mapOf("ticket" to querySecret),
+        )
+        val rendered = completed.toString()
+        assertFalse(rendered.contains(cookieSecret))
+        assertFalse(rendered.contains(lsSecret))
+        assertFalse(rendered.contains(querySecret))
+        assertTrue(rendered.contains("JSESSIONID"))
+        assertTrue(rendered.contains("idToken"))
+        assertTrue(rendered.contains("ticket"))
+
+        val casRequest = DesktopWebLoginRequest(
+            title = "Guard Test",
+            entryUrl = "https://ids.hit.edu.cn/authserver/login",
+            targetHosts = setOf("ids.hit.edu.cn", "jw.hitsz.edu.cn"),
+            requiredCookieNames = setOf("JSESSIONID"),
+            captureLocalStorageKeys = setOf("idToken"),
+        )
+        assertFalse(
+            DesktopWebLoginPolicy.isLocalStorageCaptureAllowed(
+                url = "https://ids.hit.edu.cn/authserver/login",
+                request = casRequest,
+            ),
+        )
+        assertTrue(
+            DesktopWebLoginPolicy.isLocalStorageCaptureAllowed(
+                url = "https://jw.hitsz.edu.cn/authentication/main",
+                request = casRequest,
+            ),
+        )
+    }
+
+    @Test
+    fun writeConsentServicePersistsVersionsAndNotifiesListeners() {
+        var persistedVersion = 0
+        val service = HostDesktopWriteConsentService(
+            initialAcceptedVersion = persistedVersion,
+            onVersionChanged = { persistedVersion = it },
+        )
+        assertFalse(service.isAccepted())
+        assertTrue(service.consentSummary().contains("内置写操作直接调用学校接口"))
+        assertTrue(service.consentSummary().contains("严禁自动刷课/抢票/代考"))
+
+        val events = mutableListOf<Boolean>()
+        val unsubscribe = service.addListener { events += it }
+
+        service.accept()
+        assertTrue(service.isAccepted())
+        assertEquals(DesktopWriteConsentService.DEFAULT_CONSENT_VERSION, persistedVersion)
+        assertEquals(listOf(true), events)
+
+        service.revoke()
+        assertFalse(service.isAccepted())
+        assertEquals(0, persistedVersion)
+        assertEquals(listOf(true, false), events)
+
+        unsubscribe()
+        service.accept()
+        assertEquals(2, events.size)
+    }
+
+    @Test
+    fun realChromiumCapturesLocalStorageAndHashQueryAndReusesAndClearsSharedProfile() {
+        val os = DesktopPaths.detectOs()
+        assumeFalse(
+            "Skip external Chromium launch on headless Linux CI without userns",
+            os == DesktopOs.LINUX && System.getenv("CI").equals("true", ignoreCase = true),
+        )
+        val browser = ChromiumBrowserLocator.locate()
+        assumeNotNull("Skip loopback browser CDP test when no Edge/Chrome is installed", browser)
+
+        val expectedCastgc = "fixture-shared-castgc-2026" // pii-ok: synthetic fixture
+        val expectedToken1 = "fixture-ls-token-one" // pii-ok: synthetic fixture
+        val expectedQuery1 = "fixture-hash-ticket-one" // pii-ok: synthetic fixture
+        val expectedToken2 = "fixture-ls-token-two" // pii-ok: synthetic fixture
+        val expectedQuery2 = "fixture-hash-ticket-two" // pii-ok: synthetic fixture
+
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext("/sso-login") { ex ->
+            ex.responseHeaders.add("Set-Cookie", "CASTGC=$expectedCastgc; Path=/; Max-Age=3600; HttpOnly") // pii-ok: synthetic fixture
+            ex.responseHeaders.add("Location", "/app1#/callback?ticket=$expectedQuery1")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        server.createContext("/app1") { ex ->
+            val html = """
+                <!doctype html><html><head><title>App 1</title></head><body>
+                <script>localStorage.setItem("accessToken", "$expectedToken1");</script>
+                ok1</body></html>
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+            ex.sendResponseHeaders(200, html.size.toLong())
+            ex.responseBody.use { it.write(html) }
+        }
+        server.createContext("/sso-reuse") { ex ->
+            val cookieHeader = ex.requestHeaders.getFirst("Cookie").orEmpty()
+            if ("CASTGC=$expectedCastgc" in cookieHeader) { // pii-ok: synthetic fixture
+                ex.responseHeaders.add("Location", "/app2#/home?t=$expectedQuery2")
+                ex.sendResponseHeaders(302, -1)
+                ex.close()
+            } else {
+                val html = "<!doctype html><html><body>no-shared-cookie</body></html>".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+                ex.sendResponseHeaders(200, html.size.toLong())
+                ex.responseBody.use { it.write(html) }
+            }
+        }
+        server.createContext("/app2") { ex ->
+            val html = """
+                <!doctype html><html><head><title>App 2</title></head><body>
+                <script>localStorage.setItem("subToken", "$expectedToken2");</script>
+                ok2</body></html>
+            """.trimIndent().toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+            ex.sendResponseHeaders(200, html.size.toLong())
+            ex.responseBody.use { it.write(html) }
+        }
+        server.start()
+
+        val sharedDir = temp.newFolder("shared-cas-reuse").toPath()
+        val headlessArgs = buildList {
+            add("--headless=new")
+            add("--disable-gpu")
+            if (os == DesktopOs.LINUX) add("--no-sandbox")
+        }
+        val logLines = mutableListOf<String>()
+        val recordingLogger = object : DesktopLogger {
+            override fun info(message: String) {
+                logLines += "INFO: $message"
+            }
+
+            override fun warn(message: String, error: Throwable?) {
+                logLines += "WARN: $message (${error?.javaClass?.simpleName})"
+            }
+
+            override fun error(message: String, error: Throwable?) {
+                logLines += "ERROR: $message (${error?.javaClass?.simpleName})"
+            }
+        }
+        val service1 = HostDesktopWebLoginService(
+            logger = recordingLogger,
+            browserProvider = { browser },
+            extraLaunchArgs = headlessArgs,
+            sharedProfileDir = sharedDir,
+        )
+        val service2 = HostDesktopWebLoginService(
+            logger = recordingLogger,
+            browserProvider = { browser },
+            extraLaunchArgs = if (os == DesktopOs.LINUX) listOf("--no-sandbox") else emptyList(),
+            sharedProfileDir = sharedDir,
+        )
+        try {
+            assertFalse(service1.hasSharedProfile)
+            val port = server.address.port
+            val res1 = service1.login(
+                DesktopWebLoginRequest(
+                    title = "Initial CAS Login",
+                    entryUrl = "http://127.0.0.1:$port/sso-login",
+                    targetHosts = setOf("127.0.0.1"),
+                    targetPathPrefixes = setOf("/app1"),
+                    cookieDomains = setOf("127.0.0.1"),
+                    requiredCookieNames = setOf("CASTGC"),
+                    allowedCookieNames = setOf("CASTGC"),
+                    captureLocalStorageKeys = setOf("accessToken"),
+                    captureQueryParams = setOf("ticket"),
+                    timeoutSeconds = 20,
+                    allowLoopbackForTesting = true,
+                ),
+            )
+            assertTrue("Expected Completed for login 1, got $res1", res1 is DesktopWebLoginResult.Completed)
+            val c1 = res1 as DesktopWebLoginResult.Completed
+            assertEquals(expectedCastgc, c1.cookies["CASTGC"])
+            assertEquals(expectedToken1, c1.localStorage["accessToken"])
+            assertEquals(expectedQuery1, c1.queryParams["ticket"])
+            assertEquals(listOf("visible"), service1.launchModeHistory)
+            assertTrue(service2.hasSharedProfile)
+
+            // 第二次登录不传递 --headless=new 到 extraLaunchArgs，验证共享 profile 自动静默无窗换票成功。
+            val res2 = service2.login(
+                DesktopWebLoginRequest(
+                    title = "Silent CAS Reuse",
+                    entryUrl = "http://127.0.0.1:$port/sso-reuse",
+                    targetHosts = setOf("127.0.0.1"),
+                    targetPathPrefixes = setOf("/app2"),
+                    cookieDomains = setOf("127.0.0.1"),
+                    requiredCookieNames = emptySet(),
+                    captureLocalStorageKeys = setOf("subToken"),
+                    captureQueryParams = setOf("t"),
+                    timeoutSeconds = 20,
+                    allowLoopbackForTesting = true,
+                    preferSilentCasReuse = true,
+                ),
+            )
+            assertTrue(
+                "Expected silent Completed for login 2, got $res2; logs=${logLines.joinToString(" | ")}",
+                res2 is DesktopWebLoginResult.Completed,
+            )
+            val c2 = res2 as DesktopWebLoginResult.Completed
+            assertEquals(expectedToken2, c2.localStorage["subToken"])
+            assertEquals(expectedQuery2, c2.queryParams["t"])
+            assertEquals(listOf("headless"), service2.launchModeHistory)
+
+            service2.clearSharedProfile()
+            assertFalse(service2.hasSharedProfile)
+            assertFalse(Files.exists(sharedDir))
+        } finally {
+            service1.close()
+            service2.close()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun realChromiumHeadlessTimeoutFallsBackToInteractiveWindowWithSameProfile() {
+        val os = DesktopPaths.detectOs()
+        assumeFalse(
+            "Skip external Chromium launch on headless Linux CI without userns",
+            os == DesktopOs.LINUX && System.getenv("CI").equals("true", ignoreCase = true),
+        )
+        val browser = ChromiumBrowserLocator.locate()
+        assumeNotNull("Skip loopback browser CDP test when no Edge/Chrome is installed", browser)
+
+        val hits = AtomicInteger(0)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext("/entry") { ex ->
+            val count = hits.incrementAndGet()
+            if (count == 1) {
+                val html = "<!doctype html><html><body>waiting-cas</body></html>".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+                ex.sendResponseHeaders(200, html.size.toLong())
+                ex.responseBody.use { it.write(html) }
+            } else {
+                ex.responseHeaders.add("Location", "/done?code=fixture-fallback-code")
+                ex.sendResponseHeaders(302, -1)
+                ex.close()
+            }
+        }
+        server.createContext("/done") { ex ->
+            val html = "<!doctype html><html><body>done</body></html>".toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
+            ex.sendResponseHeaders(200, html.size.toLong())
+            ex.responseBody.use { it.write(html) }
+        }
+        server.start()
+
+        val sharedDir = temp.newFolder("shared-cas-fallback").toPath()
+        Files.writeString(sharedDir.resolve("marker.txt"), "seed")
+        val service = HostDesktopWebLoginService(
+            logger = noopLogger,
+            browserProvider = { browser },
+            extraLaunchArgs = buildList {
+                add("--headless=new")
+                add("--disable-gpu")
+                if (os == DesktopOs.LINUX) add("--no-sandbox")
+            },
+            sharedProfileDir = sharedDir,
+            headlessTimeoutMillis = 1_500L,
+        )
+        try {
+            val port = server.address.port
+            val res = service.login(
+                DesktopWebLoginRequest(
+                    title = "Fallback Test",
+                    entryUrl = "http://127.0.0.1:$port/entry",
+                    targetHosts = setOf("127.0.0.1"),
+                    targetPathPrefixes = setOf("/done"),
+                    requiredCookieNames = emptySet(),
+                    captureQueryParams = setOf("code"),
+                    timeoutSeconds = 20,
+                    allowLoopbackForTesting = true,
+                    preferSilentCasReuse = true,
+                ),
+            )
+            assertTrue("Expected Completed after fallback, got $res", res is DesktopWebLoginResult.Completed)
+            assertEquals("fixture-fallback-code", (res as DesktopWebLoginResult.Completed).queryParams["code"])
+            assertEquals(listOf("headless", "visible"), service.launchModeHistory)
         } finally {
             service.close()
             server.stop(0)
