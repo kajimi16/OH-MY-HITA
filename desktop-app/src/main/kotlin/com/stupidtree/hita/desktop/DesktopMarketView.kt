@@ -4,22 +4,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.Button
+import androidx.compose.material.Icon
 import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.SnackbarHostState
 import androidx.compose.material.Text
@@ -37,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.data.DesktopConfig
@@ -234,138 +240,173 @@ internal fun DesktopMarketContent(
     onDismissInstallError: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val mutedColor = MaterialTheme.colors.onSurface.copy(alpha = 0.68f)
-    val borderColor = MaterialTheme.colors.onSurface.copy(alpha = 0.16f)
+    val palette = DesktopDesign.palette
     val busy = state.loading || state.installingPluginId != null
+    var query by remember { mutableStateOf("") }
+    var showSourceConfig by remember(isCustomSource) { mutableStateOf(isCustomSource) }
+
+    val filteredPreviews = remember(previews, query) {
+        val q = query.trim()
+        if (q.isEmpty()) previews
+        else previews.filter { preview ->
+            val p = preview.plugin
+            p.name.contains(q, ignoreCase = true) ||
+                p.id.contains(q, ignoreCase = true) ||
+                p.description.contains(q, ignoreCase = true) ||
+                (p.author?.contains(q, ignoreCase = true) == true) ||
+                p.tags.any { it.contains(q, ignoreCase = true) }
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 索引源配置栏（支持自定义 URL / 镜像源 / 本地 file:// 夹具）
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colors.surface, RoundedCornerShape(8.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = state.urlInput,
-                    onValueChange = onUrlInputChanged,
-                    label = { Text("插件索引 URL（Registry v2 / file://）") },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(onClick = onRefresh, enabled = !busy) {
-                    Text(if (state.loading) "刷新中…" else "刷新")
-                }
-                OutlinedButton(onClick = onPickLocalIndex, enabled = !busy) {
-                    Text("本地索引…")
-                }
-                TextButton(
-                    onClick = onResetDefault,
-                    enabled = !busy && state.urlInput.trim() != DesktopConfig.DEFAULT_MARKET_INDEX_URL,
+        // 顶部精简状态条 + 搜索框 + 可折叠索引源设置
+        DesktopCard(padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("恢复默认")
+                    DesktopBadge(
+                        text = if (isCustomSource) "自定义源" else "官方索引",
+                        accent = if (isCustomSource) palette.warning else palette.primary,
+                    )
+                    val summaryText = buildString {
+                        state.index?.let { idx ->
+                            append("桌面插件 ${idx.plugins.size} 个")
+                            if (idx.skippedNonDesktopCount > 0) {
+                                append(" · 已过滤移动端 ${idx.skippedNonDesktopCount} 个")
+                            }
+                        } ?: append("Registry v2 · SHA-256 强校验")
+                    }
+                    Text(
+                        text = summaryText,
+                        fontSize = 12.5.sp,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DesktopSearchField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = "搜索插件名、描述或作者…",
+                        modifier = Modifier.width(240.dp),
+                    )
+                    DesktopSecondaryButton(
+                        text = if (state.loading) "刷新中…" else "刷新",
+                        icon = DesktopIcons.Refresh,
+                        enabled = !busy,
+                        onClick = onRefresh,
+                    )
+                    DesktopGhostButton(
+                        text = if (showSourceConfig) "收起配置" else "源配置",
+                        color = if (showSourceConfig) palette.primary else palette.textSecondary,
+                        onClick = { showSourceConfig = !showSourceConfig },
+                    )
                 }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val sourceHint = buildString {
-                    append(if (isCustomSource) "当前使用自定义索引源" else "当前使用官方默认索引")
-                    state.index?.let { idx ->
-                        append(" · 桌面插件 ${idx.plugins.size} 个")
-                        if (idx.skippedNonDesktopCount > 0) {
-                            append("（已过滤移动端插件 ${idx.skippedNonDesktopCount} 个）")
-                        }
+
+                if (showSourceConfig || state.error != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = state.urlInput,
+                            onValueChange = onUrlInputChanged,
+                            label = { Text("插件索引 URL（https:// 或 file://）", fontSize = 12.sp) },
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                        )
+                        DesktopSecondaryButton(
+                            text = "应用",
+                            enabled = !busy,
+                            onClick = onRefresh,
+                        )
+                        DesktopSecondaryButton(
+                            text = "本地 JSON…",
+                            enabled = !busy,
+                            onClick = onPickLocalIndex,
+                        )
+                        DesktopGhostButton(
+                            text = "恢复默认",
+                            enabled = !busy && state.urlInput.trim() != DesktopConfig.DEFAULT_MARKET_INDEX_URL,
+                            onClick = onResetDefault,
+                        )
                     }
                 }
-                Text(
-                    sourceHint,
-                    style = MaterialTheme.typography.caption,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    "宿主 API v$DESKTOP_API_VERSION · SHA-256 强校验",
-                    style = MaterialTheme.typography.caption,
-                    color = mutedColor,
-                )
             }
         }
 
         if (state.loading || state.installProgress != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colors.primary.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                    .border(0.5.dp, MaterialTheme.colors.primary.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            DesktopCard(
+                backgroundColor = palette.primarySoft,
+                borderColor = palette.primaryBorder,
+                padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Text(
-                    state.installProgress ?: "正在拉取并解析插件索引…",
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.primary,
-                )
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = state.installProgress ?: "正在拉取并解析插件索引…",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.primary,
+                    )
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = palette.primary,
+                    )
+                }
             }
         }
 
         state.error?.let { err ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colors.error.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                    .border(1.dp, MaterialTheme.colors.error.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            DesktopCard(
+                backgroundColor = palette.dangerSoft,
+                borderColor = palette.danger.copy(alpha = 0.4f),
+                padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                Text(
-                    "索引加载失败：$err（不影响已安装插件）",
-                    style = MaterialTheme.typography.body2,
-                    color = MaterialTheme.colors.error,
-                    modifier = Modifier.weight(1f),
-                )
-                OutlinedButton(onClick = onRefresh, enabled = !busy) {
-                    Text("重试")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(DesktopIcons.AlertCircle, contentDescription = null, tint = palette.danger, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = "索引加载失败：$err（不影响已安装插件）",
+                        fontSize = 13.sp,
+                        color = palette.danger,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DesktopSecondaryButton(text = "重试", enabled = !busy, accent = palette.danger, onClick = onRefresh)
                 }
             }
         }
 
         state.installError?.let { installErr ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colors.error.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                    .border(1.dp, MaterialTheme.colors.error.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            DesktopCard(
+                backgroundColor = palette.dangerSoft,
+                borderColor = palette.danger.copy(alpha = 0.4f),
+                padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
             ) {
-                SelectionContainer(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "安装插件失败：$installErr",
-                        style = MaterialTheme.typography.body2,
-                        color = MaterialTheme.colors.error,
-                    )
-                }
-                OutlinedButton(onClick = onDismissInstallError) {
-                    Text("关闭")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(DesktopIcons.AlertCircle, contentDescription = null, tint = palette.danger, modifier = Modifier.size(18.dp))
+                    SelectionContainer(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "安装插件失败：$installErr",
+                            fontSize = 13.sp,
+                            color = palette.danger,
+                        )
+                    }
+                    DesktopSecondaryButton(text = "关闭", accent = palette.danger, onClick = onDismissInstallError)
                 }
             }
         }
@@ -373,105 +414,111 @@ internal fun DesktopMarketContent(
         val warnings = state.index?.parseWarnings.orEmpty()
         if (warnings.isNotEmpty()) {
             Text(
-                "索引包含 ${warnings.size} 条格式异常条目已自动跳过：${warnings.first()}",
-                style = MaterialTheme.typography.caption,
-                color = warningAccentColor(),
+                text = "索引包含 ${warnings.size} 条格式异常条目已自动跳过：${warnings.first()}",
+                fontSize = 12.sp,
+                color = palette.warning,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
 
-        // 主体区域：空态 / 插件列表
+        // 主体区域：空态 / 响应式卡片网格
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when {
                 state.index == null && state.loading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .border(1.dp, borderColor, RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("正在加载在线市场索引…", style = MaterialTheme.typography.body2, color = mutedColor)
-                    }
+                    DesktopEmptyState(
+                        icon = DesktopIcons.Refresh,
+                        title = "正在连接插件索引源",
+                        subtitle = "正在拉取桌面端插件清单与依赖校验信息…",
+                        modifier = Modifier.align(Alignment.Center),
+                    )
                 }
                 state.index == null && state.error != null -> {
-                    MarketEmptyOrErrorBox(
+                    DesktopEmptyState(
+                        icon = DesktopIcons.AlertCircle,
                         title = "无法连接到插件索引源",
-                        detail = "请检查网络或切换镜像/本地测试索引文件（file://），也可以在「已安装插件」页手动安装本地 .jar 插件。",
-                        borderColor = borderColor,
-                        mutedColor = mutedColor,
-                        onPickLocalIndex = onPickLocalIndex,
-                        onSwitchToInstalled = onSwitchToInstalled,
+                        subtitle = "请检查网络或代理设置，或点击「本地 JSON…」选择离线索引，也可以返回「已安装插件」安装本地 JAR。",
+                        actionLabel = "加载本地索引…",
+                        onAction = onPickLocalIndex,
+                        secondaryActionLabel = "返回已安装",
+                        onSecondaryAction = onSwitchToInstalled,
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 previews.isEmpty() -> {
                     val skipped = state.index?.skippedNonDesktopCount ?: 0
                     val detail = buildString {
                         if (skipped > 0) {
-                            append("当前索引已包含 $skipped 个移动端插件，但 desktopPlugins[] 中暂未发布适配桌面端（JAR）的插件。\n")
+                            append("当前索引包含 $skipped 个移动端插件，暂未包含桌面端（JAR）条目。")
                         } else {
-                            append("当前索引中的 desktopPlugins[] 暂无可用条目。\n")
+                            append("当前索引中暂无可用桌面端插件。")
                         }
-                        append("你可以在上方填入自定义测试索引 URL（https:// 或 file://），点击「本地索引…」选择本地索引 JSON，或切回「已安装插件」安装本地 .jar。")
                     }
-                    MarketEmptyOrErrorBox(
-                        title = "当前索引暂无桌面端插件",
-                        detail = detail,
-                        borderColor = borderColor,
-                        mutedColor = mutedColor,
-                        onPickLocalIndex = onPickLocalIndex,
-                        onSwitchToInstalled = onSwitchToInstalled,
+                    DesktopEmptyState(
+                        icon = DesktopIcons.Market,
+                        title = "暂无桌面端插件",
+                        subtitle = detail,
+                        actionLabel = "加载本地索引…",
+                        onAction = onPickLocalIndex,
+                        secondaryActionLabel = "返回已安装",
+                        onSecondaryAction = onSwitchToInstalled,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
+                filteredPreviews.isEmpty() -> {
+                    DesktopEmptyState(
+                        icon = DesktopIcons.Search,
+                        title = "未找到匹配的插件",
+                        subtitle = "没有符合「$query」的桌面插件。",
+                        actionLabel = "清空搜索",
+                        onAction = { query = "" },
+                        modifier = Modifier.align(Alignment.Center),
                     )
                 }
                 else -> {
-                    Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        for (preview in previews) {
-                            MarketPluginCard(
-                                preview = preview,
-                                isCustomSource = isCustomSource,
-                                installingThis = state.installingPluginId == preview.plugin.id,
-                                anyBusy = busy,
-                                borderColor = borderColor,
-                                mutedColor = mutedColor,
-                                onInstallClick = { onRequestInstall(preview) },
-                            )
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val twoColumn = maxWidth >= 700.dp
+                        Column(
+                            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (twoColumn) {
+                                val rows = filteredPreviews.chunked(2)
+                                for (rowItems in rows) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        for (preview in rowItems) {
+                                            MarketPluginCard(
+                                                preview = preview,
+                                                isCustomSource = isCustomSource,
+                                                installingThis = state.installingPluginId == preview.plugin.id,
+                                                anyBusy = busy,
+                                                onInstallClick = { onRequestInstall(preview) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        if (rowItems.size == 1) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            } else {
+                                for (preview in filteredPreviews) {
+                                    MarketPluginCard(
+                                        preview = preview,
+                                        isCustomSource = isCustomSource,
+                                        installingThis = state.installingPluginId == preview.plugin.id,
+                                        anyBusy = busy,
+                                        onInstallClick = { onRequestInstall(preview) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun MarketEmptyOrErrorBox(
-    title: String,
-    detail: String,
-    borderColor: Color,
-    mutedColor: Color,
-    onPickLocalIndex: () -> Unit,
-    onSwitchToInstalled: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, style = MaterialTheme.typography.subtitle1, fontWeight = FontWeight.SemiBold)
-        Text(
-            detail,
-            style = MaterialTheme.typography.body2,
-            color = mutedColor,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onPickLocalIndex) { Text("加载本地索引…") }
-            OutlinedButton(onClick = onSwitchToInstalled) { Text("返回已安装插件") }
         }
     }
 }
@@ -483,182 +530,147 @@ private fun MarketPluginCard(
     isCustomSource: Boolean,
     installingThis: Boolean,
     anyBusy: Boolean,
-    borderColor: Color,
-    mutedColor: Color,
     onInstallClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val palette = DesktopDesign.palette
     val plugin = preview.plugin
     val trustColor = when (plugin.trustTier) {
-        MarketTrustTier.OFFICIAL -> MaterialTheme.colors.primary
-        MarketTrustTier.VERIFIED -> MaterialTheme.colors.secondary
-        MarketTrustTier.COMMUNITY -> warningAccentColor()
-    }
-    val apiBadgeColor = if (preview.hostCompatible) {
-        MaterialTheme.colors.secondary
-    } else {
-        MaterialTheme.colors.error
+        MarketTrustTier.OFFICIAL -> palette.primary
+        MarketTrustTier.VERIFIED -> palette.secondary
+        MarketTrustTier.COMMUNITY -> palette.warning
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(8.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val buttonLabel = when {
+        installingThis -> "安装中…"
+        !preview.canInstall -> "不可安装"
+        preview.installStatus == MarketInstallStatus.INSTALLED_SAME -> "已安装"
+        preview.installStatus == MarketInstallStatus.UPGRADE_AVAILABLE -> "更新"
+        preview.installStatus == MarketInstallStatus.INSTALLED_NEWER -> "覆盖安装"
+        else -> "安装"
+    }
+    val buttonEnabled = !anyBusy &&
+        preview.canInstall &&
+        preview.installStatus != MarketInstallStatus.INSTALLED_SAME
+
+    DesktopCard(
+        modifier = modifier,
+        padding = PaddingValues(16.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "${plugin.name}  v${plugin.version}",
-                    style = MaterialTheme.typography.subtitle1,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    plugin.id,
-                    style = MaterialTheme.typography.caption,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val buttonLabel = when {
-                installingThis -> "安装中…"
-                !preview.canInstall -> "不可安装"
-                preview.installStatus == MarketInstallStatus.INSTALLED_SAME -> "已安装"
-                preview.installStatus == MarketInstallStatus.UPGRADE_AVAILABLE -> "更新"
-                preview.installStatus == MarketInstallStatus.INSTALLED_NEWER -> "覆盖安装"
-                else -> "安装"
-            }
-            val buttonEnabled = !anyBusy &&
-                preview.canInstall &&
-                preview.installStatus != MarketInstallStatus.INSTALLED_SAME
-
-            if (preview.installStatus == MarketInstallStatus.NOT_INSTALLED ||
-                preview.installStatus == MarketInstallStatus.UPGRADE_AVAILABLE
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Button(onClick = onInstallClick, enabled = buttonEnabled) {
-                    Text(buttonLabel)
-                }
-            } else {
-                OutlinedButton(onClick = onInstallClick, enabled = buttonEnabled) {
-                    Text(buttonLabel)
-                }
-            }
-        }
-
-        // 徽章行：信任等级 / 自定义源 / API 兼容性 / 已安装状态
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            MarketBadgePill(text = plugin.trustTier.label, accent = trustColor)
-            if (isCustomSource) {
-                MarketBadgePill(text = "自定义源", accent = warningAccentColor())
-            }
-            val apiLabel = if (preview.hostCompatible) {
-                "Desktop API v${plugin.requiresApi} · 兼容"
-            } else {
-                "需要 API v${plugin.requiresApi} · 不兼容"
-            }
-            MarketBadgePill(text = apiLabel, accent = apiBadgeColor)
-
-            when (preview.installStatus) {
-                MarketInstallStatus.INSTALLED_SAME ->
-                    MarketBadgePill(text = "已安装 v${preview.installedVersion}", accent = MaterialTheme.colors.primary)
-                MarketInstallStatus.UPGRADE_AVAILABLE ->
-                    MarketBadgePill(
-                        text = "当前 v${preview.installedVersion} → v${plugin.version}",
-                        accent = MaterialTheme.colors.primary,
+                DesktopMonogramBadge(label = plugin.name, seed = plugin.id, size = 40.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = plugin.name,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        DesktopBadge(text = "v${plugin.version}", accent = palette.textSecondary)
+                    }
+                    Text(
+                        text = plugin.id,
+                        fontSize = 11.5.sp,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                MarketInstallStatus.INSTALLED_NEWER ->
-                    MarketBadgePill(
-                        text = "本地版本更高（v${preview.installedVersion}）",
-                        accent = mutedColor,
+                }
+                if (preview.installStatus == MarketInstallStatus.NOT_INSTALLED ||
+                    preview.installStatus == MarketInstallStatus.UPGRADE_AVAILABLE
+                ) {
+                    DesktopPrimaryButton(
+                        text = buttonLabel,
+                        icon = DesktopIcons.Download,
+                        enabled = buttonEnabled,
+                        onClick = onInstallClick,
                     )
-                MarketInstallStatus.NOT_INSTALLED -> Unit
-            }
-        }
-
-        if (plugin.description.isNotBlank()) {
-            Text(
-                plugin.description,
-                style = MaterialTheme.typography.body2,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        val metaParts = buildList {
-            plugin.author?.let { add("作者：$it") }
-            if (plugin.artifact.size > 0L) add("体积：${formatByteSize(plugin.artifact.size)}")
-            if (plugin.artifact.sha256.length >= 12) add("SHA-256：${plugin.artifact.sha256.take(12)}…")
-            if (plugin.manifest.provides.isNotEmpty()) {
-                add("提供能力：${plugin.manifest.provides.joinToString(", ") { it.value }}")
-            }
-            plugin.repo?.let { add("仓库：$it") }
-        }
-        if (metaParts.isNotEmpty()) {
-            Text(
-                metaParts.joinToString(" · "),
-                style = MaterialTheme.typography.caption,
-                color = mutedColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        // :plugin-resolver 依赖与兼容性解析预览区
-        if (preview.canInstall) {
-            val plan = requireNotNull(preview.plan)
-            val planText = buildString {
-                if (preview.dependencyNodes.isEmpty() && preview.reusedInstalledIds.isEmpty()) {
-                    append("依赖解析通过：无额外依赖，将安装 ${plugin.id}@${plugin.version}")
                 } else {
-                    append("依赖解析计划（按安装顺序 ${plan.nodes.size} 项）：")
-                    append(plan.nodes.joinToString(" → ") { "${it.manifest.id.value}@${it.manifest.version}" })
-                    if (preview.reusedInstalledIds.isNotEmpty()) {
-                        append("\n已复用本地依赖：${preview.reusedInstalledIds.joinToString(", ")}")
+                    DesktopSecondaryButton(
+                        text = buttonLabel,
+                        enabled = buttonEnabled,
+                        onClick = onInstallClick,
+                    )
+                }
+            }
+
+            if (plugin.description.isNotBlank()) {
+                Text(
+                    text = plugin.description,
+                    fontSize = 13.sp,
+                    color = palette.textSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                DesktopBadge(text = plugin.trustTier.label, accent = trustColor)
+                if (isCustomSource) {
+                    DesktopBadge(text = "自定义源", accent = palette.warning)
+                }
+                DesktopBadge(
+                    text = if (preview.hostCompatible) "API v${plugin.requiresApi} 兼容" else "需 API v${plugin.requiresApi}",
+                    accent = if (preview.hostCompatible) palette.secondary else palette.danger,
+                )
+                when (preview.installStatus) {
+                    MarketInstallStatus.INSTALLED_SAME ->
+                        DesktopBadge(text = "已安装 v${preview.installedVersion}", accent = palette.primary)
+                    MarketInstallStatus.UPGRADE_AVAILABLE ->
+                        DesktopBadge(text = "可升级 ${preview.installedVersion} → ${plugin.version}", accent = palette.primary)
+                    MarketInstallStatus.INSTALLED_NEWER ->
+                        DesktopBadge(text = "本地更高 v${preview.installedVersion}", accent = palette.textMuted)
+                    MarketInstallStatus.NOT_INSTALLED -> Unit
+                }
+            }
+
+            val metaParts = buildList {
+                plugin.author?.let { add(it) }
+                if (plugin.artifact.size > 0L) add(formatByteSize(plugin.artifact.size))
+                if (plugin.artifact.sha256.length >= 10) add("SHA ${plugin.artifact.sha256.take(10)}…")
+            }
+            if (metaParts.isNotEmpty() || !preview.canInstall) {
+                if (preview.canInstall) {
+                    Text(
+                        text = metaParts.joinToString(" · "),
+                        fontSize = 11.5.sp,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    val errorText = preview.errorSummaries.joinToString("；")
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.dangerSoft, RoundedCornerShape(8.dp))
+                            .border(0.75.dp, palette.danger.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = "无法安装：$errorText",
+                            fontSize = 11.5.sp,
+                            color = palette.danger,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-                if (preview.warnings.isNotEmpty()) {
-                    append("\n提示：")
-                    append(preview.warnings.joinToString("；") { it.detail ?: it.code.name })
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colors.primary.copy(alpha = 0.06f), RoundedCornerShape(6.dp))
-                    .border(0.5.dp, MaterialTheme.colors.primary.copy(alpha = 0.24f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    planText,
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.85f),
-                )
-            }
-        } else {
-            val errorText = preview.errorSummaries.joinToString("\n") { "• $it" }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colors.error.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                    .border(0.5.dp, MaterialTheme.colors.error.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    "无法安装（:plugin-resolver 校验未通过）：\n$errorText",
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.error,
-                )
             }
         }
     }
@@ -672,6 +684,7 @@ private fun MarketInstallConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val palette = DesktopDesign.palette
     val plugin = preview.plugin
     val planNodes = preview.plan?.nodes.orEmpty()
     val riskReason = buildList {
@@ -683,38 +696,42 @@ private fun MarketInstallConfirmDialog(
         onDismissRequest = onDismiss,
         title = { Text("确认安装桌面插件") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "即将安装「${plugin.name}」v${plugin.version}（${plugin.id}）。",
-                    style = MaterialTheme.typography.body2,
+                    text = "即将安装「${plugin.name}」v${plugin.version}（${plugin.id}）。",
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
+                    color = palette.textPrimary,
                 )
                 Text(
-                    "来源标记：$riskReason · 信任层级：${plugin.trustTier.label}",
-                    style = MaterialTheme.typography.caption,
-                    color = warningAccentColor(),
+                    text = "来源标记：$riskReason · 信任层级：${plugin.trustTier.label}",
+                    fontSize = 12.sp,
+                    color = palette.warning,
                 )
                 Text(
-                    "索引源：$sourceUrl",
-                    style = MaterialTheme.typography.caption,
+                    text = "索引源：$sourceUrl",
+                    fontSize = 12.sp,
+                    color = palette.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (planNodes.isNotEmpty()) {
                     Text(
-                        "安装计划（${planNodes.size} 项）：" +
+                        text = "安装计划（${planNodes.size} 项）：" +
                             planNodes.joinToString(" → ") { "${it.manifest.id.value}@${it.manifest.version}" },
-                        style = MaterialTheme.typography.caption,
+                        fontSize = 12.sp,
+                        color = palette.textSecondary,
                     )
                 }
                 Text(
-                    "SHA-256：${plugin.artifact.sha256.take(16)}…（安装前将强制完整校验）",
-                    style = MaterialTheme.typography.caption,
+                    text = "SHA-256：${plugin.artifact.sha256.take(16)}…（安装前将强制完整校验）",
+                    fontSize = 12.sp,
+                    color = palette.textMuted,
                 )
                 Text(
-                    "注意：桌面端 JAR 插件与宿主共享 JVM 进程权限，请仅从你信任的开发者或索引源安装。",
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.error,
+                    text = "注意：桌面端 JAR 插件与宿主共享 JVM 进程权限，请仅从你信任的开发者或索引源安装。",
+                    fontSize = 12.sp,
+                    color = palette.danger,
                 )
             }
         },
@@ -726,29 +743,6 @@ private fun MarketInstallConfirmDialog(
         },
     )
 }
-
-@Composable
-private fun MarketBadgePill(text: String, accent: Color) {
-    Box(
-        modifier = Modifier
-            .background(accent.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-            .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.Medium,
-            color = accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun warningAccentColor(): Color =
-    if (MaterialTheme.colors.isLight) Color(0xFFB26A00) else Color(0xFFFFB74D)
 
 internal fun formatByteSize(bytes: Long): String = when {
     bytes < 1024L -> "$bytes B"

@@ -73,8 +73,8 @@ data class DesktopConfig(
     }
 
     companion object {
-        const val DEFAULT_WINDOW_WIDTH_DP = 800
-        const val DEFAULT_WINDOW_HEIGHT_DP = 600
+        const val DEFAULT_WINDOW_WIDTH_DP = 1120
+        const val DEFAULT_WINDOW_HEIGHT_DP = 720
         const val MIN_WINDOW_WIDTH_DP = 400
         const val MIN_WINDOW_HEIGHT_DP = 320
         const val MAX_WINDOW_WIDTH_DP = 7680

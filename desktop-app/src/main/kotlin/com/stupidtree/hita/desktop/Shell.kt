@@ -1,33 +1,40 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
-import androidx.compose.material.Divider
+import androidx.compose.material.AlertDialog
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.ScrollableTabRow
+import androidx.compose.material.Icon
+import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.SnackbarHostState
-import androidx.compose.material.Switch
-import androidx.compose.material.SwitchDefaults
-import androidx.compose.material.Tab
-import androidx.compose.material.TabRow
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
@@ -39,7 +46,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,14 +91,11 @@ internal object BuildInfo {
     val gradle: String = properties.getProperty("gradle", "unknown")
 }
 
-@Composable
-private fun mutedTextColor(): Color = MaterialTheme.colors.onSurface.copy(alpha = 0.68f)
-
-private sealed class ShellTabEntry(val title: String) {
-    data object Today : ShellTabEntry("今日日程")
-    data object Timetable : ShellTabEntry("课表")
-    data object Plugins : ShellTabEntry("插件")
-    data class PluginPanel(val panel: RegisteredDesktopPanel) : ShellTabEntry(panel.entry.title)
+private sealed class ShellNavTarget {
+    data object Today : ShellNavTarget()
+    data object Timetable : ShellNavTarget()
+    data object Plugins : ShellNavTarget()
+    data class PluginPanel(val panel: RegisteredDesktopPanel) : ShellNavTarget()
 }
 
 @Composable
@@ -138,8 +144,11 @@ internal fun Shell(
     logger: DesktopLogger? = null,
     modifier: Modifier = Modifier,
 ) {
+    val palette = DesktopDesign.palette
     val tab = selectedTab.takeIf { it in DesktopConfig.VALID_TAB_RANGE } ?: DesktopConfig.DEFAULT_TAB
     var showSettings by remember { mutableStateOf(false) }
+    var settingsSection by remember { mutableStateOf(DesktopSettingsSection.GENERAL) }
+    var sidebarCollapsedManual by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var savingTimetable by remember { mutableStateOf(false) }
@@ -149,7 +158,6 @@ internal fun Shell(
     val activePanel = pluginPanels.firstOrNull { it.entry.id == selectedPanelId }
     var clockMillis by remember { mutableStateOf(System.currentTimeMillis()) }
     val scope = rememberCoroutineScope()
-    val mutedColor = mutedTextColor()
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -164,21 +172,11 @@ internal fun Shell(
         }
     }
 
-    val tabs = remember(pluginPanels) {
-        buildList {
-            add(ShellTabEntry.Today)
-            add(ShellTabEntry.Timetable)
-            add(ShellTabEntry.Plugins)
-            pluginPanels.forEach { add(ShellTabEntry.PluginPanel(it)) }
-        }
-    }
-    val selectedVisualIndex = when {
-        activePanel != null -> tabs.indexOfFirst {
-            it is ShellTabEntry.PluginPanel && it.panel.entry.id == activePanel.entry.id
-        }.takeIf { it >= 0 } ?: 0
-        tab == DesktopConfig.TAB_TODAY -> 0
-        tab == DesktopConfig.TAB_TIMETABLE -> 1
-        else -> 2
+    val activeTarget: ShellNavTarget = when {
+        activePanel != null -> ShellNavTarget.PluginPanel(activePanel)
+        tab == DesktopConfig.TAB_TODAY -> ShellNavTarget.Today
+        tab == DesktopConfig.TAB_TIMETABLE -> ShellNavTarget.Timetable
+        else -> ShellNavTarget.Plugins
     }
 
     fun installFrom(file: File) {
@@ -255,7 +253,7 @@ internal fun Shell(
     }
 
     if (compactPinMode) {
-        Box(modifier = modifier.fillMaxSize().padding(10.dp)) {
+        Box(modifier = modifier.fillMaxSize().background(palette.canvas).padding(12.dp)) {
             TodayAgendaPage(
                 all = timetable,
                 preferredTimetableId = activeTimetableId,
@@ -272,168 +270,203 @@ internal fun Shell(
         return
     }
 
-    Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    APP_NAME,
-                    style = MaterialTheme.typography.h4,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "版本 ${BuildInfo.version} · Gradle ${BuildInfo.gradle} · Desktop API v$DESKTOP_API_VERSION",
-                    style = MaterialTheme.typography.body2,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                TextButton(onClick = { onAlwaysOnTopChanged(!alwaysOnTop) }) {
-                    Text(
-                        if (alwaysOnTop) "已置顶" else "置顶",
-                        fontWeight = if (alwaysOnTop) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (alwaysOnTop) MaterialTheme.colors.primary else mutedColor,
-                        maxLines = 1,
-                    )
-                }
-                TextButton(onClick = { showSettings = true }) { Text("设置", maxLines = 1) }
-                Text(
-                    if (themeMode.isDark) "深色主题" else "浅色主题",
-                    style = MaterialTheme.typography.body2,
-                    color = mutedColor,
-                )
-                Switch(
-                    checked = themeMode.isDark,
-                    onCheckedChange = { isDark ->
-                        onThemeModeChanged(
-                            if (isDark) DesktopThemeMode.DARK else DesktopThemeMode.LIGHT,
-                        )
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colors.primary,
-                        checkedTrackColor = MaterialTheme.colors.primary.copy(alpha = 0.5f),
-                    ),
-                )
-            }
-        }
-        if (activePanel == null && tab == DesktopConfig.TAB_PLUGINS) {
-            InfoRow("JDK", "${System.getProperty("java.version")} (${System.getProperty("java.vendor")})")
-            InfoRow("运行环境", "${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
-            InfoRow("java.home", System.getProperty("java.home"))
-        }
-        val tabItemsContent: @Composable () -> Unit = {
-            tabs.forEachIndexed { index, entry ->
-                Tab(
-                    selected = selectedVisualIndex == index,
-                    onClick = {
-                        when (entry) {
-                            ShellTabEntry.Today -> onTabSelected(DesktopConfig.TAB_TODAY)
-                            ShellTabEntry.Timetable -> onTabSelected(DesktopConfig.TAB_TIMETABLE)
-                            ShellTabEntry.Plugins -> onTabSelected(DesktopConfig.TAB_PLUGINS)
-                            is ShellTabEntry.PluginPanel -> onPanelSelected(entry.panel.entry.id)
-                        }
-                    },
-                    text = {
-                        Text(
-                            entry.title,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-            }
-        }
-        if (tabs.size <= 5) {
-            TabRow(selectedTabIndex = selectedVisualIndex, tabs = tabItemsContent)
-        } else {
-            ScrollableTabRow(selectedTabIndex = selectedVisualIndex, edgePadding = 8.dp, tabs = tabItemsContent)
-        }
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            when {
-                activePanel != null -> PluginPanelErrorBoundary(
-                    panel = activePanel,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                tab == DesktopConfig.TAB_TODAY -> TodayAgendaPage(
-                    all = timetable,
-                    preferredTimetableId = activeTimetableId,
-                    contributedAgenda = contributedAgenda,
-                    nowMillis = clockMillis,
-                    onJumpToTimetable = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
-                    onJumpToPlugins = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
-                    alwaysOnTop = alwaysOnTop,
-                    compactPinMode = false,
-                    onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
-                    onToggleCompactPin = onToggleCompactPin,
-                )
-                tab == DesktopConfig.TAB_TIMETABLE -> TimetablePage(
-                    all = timetable,
-                    preferredId = activeTimetableId,
-                    storeAvailable = store != null,
-                    importing = importing,
-                    saving = savingTimetable,
-                    onSelect = { onActiveTimetableIdChanged(it) },
-                    onUpdate = ::updateTimetable,
-                    onExport = ::exportTimetable,
-                    shortcutBindings = shortcutBindings,
-                    shortcutEvent = shortcutEvent,
-                    onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
-                )
-                else -> PluginsPage(
-                    host = host,
-                    installed = installed,
-                    panels = pluginPanels,
-                    pluginsDir = pluginsDir,
-                    startupErrors = startupErrors,
-                    installing = installing,
-                    marketIndexUrl = marketIndexUrl,
-                    onMarketIndexUrlChanged = onMarketIndexUrlChanged,
-                    onPluginsChanged = onPluginsChanged,
-                    snackbar = snackbar,
-                    logger = logger,
-                    onInstallClick = {
-                        pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
-                    },
-                    onOpenPanel = { panelId -> onPanelSelected(panelId) },
-                    onUninstall = { id ->
-                        scope.launch {
-                            val removed = runCatching { host.uninstall(id) }.getOrDefault(false)
-                            if (removed) {
-                                onPluginsChanged()
-                                snackbar.showSnackbar("已卸载 $id")
-                            } else {
-                                snackbar.showSnackbar("卸载失败：$id 未安装或已移除")
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(palette.canvas)) {
+        val narrowWindow = maxWidth < 760.dp
+        val railOnly = narrowWindow || sidebarCollapsedManual
+        val sidebarWidth = if (railOnly) 66.dp else 218.dp
+        val contentPadding = if (narrowWindow) 14.dp else 22.dp
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            // 左侧导航栏
+            DesktopSidebar(
+                width = sidebarWidth,
+                collapsed = railOnly,
+                activeTarget = activeTarget,
+                installedCount = installed.size,
+                pluginPanels = pluginPanels,
+                themeMode = themeMode,
+                alwaysOnTop = alwaysOnTop,
+                onToggleCollapse = { sidebarCollapsedManual = !sidebarCollapsedManual },
+                onSelectToday = {
+                    onPanelSelected(null)
+                    onTabSelected(DesktopConfig.TAB_TODAY)
+                },
+                onSelectTimetable = {
+                    onPanelSelected(null)
+                    onTabSelected(DesktopConfig.TAB_TIMETABLE)
+                },
+                onSelectPlugins = {
+                    onPanelSelected(null)
+                    onTabSelected(DesktopConfig.TAB_PLUGINS)
+                },
+                onSelectPanel = { panelId -> onPanelSelected(panelId) },
+                onToggleTheme = {
+                    onThemeModeChanged(if (themeMode.isDark) DesktopThemeMode.LIGHT else DesktopThemeMode.DARK)
+                },
+                onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
+                onOpenSettings = {
+                    settingsSection = DesktopSettingsSection.GENERAL
+                    showSettings = true
+                },
+            )
+
+            // 右侧主画布与底栏状态条
+            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = contentPadding, vertical = 18.dp),
+                ) {
+                    when {
+                        activePanel != null -> Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DesktopMonogramBadge(
+                                    label = activePanel.entry.title,
+                                    seed = activePanel.pluginId,
+                                    size = 34.dp,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activePanel.entry.title,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${activePanel.pluginName} · ${activePanel.pluginId}",
+                                        fontSize = 12.sp,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                DesktopSecondaryButton(
+                                    text = "返回插件中心",
+                                    icon = DesktopIcons.ChevronLeft,
+                                    onClick = {
+                                        onPanelSelected(null)
+                                        onTabSelected(DesktopConfig.TAB_PLUGINS)
+                                    },
+                                )
+                            }
+                            DesktopCard(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                padding = PaddingValues(14.dp),
+                            ) {
+                                PluginPanelErrorBoundary(
+                                    panel = activePanel,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
                             }
                         }
-                    },
-                )
+                        tab == DesktopConfig.TAB_TODAY -> TodayAgendaPage(
+                            all = timetable,
+                            preferredTimetableId = activeTimetableId,
+                            contributedAgenda = contributedAgenda,
+                            nowMillis = clockMillis,
+                            onJumpToTimetable = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
+                            onJumpToPlugins = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
+                            alwaysOnTop = alwaysOnTop,
+                            compactPinMode = false,
+                            onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
+                            onToggleCompactPin = onToggleCompactPin,
+                        )
+                        tab == DesktopConfig.TAB_TIMETABLE -> TimetablePage(
+                            all = timetable,
+                            preferredId = activeTimetableId,
+                            storeAvailable = store != null,
+                            importing = importing,
+                            saving = savingTimetable,
+                            onSelect = { onActiveTimetableIdChanged(it) },
+                            onUpdate = ::updateTimetable,
+                            onExport = ::exportTimetable,
+                            shortcutBindings = shortcutBindings,
+                            shortcutEvent = shortcutEvent,
+                            onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
+                        )
+                        else -> PluginsPage(
+                            host = host,
+                            installed = installed,
+                            panels = pluginPanels,
+                            pluginsDir = pluginsDir,
+                            startupErrors = startupErrors,
+                            installing = installing,
+                            marketIndexUrl = marketIndexUrl,
+                            onMarketIndexUrlChanged = onMarketIndexUrlChanged,
+                            onPluginsChanged = onPluginsChanged,
+                            snackbar = snackbar,
+                            logger = logger,
+                            onInstallClick = {
+                                pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
+                            },
+                            onOpenPanel = { panelId -> onPanelSelected(panelId) },
+                            onUninstall = { id ->
+                                scope.launch {
+                                    val removed = runCatching { host.uninstall(id) }.getOrDefault(false)
+                                    if (removed) {
+                                        onPluginsChanged()
+                                        snackbar.showSnackbar("已卸载 $id")
+                                    } else {
+                                        snackbar.showSnackbar("卸载失败：$id 未安装或已移除")
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // 底部极细状态栏
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .background(palette.sidebar)
+                        .border(0.5.dp, palette.border)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val dotColor = if (nextCourse != null) palette.secondary else palette.textMuted
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(dotColor, androidx.compose.foundation.shape.CircleShape),
+                    )
+                    Text(
+                        text = when {
+                            activePanel != null -> "插件面板 · ${activePanel.pluginName}"
+                            tab == DesktopConfig.TAB_TIMETABLE || tab == DesktopConfig.TAB_TODAY ->
+                                nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
+                            else -> "OH-MY-HITA Desktop v${BuildInfo.version} · Desktop API v$DESKTOP_API_VERSION"
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 11.5.sp,
+                        color = palette.textSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    DesktopGhostButton(
+                        text = "快捷键",
+                        color = palette.textMuted,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        onClick = {
+                            settingsSection = DesktopSettingsSection.SHORTCUTS
+                            showSettings = true
+                        },
+                    )
+                }
             }
         }
-        Text(
-            when {
-                activePanel != null -> "插件面板：${activePanel.pluginName}（${activePanel.pluginId}）"
-                tab == DesktopConfig.TAB_TIMETABLE || tab == DesktopConfig.TAB_TODAY ->
-                    nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
-                else -> "插件支持本地 JAR 与在线市场（索引 v2） · Desktop API v1 / v$DESKTOP_API_VERSION"
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.caption,
-            color = mutedColor,
-        )
     }
 
     if (showSettings) {
@@ -455,6 +488,8 @@ internal fun Shell(
             shortcutBindings = shortcutBindings,
             onShortcutBindingsChanged = onShortcutBindingsChanged,
             onShortcutRecordingChanged = onShortcutRecordingChanged,
+            initialSection = settingsSection,
+            pluginsDirPath = pluginsDir.absolutePath,
             onDismiss = {
                 onShortcutRecordingChanged(false)
                 showSettings = false
@@ -464,24 +499,328 @@ internal fun Shell(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            label,
-            modifier = Modifier.width(96.dp),
-            style = MaterialTheme.typography.body2,
-        )
-        Text(
-            value,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.body2,
-            color = mutedTextColor(),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+private fun DesktopSidebar(
+    width: androidx.compose.ui.unit.Dp,
+    collapsed: Boolean,
+    activeTarget: ShellNavTarget,
+    installedCount: Int,
+    pluginPanels: List<RegisteredDesktopPanel>,
+    themeMode: DesktopThemeMode,
+    alwaysOnTop: Boolean,
+    onToggleCollapse: () -> Unit,
+    onSelectToday: () -> Unit,
+    onSelectTimetable: () -> Unit,
+    onSelectPlugins: () -> Unit,
+    onSelectPanel: (String) -> Unit,
+    onToggleTheme: () -> Unit,
+    onToggleAlwaysOnTop: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val palette = DesktopDesign.palette
+    val appIcon = remember { loadDesktopWindowIcon() }
+
+    Row(modifier = Modifier.width(width).fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(palette.sidebar)
+                .padding(horizontal = if (collapsed) 8.dp else 12.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // 品牌区 + 折叠开关
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(8.dp),
+            ) {
+                if (appIcon != null) {
+                    Image(
+                        painter = appIcon,
+                        contentDescription = APP_NAME,
+                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                } else {
+                    DesktopMonogramBadge(label = "H", seed = "oh-my-hita", size = 28.dp)
+                }
+                if (!collapsed) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "OH-MY-HITA",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = "Desktop",
+                            fontSize = 10.5.sp,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                        )
+                    }
+                    DesktopIconButton(
+                        icon = DesktopIcons.Sidebar,
+                        contentDescription = "折叠侧边栏",
+                        onClick = onToggleCollapse,
+                        size = 28.dp,
+                    )
+                }
+            }
+
+            if (collapsed) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    DesktopIconButton(
+                        icon = DesktopIcons.Sidebar,
+                        contentDescription = "展开侧边栏",
+                        onClick = onToggleCollapse,
+                        size = 28.dp,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            if (!collapsed) {
+                SidebarSectionTitle("工作台")
+            }
+
+            SidebarNavItem(
+                label = "今日日程",
+                icon = DesktopIcons.Today,
+                selected = activeTarget is ShellNavTarget.Today,
+                collapsed = collapsed,
+                onClick = onSelectToday,
+            )
+            SidebarNavItem(
+                label = "学期课表",
+                icon = DesktopIcons.Timetable,
+                selected = activeTarget is ShellNavTarget.Timetable,
+                collapsed = collapsed,
+                onClick = onSelectTimetable,
+            )
+            SidebarNavItem(
+                label = "插件中心",
+                icon = DesktopIcons.Plugins,
+                selected = activeTarget is ShellNavTarget.Plugins,
+                collapsed = collapsed,
+                badgeText = if (!collapsed && installedCount > 0) installedCount.toString() else null,
+                onClick = onSelectPlugins,
+            )
+
+            if (pluginPanels.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                if (!collapsed) {
+                    SidebarSectionTitle("扩展面板")
+                }
+                Column(
+                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    pluginPanels.forEach { panel ->
+                        val isSelected = activeTarget is ShellNavTarget.PluginPanel &&
+                            activeTarget.panel.entry.id == panel.entry.id
+                        SidebarPluginPanelItem(
+                            panel = panel,
+                            selected = isSelected,
+                            collapsed = collapsed,
+                            onClick = { onSelectPanel(panel.entry.id) },
+                        )
+                    }
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+
+            // 底部工具操作区
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(palette.border),
+            )
+            if (collapsed) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    DesktopIconButton(
+                        icon = if (themeMode.isDark) DesktopIcons.Sun else DesktopIcons.Moon,
+                        contentDescription = "切换深浅色",
+                        onClick = onToggleTheme,
+                    )
+                    DesktopIconButton(
+                        icon = DesktopIcons.Pin,
+                        contentDescription = "窗口置顶",
+                        active = alwaysOnTop,
+                        onClick = onToggleAlwaysOnTop,
+                    )
+                    DesktopIconButton(
+                        icon = DesktopIcons.Settings,
+                        contentDescription = "桌面设置",
+                        onClick = onOpenSettings,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    DesktopGhostButton(
+                        text = if (themeMode.isDark) "深色" else "浅色",
+                        icon = if (themeMode.isDark) DesktopIcons.Moon else DesktopIcons.Sun,
+                        color = palette.textSecondary,
+                        onClick = onToggleTheme,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        DesktopIconButton(
+                            icon = DesktopIcons.Pin,
+                            contentDescription = "窗口置顶",
+                            active = alwaysOnTop,
+                            onClick = onToggleAlwaysOnTop,
+                        )
+                        DesktopIconButton(
+                            icon = DesktopIcons.Settings,
+                            contentDescription = "桌面设置",
+                            onClick = onOpenSettings,
+                        )
+                    }
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(palette.border),
         )
     }
 }
 
+@Composable
+private fun SidebarSectionTitle(title: String) {
+    Text(
+        text = title,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = DesktopDesign.palette.textMuted,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun SidebarNavItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    collapsed: Boolean,
+    badgeText: String? = null,
+    onClick: () -> Unit,
+) {
+    val palette = DesktopDesign.palette
+    val shape = RoundedCornerShape(10.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        selected -> palette.primarySoft
+        hovered -> palette.hoverSurface
+        else -> Color.Transparent
+    }
+    val fg = if (selected) palette.primary else palette.textSecondary
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(38.dp)
+            .clip(shape)
+            .background(bg, shape)
+            .then(if (selected) Modifier.border(1.dp, palette.primaryBorder, shape) else Modifier)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = if (collapsed) 0.dp else 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(17.dp))
+        if (!collapsed) {
+            Text(
+                text = label,
+                fontSize = 13.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) palette.primary else palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (badgeText != null) {
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (selected) palette.primary.copy(alpha = 0.16f) else palette.card,
+                            RoundedCornerShape(999.dp),
+                        )
+                        .border(0.75.dp, palette.border, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 7.dp, vertical = 1.dp),
+                ) {
+                    Text(badgeText, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SidebarPluginPanelItem(
+    panel: RegisteredDesktopPanel,
+    selected: Boolean,
+    collapsed: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = DesktopDesign.palette
+    val shape = RoundedCornerShape(10.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        selected -> palette.primarySoft
+        hovered -> palette.hoverSurface
+        else -> Color.Transparent
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .clip(shape)
+            .background(bg, shape)
+            .then(if (selected) Modifier.border(1.dp, palette.primaryBorder, shape) else Modifier)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = if (collapsed) 0.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(9.dp),
+    ) {
+        DesktopMonogramBadge(
+            label = panel.entry.title,
+            seed = panel.pluginId,
+            size = 22.dp,
+        )
+        if (!collapsed) {
+            Text(
+                text = panel.entry.title,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) palette.primary else palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimetablePage(
     all: TimetableBundle,
@@ -496,16 +835,16 @@ private fun TimetablePage(
     shortcutEvent: Pair<Int, TimetableShortcutAction>?,
     onImportClick: () -> Unit,
 ) {
-    val mutedColor = mutedTextColor()
+    val palette = DesktopDesign.palette
     val selected = DesktopTimetableActions.select(all, preferredId)
     val bundle = remember(all, selected?.id) {
         selected?.let { DesktopTimetableActions.filterTo(all, it.id) } ?: emptyTimetableBundle()
     }
     val periods = selected?.periods?.takeIf { it.isNotEmpty() } ?: TimetableDefaults.periods()
     var activeWeek by remember(selected?.id) { mutableStateOf(initialWeekFor(bundle)) }
-    var exportMenu by remember { mutableStateOf(false) }
     var timetableMenu by remember { mutableStateOf(false) }
-    var eventMenu by remember { mutableStateOf(false) }
+    var overflowMenu by remember { mutableStateOf(false) }
+    var showWeekEventsDialog by remember { mutableStateOf(false) }
     var creatingTable by remember { mutableStateOf(false) }
     var deletingTable by remember { mutableStateOf(false) }
     var creatingEvent by remember(selected?.id) { mutableStateOf(false) }
@@ -534,162 +873,234 @@ private fun TimetablePage(
         }
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("课表", style = MaterialTheme.typography.h6, modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = { showShortcuts = !showShortcuts }) {
-                Text("? 快捷键")
-            }
-            OutlinedButton(onClick = onImportClick, enabled = editable) {
-                Text(if (importing) "导入中…" else "导入 ICS / JSON…")
-            }
-            Box {
-                OutlinedButton(onClick = { exportMenu = true }, enabled = !busy && bundle.events.isNotEmpty()) {
-                    Text("导出课表 ▾")
-                }
-                DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
-                    listOf("ics", "json").forEach { format ->
-                        DropdownMenuItem(onClick = {
-                            exportMenu = false
-                            selected?.let { onExport(it.id, format) }
-                        }) { Text("导出 .${format}") }
+    val currentWeekNumber = weekRange.weekNumberFor(activeWeek)
+    val weekNumberLabel = if (currentWeekNumber in 1..weekRange.totalWeeks) {
+        "第 $currentWeekNumber 周"
+    } else {
+        "非学期周"
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 统一单行工具栏（宽屏严格单行对齐，窄屏自动优雅折行）
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val singleRowToolbar = maxWidth >= 760.dp
+            val leftCluster: @Composable (Modifier) -> Unit = { clusterModifier ->
+                Row(
+                    modifier = clusterModifier,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box {
+                        DesktopSecondaryButton(
+                            text = selected?.name?.ifBlank { null } ?: "选择课表",
+                            icon = DesktopIcons.ChevronDown,
+                            enabled = !busy && all.snapshot.timetables.isNotEmpty(),
+                            onClick = { timetableMenu = true },
+                            modifier = Modifier.widthIn(max = 185.dp),
+                        )
+                        DropdownMenu(expanded = timetableMenu, onDismissRequest = { timetableMenu = false }) {
+                            all.snapshot.timetables.forEach { table ->
+                                DropdownMenuItem(onClick = { onSelect(table.id); timetableMenu = false }) {
+                                    Text(
+                                        (table.name?.ifBlank { null } ?: "未命名课表") +
+                                            if (table.id == selected?.id) "（当前）" else "",
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (selected != null && bundle.events.isNotEmpty()) {
+                        val stepperShape = RoundedCornerShape(9.dp)
+                        Row(
+                            modifier = Modifier
+                                .background(palette.card, stepperShape)
+                                .border(1.dp, palette.border, stepperShape)
+                                .padding(horizontal = 3.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            DesktopIconButton(
+                                icon = DesktopIcons.ChevronLeft,
+                                contentDescription = "上一周",
+                                size = 28.dp,
+                                onClick = { activeWeek = activeWeek.shiftWeeks(-1) },
+                            )
+                            Box {
+                                DesktopGhostButton(
+                                    text = "$weekNumberLabel · ${weekLabel(activeWeek)}",
+                                    icon = DesktopIcons.ChevronDown,
+                                    color = palette.textPrimary,
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                                    onClick = { weekMenuExpanded = true },
+                                )
+                                DropdownMenu(
+                                    expanded = weekMenuExpanded,
+                                    onDismissRequest = { weekMenuExpanded = false },
+                                ) {
+                                    for (weekNo in 1..weekRange.totalWeeks) {
+                                        val optionWeek = weekRange.weekForNumber(weekNo)
+                                        val count = bundle.events.count { optionWeek.contains(it.from) }
+                                        val todayTag = if (optionWeek.startMillis == todayWeek.startMillis) "（本周）" else ""
+                                        DropdownMenuItem(
+                                            onClick = {
+                                                activeWeek = optionWeek
+                                                weekMenuExpanded = false
+                                            },
+                                        ) {
+                                            Text(
+                                                "第 $weekNo 周 · ${weekLabel(optionWeek)} · $count 节$todayTag",
+                                                fontWeight = if (optionWeek.startMillis == activeWeek.startMillis) {
+                                                    FontWeight.SemiBold
+                                                } else {
+                                                    FontWeight.Normal
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            DesktopIconButton(
+                                icon = DesktopIcons.ChevronRight,
+                                contentDescription = "下一周",
+                                size = 28.dp,
+                                onClick = { activeWeek = activeWeek.shiftWeeks(1) },
+                            )
+                        }
+
+                        DesktopGhostButton(
+                            text = "本周",
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                            onClick = { activeWeek = weekWindowAt(System.currentTimeMillis()) },
+                        )
+                        DesktopBadge(
+                            text = "${weeklyEvents.size}/${bundle.events.size}",
+                            accent = palette.textSecondary,
+                        )
                     }
                 }
             }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) {
-                OutlinedButton(
-                    onClick = { timetableMenu = true },
-                    enabled = !busy && all.snapshot.timetables.isNotEmpty(),
+            val rightCluster: @Composable () -> Unit = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(selected?.name?.ifBlank { null }?.let { "$it ▾" } ?: "选择课表 ▾",
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                DropdownMenu(expanded = timetableMenu, onDismissRequest = { timetableMenu = false }) {
-                    all.snapshot.timetables.forEach { table ->
-                        DropdownMenuItem(onClick = { onSelect(table.id); timetableMenu = false }) {
-                            Text((table.name?.ifBlank { null } ?: "未命名课表") +
-                                if (table.id == selected?.id) "（当前）" else "")
+                    DesktopPrimaryButton(
+                        text = "新建日程",
+                        icon = DesktopIcons.Plus,
+                        enabled = editable && selected != null,
+                        onClick = { creatingEvent = true },
+                    )
+                    DesktopSecondaryButton(
+                        text = if (importing) "导入中…" else "导入",
+                        icon = DesktopIcons.Upload,
+                        enabled = editable,
+                        onClick = onImportClick,
+                    )
+                    Box {
+                        DesktopSecondaryButton(
+                            text = "更多",
+                            icon = DesktopIcons.MoreHorizontal,
+                            onClick = { overflowMenu = true },
+                        )
+                        DropdownMenu(expanded = overflowMenu, onDismissRequest = { overflowMenu = false }) {
+                            DropdownMenuItem(
+                                enabled = editable,
+                                onClick = { overflowMenu = false; creatingTable = true },
+                            ) { Text("新建空白课表…") }
+                            DropdownMenuItem(
+                                enabled = weeklyEvents.isNotEmpty(),
+                                onClick = { overflowMenu = false; showWeekEventsDialog = true },
+                            ) { Text("本周日程列表（${weeklyEvents.size}）") }
+                            DropdownMenuItem(
+                                enabled = !busy && bundle.events.isNotEmpty() && selected != null,
+                                onClick = { overflowMenu = false; selected?.let { onExport(it.id, "ics") } },
+                            ) { Text("导出 .ics 日历文件…") }
+                            DropdownMenuItem(
+                                enabled = !busy && bundle.events.isNotEmpty() && selected != null,
+                                onClick = { overflowMenu = false; selected?.let { onExport(it.id, "json") } },
+                            ) { Text("导出 .json 备份…") }
+                            DropdownMenuItem(
+                                onClick = { overflowMenu = false; showShortcuts = !showShortcuts },
+                            ) { Text(if (showShortcuts) "隐藏快捷键提示" else "显示快捷键提示") }
+                            DropdownMenuItem(
+                                enabled = editable && selected != null,
+                                onClick = { overflowMenu = false; deletingTable = true },
+                            ) { Text("删除当前课表", color = palette.danger) }
                         }
                     }
                 }
             }
-            OutlinedButton(onClick = { creatingTable = true }, enabled = editable) { Text("新建课表") }
-            OutlinedButton(onClick = { creatingEvent = true }, enabled = editable && selected != null) { Text("新建日程") }
-            OutlinedButton(onClick = { deletingTable = true }, enabled = editable && selected != null) { Text("删除课表") }
+
+            if (singleRowToolbar) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    leftCluster(Modifier.weight(1f))
+                    rightCluster()
+                }
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    leftCluster(Modifier)
+                    rightCluster()
+                }
+            }
         }
+
         if (showShortcuts) {
-            Text(
-                shortcutSummaryText(bindings = shortcutBindings),
-                style = MaterialTheme.typography.caption,
-                color = MaterialTheme.colors.primary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colors.primary.copy(alpha = 0.08f))
-                    .border(0.5.dp, MaterialTheme.colors.primary.copy(alpha = 0.28f))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-        }
-        if (selected == null || bundle.events.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f)
-                    .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f)),
-                contentAlignment = Alignment.Center,
+            DesktopCard(
+                backgroundColor = palette.primarySoft,
+                borderColor = palette.primaryBorder,
+                padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Text(
-                    if (!storeAvailable) "课表数据库不可用"
-                    else if (selected == null) "还没有课表 · 导入 ICS / JSON 或新建课表"
-                    else "这个课表还没有日程 · 点击“新建日程”开始",
-                    style = MaterialTheme.typography.body2,
-                    color = mutedColor,
+                    text = shortcutSummaryText(bindings = shortcutBindings),
+                    fontSize = 12.sp,
+                    color = palette.primary,
+                )
+            }
+        }
+
+        if (selected == null || bundle.events.isEmpty()) {
+            val emptyTitle = when {
+                !storeAvailable -> "课表数据库暂不可用"
+                selected == null -> "还没有课表"
+                else -> "当前课表暂无日程"
+            }
+            val emptySubtitle = when {
+                !storeAvailable -> "无法读写本地课表数据库，请检查应用数据目录权限。"
+                selected == null -> "可以导入 .ics / .json 课表文件，或新建空白课表开始安排课程。"
+                else -> "点击右上角「新建日程」添加课程，或通过教务插件导入学期课表。"
+            }
+            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                DesktopEmptyState(
+                    icon = DesktopIcons.Timetable,
+                    title = emptyTitle,
+                    subtitle = emptySubtitle,
+                    actionLabel = if (selected == null && editable) "导入 ICS / JSON…" else if (selected != null && editable) "新建日程" else null,
+                    onAction = if (selected == null && editable) onImportClick else if (selected != null && editable) ({ creatingEvent = true }) else null,
+                    secondaryActionLabel = if (selected == null && editable) "新建课表" else null,
+                    onSecondaryAction = if (selected == null && editable) ({ creatingTable = true }) else null,
                 )
             }
         } else {
-            val currentWeekNumber = weekRange.weekNumberFor(activeWeek)
-            val weekNumberLabel = if (currentWeekNumber in 1..weekRange.totalWeeks) {
-                "第 $currentWeekNumber 周"
-            } else {
-                "非学期周"
-            }
-            val weekEventsCount = weeklyEvents.size
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                OutlinedButton(onClick = { activeWeek = activeWeek.shiftWeeks(-1) }) {
-                    Text("‹ 上一周")
-                }
-                Box {
-                    OutlinedButton(onClick = { weekMenuExpanded = true }) {
-                        Text("$weekNumberLabel · ${weekLabel(activeWeek)} ▾")
-                    }
-                    DropdownMenu(
-                        expanded = weekMenuExpanded,
-                        onDismissRequest = { weekMenuExpanded = false },
-                    ) {
-                        for (weekNo in 1..weekRange.totalWeeks) {
-                            val optionWeek = weekRange.weekForNumber(weekNo)
-                            val count = bundle.events.count { optionWeek.contains(it.from) }
-                            val todayTag = if (optionWeek.startMillis == todayWeek.startMillis) "（本周）" else ""
-                            DropdownMenuItem(
-                                onClick = {
-                                    activeWeek = optionWeek
-                                    weekMenuExpanded = false
-                                },
-                            ) {
-                                Text(
-                                    "第 $weekNo 周 · ${weekLabel(optionWeek)} · $count 节$todayTag",
-                                    fontWeight = if (optionWeek.startMillis == activeWeek.startMillis) {
-                                        FontWeight.SemiBold
-                                    } else {
-                                        FontWeight.Normal
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                OutlinedButton(onClick = { activeWeek = activeWeek.shiftWeeks(1) }) {
-                    Text("下一周 ›")
-                }
-                OutlinedButton(onClick = { activeWeek = weekWindowAt(System.currentTimeMillis()) }) {
-                    Text("回到本周")
-                }
-                Box {
-                    OutlinedButton(onClick = { eventMenu = true }, enabled = weeklyEvents.isNotEmpty()) {
-                        Text("本周日程 ▾")
-                    }
-                    DropdownMenu(expanded = eventMenu, onDismissRequest = { eventMenu = false }) {
-                        weeklyEvents.forEach { event ->
-                            DropdownMenuItem(onClick = { detailId = event.id; eventMenu = false }) {
-                                Text("${formatEventTime(event.from)} · ${event.name}", maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-                Text(
-                    "本周 $weekEventsCount 项 / 共 ${bundle.events.size} 项",
-                    style = MaterialTheme.typography.caption,
-                    color = mutedColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.End,
-                )
-            }
             val cells = remember(bundle, periods, activeWeek) {
                 timetableCells(bundle.events, periods, activeWeek)
             }
             val highlight = currentHighlight(activeWeek, periods)
-            TimetableGrid(periods, activeWeek, cells, highlight, Modifier.fillMaxWidth().weight(1f)) { events ->
+            TimetableGrid(
+                periods = periods,
+                week = activeWeek,
+                cells = cells,
+                todayHighlight = highlight,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            ) { events ->
                 if (events.size == 1) detailId = events.single().id else overlapping = events
             }
         }
@@ -701,36 +1112,73 @@ private fun TimetablePage(
         onUpdate("已新建课表", id) { DesktopTimetableActions.create(it, name, id) }
     }
     if (deletingTable && selected != null) {
-        TimetableConfirmDelete("删除课表", "确认删除「${selected.name ?: "课表"}」及其全部 ${bundle.events.size} 项日程？其他课表不会受影响。",
+        TimetableConfirmDelete(
+            title = "删除课表",
+            message = "确认删除「${selected.name ?: "课表"}」及其全部 ${bundle.events.size} 项日程？其他课表不会受影响。",
             onDismiss = { deletingTable = false },
             onConfirm = {
                 deletingTable = false
                 onUpdate("已删除课表", null) { DesktopTimetableActions.deleteTimetable(it, selected.id) }
-            })
+            },
+        )
     }
-    if (overlapping.isNotEmpty()) {
-        androidx.compose.material.AlertDialog(
-            onDismissRequest = { overlapping = emptyList() },
-            title = { Text("选择要查看的日程") },
+    if (showWeekEventsDialog) {
+        AlertDialog(
+            onDismissRequest = { showWeekEventsDialog = false },
+            title = { Text("$weekNumberLabel 日程列表（${weeklyEvents.size} 项）") },
             text = {
-                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                    overlapping.forEach { event ->
-                        androidx.compose.material.TextButton(onClick = {
-                            detailId = event.id
-                            overlapping = emptyList()
-                        }) { Text("${formatEventTime(event.from)} · ${event.name}") }
+                Column(
+                    Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    weeklyEvents.forEach { event ->
+                        DesktopDialogCardRow(
+                            title = event.name,
+                            subtitle = listOfNotNull(
+                                formatEventTime(event.from),
+                                event.place?.takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
+                        ) {
+                            DesktopGhostButton(text = "详情", onClick = {
+                                detailId = event.id
+                                showWeekEventsDialog = false
+                            })
+                        }
                     }
                 }
             },
-            confirmButton = { androidx.compose.material.TextButton(onClick = { overlapping = emptyList() }) { Text("关闭") } },
+            confirmButton = { TextButton(onClick = { showWeekEventsDialog = false }) { Text("关闭") } },
+        )
+    }
+    if (overlapping.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { overlapping = emptyList() },
+            title = { Text("选择要查看的日程") },
+            text = {
+                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    overlapping.forEach { event ->
+                        DesktopDialogCardRow(
+                            title = event.name,
+                            subtitle = formatEventTime(event.from),
+                        ) {
+                            DesktopGhostButton(text = "查看", onClick = {
+                                detailId = event.id
+                                overlapping = emptyList()
+                            })
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { overlapping = emptyList() }) { Text("关闭") } },
         )
     }
     val detail = bundle.events.firstOrNull { it.id == detailId }
     if (detail != null) {
         val number = weekRange.weekNumberFor(weekWindowFor(detail.from))
         TimetableEventDetail(
-            detail, bundle.eventDetails[detail.id],
-            if (number in 1..weekRange.totalWeeks) "第 $number 周" else "非学期周",
+            event = detail,
+            details = bundle.eventDetails[detail.id],
+            weekLabel = if (number in 1..weekRange.totalWeeks) "第 $number 周" else "非学期周",
             onDismiss = { detailId = null },
             onEdit = { editId = detail.id; detailId = null },
             onDelete = { deleteId = detail.id; detailId = null },
@@ -740,7 +1188,10 @@ private fun TimetablePage(
     if (selected != null && (creatingEvent || editing != null)) {
         val now = System.currentTimeMillis()
         val defaultFrom = if (activeWeek.contains(now)) now else activeWeek.startMillis + 9 * 60 * 60 * 1000
-        TimetableEventEditor(editing, editing?.let { bundle.eventDetails[it.id] }, defaultFrom,
+        TimetableEventEditor(
+            event = editing,
+            details = editing?.let { bundle.eventDetails[it.id] },
+            defaultFrom = defaultFrom,
             onDismiss = { editId = null; creatingEvent = false },
             onSave = { draft ->
                 editId = null
@@ -749,18 +1200,22 @@ private fun TimetablePage(
                 onUpdate("已保存日程", selected.id) {
                     DesktopTimetableActions.saveEvent(it, selected.id, draft, editing?.id)
                 }
-            })
+            },
+        )
     }
     val deleting = bundle.events.firstOrNull { it.id == deleteId }
     if (selected != null && deleting != null) {
-        TimetableConfirmDelete("删除日程", "确认删除「${deleting.name}」？",
+        TimetableConfirmDelete(
+            title = "删除日程",
+            message = "确认删除「${deleting.name}」？",
             onDismiss = { deleteId = null },
             onConfirm = {
                 deleteId = null
                 onUpdate("已删除日程", selected.id) {
                     DesktopTimetableActions.deleteEvent(it, selected.id, deleting.id)
                 }
-            })
+            },
+        )
     }
 }
 
@@ -783,91 +1238,174 @@ private fun TimetableGrid(
     modifier: Modifier,
     onEventsSelected: (List<EventDto>) -> Unit,
 ) {
-    val line = MaterialTheme.colors.onSurface.copy(alpha = 0.16f)
-    val headerBg = MaterialTheme.colors.onSurface.copy(alpha = 0.04f)
-    val todayHeaderBg = MaterialTheme.colors.primary.copy(alpha = 0.22f)
-    val todayColumnBg = MaterialTheme.colors.primary.copy(alpha = 0.05f)
-    val activePeriodHeaderBg = MaterialTheme.colors.secondary.copy(alpha = 0.18f)
-    val eventBg = MaterialTheme.colors.primary.copy(alpha = 0.14f)
-    val activeCellBorder = MaterialTheme.colors.primary
-    Column(modifier.border(1.dp, line).verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().height(34.dp)) {
-            Box(Modifier.width(48.dp).fillMaxHeight().background(headerBg).border(0.5.dp, line))
+    val palette = DesktopDesign.palette
+    val hairline = palette.border.copy(alpha = 0.75f)
+    val headerBg = palette.subtleSurface
+    val todayHeaderBg = palette.primarySoft
+    val todayColBg = palette.primary.copy(alpha = if (palette.isDark) 0.05f else 0.03f)
+    val activePeriodBg = palette.secondarySoft.copy(alpha = 0.75f)
+    val gridShape = RoundedCornerShape(12.dp)
+
+    Column(
+        modifier = modifier
+            .clip(gridShape)
+            .background(palette.card, gridShape)
+            .border(1.dp, palette.border, gridShape)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        // 星期表头行
+        Row(Modifier.fillMaxWidth().height(46.dp)) {
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .fillMaxHeight()
+                    .background(headerBg)
+                    .border(0.5.dp, hairline),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("节次", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.textMuted)
+            }
             for (day in 0..6) {
                 val isToday = todayHighlight?.dayIndex == day
-                Box(
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                         .background(if (isToday) todayHeaderBg else headerBg)
-                        .border(0.5.dp, line),
-                    contentAlignment = Alignment.Center,
+                        .border(0.5.dp, hairline),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = DAY_NAMES[day],
+                            fontSize = 11.5.sp,
+                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (isToday) palette.primary else palette.textPrimary,
+                        )
+                        if (isToday) {
+                            Box(
+                                modifier = Modifier
+                                    .background(palette.primary, RoundedCornerShape(999.dp))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text("今", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            }
+                        }
+                    }
                     Text(
-                        "${DAY_NAMES[day]}${if (isToday) "·今日" else ""}\n${dateLabel(week.startMillis + day * DAY_MILLIS)}",
+                        text = dateLabel(week.startMillis + day * DAY_MILLIS),
                         fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isToday) MaterialTheme.colors.primary else MaterialTheme.colors.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
+                        color = if (isToday) palette.primary.copy(alpha = 0.85f) else palette.textMuted,
                     )
                 }
             }
         }
+
+        // 节次网格体
         periods.forEachIndexed { index, period ->
             val isCurrentPeriod = todayHighlight?.periodIndex == index
-            Row(Modifier.fillMaxWidth().height(44.dp)) {
-                Box(
-                    modifier = Modifier.width(48.dp).fillMaxHeight()
-                        .background(if (isCurrentPeriod) activePeriodHeaderBg else headerBg)
-                        .border(0.5.dp, line),
-                    contentAlignment = Alignment.Center,
+            Row(Modifier.fillMaxWidth().height(52.dp)) {
+                Column(
+                    modifier = Modifier
+                        .width(54.dp)
+                        .fillMaxHeight()
+                        .background(if (isCurrentPeriod) activePeriodBg else headerBg)
+                        .border(0.5.dp, hairline),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        "${index + 1}\n${"%02d:%02d".format(period.fromHour, period.fromMinute)}",
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = if (isCurrentPeriod) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isCurrentPeriod) MaterialTheme.colors.secondary else MaterialTheme.colors.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
+                        text = "${index + 1}",
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isCurrentPeriod) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isCurrentPeriod) palette.secondary else palette.textPrimary,
+                    )
+                    Text(
+                        text = "%02d:%02d".format(period.fromHour, period.fromMinute),
+                        fontSize = 9.5.sp,
+                        color = if (isCurrentPeriod) palette.secondary else palette.textMuted,
                     )
                 }
+
                 for (day in 0..6) {
                     val events = cells[day to index].orEmpty()
                     val isTodayCol = todayHighlight?.dayIndex == day
                     val isActiveNow = isTodayCol && isCurrentPeriod
-                    val cellBg = when {
-                        events.isNotEmpty() -> eventBg
-                        isTodayCol -> todayColumnBg
-                        else -> Color.Transparent
-                    }
-                    val borderWidth = if (isActiveNow) 1.5.dp else 0.5.dp
-                    val borderColor = if (isActiveNow) activeCellBorder else line
+
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .background(cellBg)
-                            .border(borderWidth, borderColor)
-                            .then(if (events.isEmpty()) Modifier else Modifier.clickable {
-                                onEventsSelected(events)
-                            })
-                            .padding(3.dp),
+                            .background(if (isTodayCol) todayColBg else Color.Transparent)
+                            .border(0.5.dp, hairline)
+                            .padding(2.5.dp),
                     ) {
                         if (events.isNotEmpty()) {
-                            Text(
-                                events.joinToString("\n") { event ->
-                                    val meta = listOfNotNull(
-                                        event.place?.takeIf { it.isNotBlank() },
-                                        event.teacher?.takeIf { it.isNotBlank() },
-                                    ).joinToString(" · ")
-                                    if (meta.isNotEmpty()) "${event.name}\n$meta" else event.name
-                                },
-                                fontSize = 10.sp,
-                                lineHeight = 12.sp,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val primaryEvent = events.first()
+                            val swatch = courseColorFor(primaryEvent.name, palette.isDark)
+                            val blockShape = RoundedCornerShape(7.dp)
+                            val activeBorder = if (isActiveNow) palette.primary else swatch.border
+                            val activeWidth = if (isActiveNow) 1.5.dp else 0.75.dp
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(blockShape)
+                                    .background(swatch.background, blockShape)
+                                    .border(activeWidth, activeBorder, blockShape)
+                                    .clickable { onEventsSelected(events) }
+                                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(swatch.accentBar, RoundedCornerShape(999.dp)),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = primaryEvent.name,
+                                            fontSize = 10.5.sp,
+                                            lineHeight = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = swatch.title,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (events.size > 1) {
+                                            Text(
+                                                text = "+${events.size - 1}",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = swatch.accentBar,
+                                            )
+                                        }
+                                    }
+                                    val meta = primaryEvent.place?.takeIf { it.isNotBlank() }
+                                        ?: primaryEvent.teacher?.takeIf { it.isNotBlank() }
+                                    if (!meta.isNullOrBlank()) {
+                                        Text(
+                                            text = meta,
+                                            fontSize = 9.5.sp,
+                                            lineHeight = 11.sp,
+                                            color = swatch.subtitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -898,38 +1436,48 @@ private fun PluginsPage(
     onOpenPanel: (String) -> Unit,
     onUninstall: (String) -> Unit,
 ) {
-    val mutedColor = mutedTextColor()
+    val palette = DesktopDesign.palette
     var viewMode by remember { mutableStateOf(PluginsViewMode.INSTALLED) }
+    var searchQuery by remember { mutableStateOf("") }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val filteredInstalled = remember(installed, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) installed
+        else installed.filter {
+            it.displayName.contains(q, ignoreCase = true) ||
+                it.record.id.contains(q, ignoreCase = true)
+        }
+    }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 顶部段式切换器与主动作栏
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            DesktopSegmentedControl(
+                items = listOf(
+                    PluginsViewMode.INSTALLED to "已安装 (${installed.size})",
+                    PluginsViewMode.MARKET to "在线市场",
+                ),
+                selected = viewMode,
+                onSelect = { viewMode = it },
+            )
+            Spacer(Modifier.weight(1f))
             if (viewMode == PluginsViewMode.INSTALLED) {
-                Button(onClick = { viewMode = PluginsViewMode.INSTALLED }) {
-                    Text("已安装插件 (${installed.size})")
-                }
-            } else {
-                OutlinedButton(onClick = { viewMode = PluginsViewMode.INSTALLED }) {
-                    Text("已安装插件 (${installed.size})")
-                }
-            }
-            if (viewMode == PluginsViewMode.MARKET) {
-                Button(onClick = { viewMode = PluginsViewMode.MARKET }) {
-                    Text("在线市场")
-                }
-            } else {
-                OutlinedButton(onClick = { viewMode = PluginsViewMode.MARKET }) {
-                    Text("在线市场")
-                }
-            }
-            Box(modifier = Modifier.weight(1f))
-            if (viewMode == PluginsViewMode.INSTALLED) {
-                OutlinedButton(onClick = onInstallClick, enabled = !installing) {
-                    Text(if (installing) "安装中…" else "安装本地 JAR…")
-                }
+                DesktopSearchField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = "搜索已安装插件…",
+                    modifier = Modifier.width(220.dp),
+                )
+                DesktopSecondaryButton(
+                    text = if (installing) "安装中…" else "安装本地 JAR",
+                    icon = DesktopIcons.Plus,
+                    enabled = !installing,
+                    onClick = onInstallClick,
+                )
             }
         }
 
@@ -949,109 +1497,181 @@ private fun PluginsPage(
             )
         } else {
             if (startupErrors.isNotEmpty()) {
-                Text(
-                    "启动恢复失败 ${startupErrors.size} 个：${startupErrors.first()}",
-                    style = MaterialTheme.typography.caption,
-                    color = MaterialTheme.colors.error,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (installed.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().weight(1f)
-                        .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
+                DesktopCard(
+                    backgroundColor = palette.dangerSoft,
+                    borderColor = palette.danger.copy(alpha = 0.4f),
+                    padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     Text(
-                        "尚未安装插件 · 点击“安装本地 JAR…”或切换至“在线市场”浏览安装",
-                        style = MaterialTheme.typography.body2,
-                        color = mutedColor,
+                        text = "启动恢复失败 ${startupErrors.size} 个：${startupErrors.first()}",
+                        fontSize = 12.5.sp,
+                        color = palette.danger,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (installed.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    DesktopEmptyState(
+                        icon = DesktopIcons.Plugins,
+                        title = "尚未安装插件",
+                        subtitle = "可以从「在线市场」一键安装官方教务/成绩/作业/AI 插件，或手动安装本地 .jar 包。",
+                        actionLabel = "浏览在线市场",
+                        onAction = { viewMode = PluginsViewMode.MARKET },
+                        secondaryActionLabel = "安装本地 JAR…",
+                        onSecondaryAction = onInstallClick,
+                    )
+                }
+            } else if (filteredInstalled.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                    DesktopEmptyState(
+                        icon = DesktopIcons.Search,
+                        title = "未找到匹配插件",
+                        subtitle = "没有符合「$searchQuery」的已安装插件。",
+                        actionLabel = "清空搜索",
+                        onAction = { searchQuery = "" },
                     )
                 }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (info in installed) {
-                        val primaryPanel = panels.firstOrNull { it.pluginId == info.record.id }
-                        PluginRow(
-                            info = info,
-                            primaryPanelId = primaryPanel?.entry?.id,
-                            onOpenPanel = onOpenPanel,
-                            onUninstall = { onUninstall(info.record.id) },
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    val twoColumn = maxWidth >= 680.dp
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (twoColumn) {
+                            val rows = filteredInstalled.chunked(2)
+                            for (rowItems in rows) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    for (info in rowItems) {
+                                        val primaryPanel = panels.firstOrNull { it.pluginId == info.record.id }
+                                        PluginRow(
+                                            info = info,
+                                            primaryPanelId = primaryPanel?.entry?.id,
+                                            onOpenPanel = onOpenPanel,
+                                            onUninstall = { onUninstall(info.record.id) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (rowItems.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            for (info in filteredInstalled) {
+                                val primaryPanel = panels.firstOrNull { it.pluginId == info.record.id }
+                                PluginRow(
+                                    info = info,
+                                    primaryPanelId = primaryPanel?.entry?.id,
+                                    onOpenPanel = onOpenPanel,
+                                    onUninstall = { onUninstall(info.record.id) },
+                                )
+                            }
+                        }
                     }
                 }
             }
-            Text(
-                "插件目录：${pluginsDir.absolutePath}",
-                style = MaterialTheme.typography.caption,
-                color = mutedColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PluginRow(
     info: InstalledPluginInfo,
     primaryPanelId: String?,
     onOpenPanel: (String) -> Unit,
     onUninstall: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val mutedColor = mutedTextColor()
-    Column(
-        modifier = Modifier.fillMaxWidth()
-            .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.18f))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+    val palette = DesktopDesign.palette
+    DesktopCard(
+        modifier = modifier,
+        padding = PaddingValues(16.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                info.record.id,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.subtitle1,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (primaryPanelId != null) {
-                OutlinedButton(onClick = { onOpenPanel(primaryPanelId) }) { Text("打开面板") }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                DesktopMonogramBadge(label = info.displayName, seed = info.record.id, size = 40.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = info.displayName,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        DesktopBadge(text = "v${info.record.version}", accent = palette.primary)
+                    }
+                    Text(
+                        text = info.record.id,
+                        fontSize = 11.5.sp,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            OutlinedButton(onClick = onUninstall) { Text("卸载") }
-        }
-        Text(
-            "${info.displayName} · v${info.record.version}",
-            style = MaterialTheme.typography.body2,
-            color = mutedColor,
-        )
-        Text(
-            "入口 ${info.record.entryClass}",
-            style = MaterialTheme.typography.caption,
-            color = mutedColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        val stats = buildString {
-            append("服务 ${info.serviceCount} · 导航 ${info.navCount} · 面板 ${info.panelCount}")
-            if (info.agendaProviderCount > 0) {
-                append(" · 日程提供者 ${info.agendaProviderCount}")
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (info.panelCount > 0) {
+                    DesktopBadge(text = "面板 ×${info.panelCount}", accent = palette.primary)
+                }
+                if (info.agendaProviderCount > 0) {
+                    DesktopBadge(text = "日程聚合 ×${info.agendaProviderCount}", accent = palette.secondary)
+                }
+                if (info.serviceCount > 0) {
+                    DesktopBadge(text = "服务 ×${info.serviceCount}", accent = palette.textSecondary)
+                }
+                if (info.navCount > 0) {
+                    DesktopBadge(text = "导航 ×${info.navCount}", accent = palette.textSecondary)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = info.record.entryClass,
+                    fontSize = 11.sp,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (primaryPanelId != null) {
+                    DesktopPrimaryButton(
+                        text = "打开面板",
+                        icon = DesktopIcons.ExternalOpen,
+                        onClick = { onOpenPanel(primaryPanelId) },
+                    )
+                }
+                DesktopSecondaryButton(
+                    text = "卸载",
+                    accent = palette.danger,
+                    onClick = onUninstall,
+                )
             }
         }
-        Text(
-            stats,
-            style = MaterialTheme.typography.caption,
-            color = mutedColor,
-        )
-        Divider()
     }
 }
 
@@ -1065,7 +1685,6 @@ private fun pickFile(title: String, vararg extensions: String): File? {
     val name = dialog.file ?: return null
     return File(dialog.directory ?: ".", name)
 }
-
 
 private fun pickExportTarget(timetableName: String, extension: String): File? {
     val safeName = timetableName.map { if (it.isLetterOrDigit() || it == ' ' || it == '-') it else '_' }
