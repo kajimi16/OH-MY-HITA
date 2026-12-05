@@ -128,7 +128,7 @@ internal fun HitszEasPluginPanel(
             if (uiState.busy) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 uiState.busyMessage?.let {
-                    Text(text = it, style = MaterialTheme.typography.caption, color = mutedColor)
+                    Text(text = it, style = MaterialTheme.typography.caption)
                 }
             }
 
@@ -221,7 +221,11 @@ internal fun HitszEasPluginPanel(
                 }
             } else {
                 Text(
-                    text = "步骤：1) 点击下方按钮在系统浏览器完成深圳统一身份认证；2) 进入教务主页后打开浏览器开发者工具（F12 → Network）复制任意请求头中的 Cookie；3) 粘贴到下方并验证保存。",
+                    text = if (controller.embeddedLoginAvailable) {
+                        "可在独立窗口内完成认证；也可使用系统浏览器，再手动导入教务会话。"
+                    } else {
+                        "请在系统浏览器完成统一认证，再手动导入教务会话。"
+                    },
                     style = MaterialTheme.typography.body2,
                     color = mutedColor,
                 )
@@ -252,6 +256,17 @@ internal fun HitszEasPluginPanel(
                             )
                         }
                     }
+                }
+
+                if (controller.embeddedLoginAvailable) {
+                    Button(onClick = { controller.openEmbeddedLogin() }, enabled = !uiState.busy) {
+                        Text("在应用内登录深圳教务")
+                    }
+                    Text("登录窗使用独立浏览会话；返回教务页面后仅同步本次教务会话。",
+                        style = MaterialTheme.typography.caption)
+                } else {
+                    Text("此版本未启用可选登录组件，可继续使用系统浏览器。",
+                        style = MaterialTheme.typography.caption)
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

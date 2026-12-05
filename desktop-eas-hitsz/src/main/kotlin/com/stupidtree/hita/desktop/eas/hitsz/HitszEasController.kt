@@ -55,6 +55,7 @@ class HitszEasController(
         Thread(runnable, "hitsz-eas-worker").apply { isDaemon = true }
     },
     private val zone: ZoneId = HitszTimetableMapper.DEFAULT_ZONE,
+    private val embeddedLogin: HitszEmbeddedLogin = MacHitszEmbeddedLogin(),
 ) {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
@@ -175,42 +176,80 @@ class HitszEasController(
         val candidate = HitszEasSession(baseUrl = baseUrl, cookies = cookies)
         logger.info("verifying HITSZ EAS cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
 
-        runAsync("正在验证深圳教务会话并拉取学期列表…") {
-            val verified = client.verifySession(candidate)
-            val termsResult = runCatching { client.fetchTerms(verified.session) }
-            val finalSession = termsResult.getOrNull()?.session ?: verified.session
-            sessionStore.save(finalSession)
-            currentSession = finalSession
-            currentTimetable = null
+        runAsync("正在验证深圳教务会话并拉取学期列表…") { verifyAndLoadTerms(candidate) }
+    }
 
-            val terms = termsResult.getOrNull()?.value.orEmpty()
-            val selected = terms.firstOrNull { it.isCurrent } ?: terms.firstOrNull()
-            val defaultStartDate = selected?.let {
-                (it.startDate ?: HitszEasClient.inferTermStartDate(it)).toString()
-            }.orEmpty()
+    val embeddedLoginAvailable: Boolean get() = embeddedLogin.available
 
-            updateState {
-                it.copy(
-                    loggedIn = true,
-                    sessionExpired = false,
-                    connectedBaseUrl = finalSession.baseUrl,
-                    profile = verified.value,
-                    verifiedAtText = formatTimestamp(finalSession.verifiedAtMillis),
-                    terms = terms,
-                    selectedTerm = selected,
-                    termStartDateInput = defaultStartDate,
-                    preview = null,
-                    lastImportResult = null,
-                    infoMessage = if (terms.isNotEmpty()) {
-                        "深圳教务连接成功，已加载 ${terms.size} 个学期。"
-                    } else {
-                        "深圳教务连接成功，请点击「刷新状态 / 学期」重试加载学期列表。"
-                    },
-                    errorMessage = termsResult.exceptionOrNull()?.message,
-                )
-            }
-            logger.info("HITSZ EAS session verified and stored (terms=${terms.size})")
+    fun openEmbeddedLogin() {
+        if (closed.get() || state.busy) return
+        if (!embeddedLogin.available) {
+            updateState { it.copy(errorMessage = "未安装可选登录组件，请使用系统浏览器登录。", infoMessage = null) }
+            return
         }
+        val mode = state.endpointMode
+        runAsync("正在等待内嵌登录窗…") {
+            when (val result = embeddedLogin.open(mode)) {
+                is EmbeddedLoginResult.Completed -> {
+                    if (closed.get()) return@runAsync
+                    val cookies = HitszCookieSanitizer.validateMap(result.cookies)
+                    if (!EmbeddedLoginDecoder.hasSession(mode, cookies) ||
+                        !cookies.keys.all(EmbeddedLoginDecoder.allowedCookies(mode)::contains)) {
+                        throw HitszEasException.InvalidCookie("未收到有效的教务会话，请改用系统浏览器。")
+                    }
+                    updateState { it.copy(busyMessage = "正在验证深圳教务会话并拉取学期列表…") }
+                    verifyAndLoadTerms(HitszEasSession(baseUrl = mode.baseUrl, cookies = cookies))
+                    val session = currentSession
+                    val term = state.selectedTerm
+                    if (session != null && term != null && !closed.get()) {
+                        updateState { it.copy(busyMessage = "正在加载当前学期课表预览…") }
+                        loadTimetablePreview(session, term, null)
+                    }
+                }
+                EmbeddedLoginResult.Cancelled -> updateState { it.copy(infoMessage = "已取消内嵌登录。") }
+                EmbeddedLoginResult.Unavailable, EmbeddedLoginResult.Failed -> updateState {
+                    it.copy(errorMessage = "无法完成内嵌登录，请使用系统浏览器登录。", infoMessage = null)
+                }
+            }
+        }
+    }
+
+    private fun verifyAndLoadTerms(candidate: HitszEasSession) {
+        val verified = client.verifySession(candidate)
+        val termsResult = runCatching { client.fetchTerms(verified.session) }
+        val finalSession = termsResult.getOrNull()?.session ?: verified.session
+        if (closed.get() || Thread.currentThread().isInterrupted) return
+        sessionStore.save(finalSession)
+        currentSession = finalSession
+        currentTimetable = null
+
+        val terms = termsResult.getOrNull()?.value.orEmpty()
+        val selected = terms.firstOrNull { it.isCurrent } ?: terms.firstOrNull()
+        val defaultStartDate = selected?.let {
+            (it.startDate ?: HitszEasClient.inferTermStartDate(it)).toString()
+        }.orEmpty()
+
+        updateState {
+            it.copy(
+                loggedIn = true,
+                sessionExpired = false,
+                connectedBaseUrl = finalSession.baseUrl,
+                profile = verified.value,
+                verifiedAtText = formatTimestamp(finalSession.verifiedAtMillis),
+                terms = terms,
+                selectedTerm = selected,
+                termStartDateInput = defaultStartDate,
+                preview = null,
+                lastImportResult = null,
+                infoMessage = if (terms.isNotEmpty()) {
+                    "深圳教务连接成功，已加载 ${terms.size} 个学期。"
+                } else {
+                    "深圳教务连接成功，请点击「刷新状态 / 学期」重试加载学期列表。"
+                },
+                errorMessage = termsResult.exceptionOrNull()?.message,
+            )
+        }
+        logger.info("HITSZ EAS session verified and stored (terms=${terms.size})")
     }
 
     fun refreshSessionAndTerms() {
@@ -301,33 +340,42 @@ class HitszEasController(
         }
         val customStartDate = parseStartDateInputOrNull(state.termStartDateInput)
         runAsync("正在拉取《${term.displayName}》课表…") {
-            val result = client.fetchTermTimetable(session, term)
-            val updatedSession = result.session
-            sessionStore.save(updatedSession)
-            currentSession = updatedSession
+            loadTimetablePreview(session, term, customStartDate)
+        }
+    }
 
-            val timetable = result.value
-            currentTimetable = timetable
-            val effectiveStart = customStartDate ?: timetable.termStartDate
-            val preview = HitszTimetableMapper.buildPreview(timetable, termStartDateOverride = effectiveStart)
-            updateState {
-                it.copy(
-                    sessionExpired = false,
-                    termStartDateInput = preview.termStartDate.toString(),
-                    preview = preview,
-                    lastImportResult = null,
-                    infoMessage = if (preview.totalEventCount > 0) {
-                        "已解析《${term.displayName}》：${preview.uniqueCourseCount} 门课程，共 ${preview.totalEventCount} 节排课。"
-                    } else {
-                        "《${term.displayName}》暂未查询到排课记录，可切换其他学期重试。"
-                    },
-                    errorMessage = null,
-                )
-            }
-            logger.info(
-                "fetched HITSZ timetable term=${term.termKey}, courses=${preview.uniqueCourseCount}, events=${preview.totalEventCount}",
+    private fun loadTimetablePreview(
+        session: HitszEasSession,
+        term: HitszTerm,
+        customStartDate: LocalDate?,
+    ) {
+        val result = client.fetchTermTimetable(session, term)
+        val updatedSession = result.session
+        if (closed.get() || Thread.currentThread().isInterrupted) return
+        sessionStore.save(updatedSession)
+        currentSession = updatedSession
+
+        val timetable = result.value
+        currentTimetable = timetable
+        val effectiveStart = customStartDate ?: timetable.termStartDate
+        val preview = HitszTimetableMapper.buildPreview(timetable, termStartDateOverride = effectiveStart)
+        updateState {
+            it.copy(
+                sessionExpired = false,
+                termStartDateInput = preview.termStartDate.toString(),
+                preview = preview,
+                lastImportResult = null,
+                infoMessage = if (preview.totalEventCount > 0) {
+                    "已解析《${term.displayName}》：${preview.uniqueCourseCount} 门课程，共 ${preview.totalEventCount} 节排课。"
+                } else {
+                    "《${term.displayName}》暂未查询到排课记录，可切换其他学期重试。"
+                },
+                errorMessage = null,
             )
         }
+        logger.info(
+            "fetched HITSZ timetable term=${term.termKey}, courses=${preview.uniqueCourseCount}, events=${preview.totalEventCount}",
+        )
     }
 
     fun importCurrentTimetable() {
@@ -395,6 +443,7 @@ class HitszEasController(
             currentSession = null
             currentTimetable = null
             listeners.clear()
+            runCatching { embeddedLogin.close() }
             runCatching { executor.shutdownNow() }
         }
     }
