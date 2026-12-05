@@ -1616,13 +1616,9 @@ private fun TodayPage(
                 empty = "暂无考试通知",
                 style = style,
             ) {
-                val activity = context as? androidx.fragment.app.FragmentActivity
-                val eas = EasContracts.ui(context)
-                if (activity != null && eas != null) {
-                    eas.openExam(activity)
-                } else {
-                    android.widget.Toast.makeText(context, "暂无考试详情页", android.widget.Toast.LENGTH_SHORT).show()
-                }
+                context.startActivity(
+                    android.content.Intent(context, ShellExamActivity::class.java),
+                )
             }
             val todoLines = pendingTodos.take(3).map { item ->
                 listOfNotNull(item.plannedDate?.takeIf { it.isNotBlank() }, item.title).joinToString(" ")
@@ -2927,14 +2923,9 @@ private fun MorePage(
         }
         MoreGroup("教务功能") {
             MoreRow("考试", icon = R.drawable.ic_baseline_today_24) {
-                withEas(
-                    onFallback = {
-                        openPlugin(
-                            "com.stupidtree.hita.ui.eas",
-                            android.os.Bundle().apply { putString("section", "exams") },
-                        )
-                    },
-                ) { eas, activity -> eas.openExam(activity) }
+                context.startActivity(
+                    android.content.Intent(context, ShellExamActivity::class.java),
+                )
             }
             MoreRow("成绩管理", icon = R.drawable.ic_baseline_format_list_bulleted_24) {
                 withEas(onFallback = { openPlugin("com.stupidtree.hita.ui.score") }) { eas, activity ->
