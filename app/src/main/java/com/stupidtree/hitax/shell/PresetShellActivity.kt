@@ -24,13 +24,17 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -250,26 +254,14 @@ class PresetShellActivity : AppCompatActivity() {
                 .service(com.stupidtree.hita.api.ThemeController.KEY)?.themeStyle() ?: "classic"
             val hazeState = remember { dev.chrisbanes.haze.HazeState() }
             var appearance by remember { mutableStateOf(ShellAppearanceStore.read(this@PresetShellActivity)) }
-            val scheme = remember(style, dark, appearance.seed) {
-                shellAppearanceScheme(style, dark, appearance.seed)
-            }
-            CompositionLocalProvider(
-                LocalShellStyle provides ShellStyleState(style, dark),
-                LocalShellAppearance provides appearance,
-            ) {
-                MaterialTheme(
-                    colorScheme = scheme,
-                    typography = shellStyleTypography(style),
-                    shapes = shellAppearanceShapes(style, appearance.corners),
-                ) {
-                    Box(Modifier.fillMaxSize().background(scheme.background)) {
-                        HitaAndroidShell(
-                            service, homeworkViewModel, agentViewModel, style, dark, hazeState,
-                            appearance, resumeRevision,
-                        ) { newAppearance ->
-                            ShellAppearanceStore.save(this@PresetShellActivity, newAppearance)
-                            appearance = newAppearance
-                        }
+            HitaComposeTheme(style = style, dark = dark, appearance = appearance) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    HitaAndroidShell(
+                        service, homeworkViewModel, agentViewModel, style, dark, hazeState,
+                        appearance, resumeRevision,
+                    ) { newAppearance ->
+                        ShellAppearanceStore.save(this@PresetShellActivity, newAppearance)
+                        appearance = newAppearance
                     }
                 }
             }
@@ -1389,64 +1381,103 @@ private fun TodayPage(
             contentPadding = PaddingValues(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (allFinished) {
-                item("complete") {
-                    TodayShellCard(
-                        onClick = if (sortedToday.isNotEmpty()) {
-                            { expanded = !expanded }
-                        } else null,
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 32.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                painterResource(R.drawable.ic_circle_done),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                if (sortedToday.isEmpty()) "今天暂无课程或日程安排" else "已结束 ${ended.size} 项安排",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (sortedToday.isNotEmpty()) {
-                                Text(
-                                    if (expanded) "收起" else "展开",
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontSize = 13.sp,
-                                )
-                                Icon(
-                                    painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp).rotate(if (expanded) -90f else 90f),
-                                )
+            val agendaMode = resolveTodayAgendaMode(
+                hasTimetable = timetable != null,
+                hasTodayEvents = sortedToday.isNotEmpty(),
+                allFinished = allFinished,
+                hasTomorrowEvents = tomorrowEvents.isNotEmpty(),
+            )
+            when (agendaMode) {
+                TodayAgendaMode.NO_TARGET -> {
+                    item("no_target") {
+                        TodayShellCard {
+                            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                                Text("添加你的第一张课表")
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    Modifier.padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    TextButton(onClick = {
+                                        com.stupidtree.hitax.utils.ActivityUtils.startTimetableManager(context)
+                                    }) {
+                                        Text("新建空白课表")
+                                    }
+                                    TextButton(onClick = {
+                                        val activity = context as? androidx.fragment.app.FragmentActivity
+                                        val eas = EasContracts.ui(context)
+                                        if (activity != null && eas != null) {
+                                            eas.openImportTimetable(activity)
+                                        } else {
+                                            com.stupidtree.hitax.utils.ActivityUtils.startTimetableManager(context)
+                                        }
+                                    }) {
+                                        Text("导入课表")
+                                    }
+                                    TextButton(onClick = {
+                                        com.stupidtree.hitax.utils.ActivityUtils.startTimetableManager(context)
+                                    }) {
+                                        Text("选择课表")
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                if (expanded && ended.isNotEmpty()) {
-                    items(ended, key = { "today_${it.id}_${it.from.time}" }) { event ->
-                        TodayAgendaEventCard(event = event, now = now, isTomorrow = false) {
-                            onOpenEvent(listOf(event))
-                        }
-                    }
-                } else if (tomorrowEvents.isEmpty()) {
-                    item("tomorrow_empty") {
-                        TodayShellCard(spacing = 0.dp) {
+                TodayAgendaMode.BOTH_EMPTY -> {
+                    item("both_empty") {
+                        TodayShellCard(spacing = 6.dp) {
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_circle_done),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    "今天暂无安排",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             Text(
-                                "明天暂无课程或日程安排",
+                                "明天没有课，享受当下！",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
                             )
                         }
                     }
-                } else {
+                }
+                TodayAgendaMode.TODAY_EMPTY_WITH_TOMORROW -> {
+                    item("today_empty") {
+                        TodayShellCard {
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_circle_done),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    "今天暂无安排",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
                     item("tomorrow_header") {
                         Text(
                             tomorrowLabel,
@@ -1462,38 +1493,107 @@ private fun TodayPage(
                         }
                     }
                 }
-            } else {
-                if (ended.isNotEmpty()) {
-                    item("ended_toggle") {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { expanded = !expanded },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
+                TodayAgendaMode.FINISHED_WITH_TODAY -> {
+                    item("complete") {
+                        TodayShellCard(onClick = { expanded = !expanded }) {
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_circle_done),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    "已结束 ${ended.size} 项安排",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    if (expanded) "收起" else "展开",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 13.sp,
+                                )
+                                Icon(
+                                    painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp).rotate(if (expanded) -90f else 90f),
+                                )
+                            }
+                        }
+                    }
+                    if (expanded) {
+                        items(ended, key = { "today_${it.id}_${it.from.time}" }) { event ->
+                            TodayAgendaEventCard(event = event, now = now, isTomorrow = false) {
+                                onOpenEvent(listOf(event))
+                            }
+                        }
+                    } else if (tomorrowEvents.isEmpty()) {
+                        item("tomorrow_empty") {
+                            TodayShellCard(spacing = 0.dp) {
+                                Text(
+                                    "明天没有课，享受当下！",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                        }
+                    } else {
+                        item("tomorrow_header") {
                             Text(
-                                "已结束 ${ended.size} 项安排",
+                                tomorrowLabel,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 13.sp,
-                                modifier = Modifier.weight(1f),
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                             )
-                            Text(
-                                if (expanded) "收起" else "展开",
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 13.sp,
-                            )
-                            Icon(
-                                painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp).rotate(if (expanded) -90f else 90f),
-                            )
+                        }
+                        items(tomorrowEvents.sortedBy { it.from.time }, key = { "tmr_${it.id}_${it.from.time}" }) { event ->
+                            TodayAgendaEventCard(event = event, now = now, isTomorrow = true) {
+                                onOpenEvent(listOf(event))
+                            }
                         }
                     }
                 }
-                val shown = if (expanded) sortedToday else remaining
-                items(shown, key = { "agenda_${it.id}_${it.from.time}" }) { event ->
-                    TodayAgendaEventCard(event = event, now = now, isTomorrow = false) {
-                        onOpenEvent(listOf(event))
+                TodayAgendaMode.IN_PROGRESS -> {
+                    if (ended.isNotEmpty()) {
+                        item("ended_toggle") {
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { expanded = !expanded },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "已结束 ${ended.size} 项安排",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    if (expanded) "收起" else "展开",
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontSize = 13.sp,
+                                )
+                                Icon(
+                                    painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp).rotate(if (expanded) -90f else 90f),
+                                )
+                            }
+                        }
+                    }
+                    val shown = if (expanded) sortedToday else remaining
+                    items(shown, key = { "agenda_${it.id}_${it.from.time}" }) { event ->
+                        TodayAgendaEventCard(event = event, now = now, isTomorrow = false) {
+                            onOpenEvent(listOf(event))
+                        }
                     }
                 }
             }
@@ -2547,59 +2647,17 @@ private fun MorePage(
     }
     var reminderEnabled by remember { mutableStateOf(reminderStore.isEnabled()) }
     var reminderMinutes by remember { mutableIntStateOf(reminderStore.getReminderMinutes()) }
-    fun reminderSummary() = context.getString(R.string.course_reminder_lead_summary, reminderMinutes)
-    var showReminderMinutes by remember { mutableStateOf(false) }
-    if (showReminderMinutes) {
-        val options = com.stupidtree.hitax.data.source.preference.CourseReminderStore.REMINDER_MINUTE_OPTIONS
-        var selected by remember { mutableIntStateOf(reminderMinutes) }
-        AlertDialog(
-            onDismissRequest = { showReminderMinutes = false },
-            title = { Text(context.getString(R.string.course_reminder_lead_title)) },
-            text = {
-                Column(Modifier.selectableGroup()) {
-                    options.forEach { minutes ->
-                        Row(
-                            Modifier.fillMaxWidth().height(48.dp)
-                                .selectable(
-                                    selected = minutes == selected,
-                                    role = androidx.compose.ui.semantics.Role.RadioButton,
-                                    onClick = { selected = minutes },
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            androidx.compose.material3.RadioButton(
-                                selected = minutes == selected,
-                                onClick = null,
-                            )
-                            Text(context.getString(R.string.course_reminder_lead_option, minutes))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (selected != reminderMinutes) {
-                            reminderStore.setReminderMinutes(selected)
-                            reminderMinutes = reminderStore.getReminderMinutes()
-                            com.stupidtree.hitax.data.work.CourseReminderScheduler.refreshStart(context)
-                        }
-                        showReminderMinutes = false
-                    },
-                ) { Text(context.getString(android.R.string.ok)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showReminderMinutes = false }) {
-                    Text(context.getString(android.R.string.cancel))
-                }
-            },
-        )
-    }
     var endReminderEnabled by remember { mutableStateOf(reminderStore.isEndReminderEnabled()) }
     val android33 = remember(context) {
         com.stupidtree.hitax.market.PresetStateStore.activeId(context)
             ?.startsWith("hita-android-3.3.") == true
     }
+    fun reminderSummary(): String {
+        val base = context.getString(R.string.course_reminder_lead_summary, reminderMinutes)
+        return if (android33 && endReminderEnabled) "$base · 下课前提醒" else base
+    }
+    var showReminderConfig by remember { mutableStateOf(false) }
+    var showMoreFeaturesDialog by remember { mutableStateOf(false) }
 
     var usageEnabled by remember {
         mutableStateOf(com.stupidtree.hitax.data.source.preference.UsageStatsStore.isEnabled(context))
@@ -2838,6 +2896,35 @@ private fun MorePage(
             }
         }
         Spacer(Modifier.height(8.dp))
+        if (android33 && userName != null) {
+            MoreGroup("扩展") {
+                MoreRow("校园卡", "余额与消费流水", R.drawable.ic_bx_credit) {
+                    openPlugin(
+                        "com.stupidtree.hita.ui.campus",
+                        android.os.Bundle().apply { putString("target", "card"); putString("title", "校园卡") },
+                    )
+                }
+                MoreRow("静音仓", "空间与预约", R.drawable.ic_baseline_access_time_24) {
+                    openPlugin(
+                        "com.stupidtree.hita.ui.campus",
+                        android.os.Bundle().apply { putString("target", "pod"); putString("title", "静音仓") },
+                    )
+                }
+                MoreRow("图书馆", "智慧墙与研习间", R.drawable.ic_baseline_search_24) {
+                    openPlugin(
+                        "com.stupidtree.hita.ui.campus",
+                        android.os.Bundle().apply { putString("target", "library"); putString("title", "大学城图书馆") },
+                    )
+                }
+                MoreRow("实验中心", "实验课进度", R.drawable.ic_circle_done) {
+                    openPlugin(
+                        "com.stupidtree.hita.ui.campus",
+                        android.os.Bundle().apply { putString("target", "lab"); putString("title", "实验中心") },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         MoreGroup("教务功能") {
             MoreRow("考试", icon = R.drawable.ic_baseline_today_24) {
                 withEas(
@@ -2855,7 +2942,9 @@ private fun MorePage(
                 }
             }
             MoreRow("个人成绩明细", "成绩状态 · 分项得分 · 权重折算", R.drawable.ic_baseline_format_list_bulleted_24) {
-                openPlugin("com.stupidtree.hita.ui.score")
+                context.startActivity(
+                    android.content.Intent(context, ShenzhenGradeDetailActivity::class.java),
+                )
             }
             MoreRow("空教室", icon = R.drawable.ic_baseline_location_city_24) {
                 withEas(
@@ -2893,63 +2982,17 @@ private fun MorePage(
         }
         Spacer(Modifier.height(8.dp))
         MoreGroup("设置") {
-            if (feedback != null) MoreFeedbackSettings(feedback)
-            MoreRow("通知渠道", "课程、成绩与待办通知的声音和震动", R.drawable.ic_baseline_access_alarm_24) {
-                context.startActivity(android.content.Intent(
-                    context, com.stupidtree.hitax.reminder.NotificationPreferencesActivity::class.java,
-                ))
-            }
-            MoreToggleRow(
-                "课程提醒",
-                reminderSummary(),
-                R.drawable.ic_baseline_access_alarm_24,
-                reminderEnabled,
-            ) { setReminder(it) }
             MoreRow(
-                context.getString(R.string.course_reminder_lead_title),
-                icon = R.drawable.ic_baseline_access_time_24,
-            ) { showReminderMinutes = true }
-            if (android33) {
-                MoreToggleRow(
-                    "下课前提醒",
-                    "下课前5分钟提醒（3.3.x）",
-                    R.drawable.ic_baseline_settings_backup_restore_24,
-                    endReminderEnabled,
-                ) { setEndReminder(it) }
-                MoreRow(
-                    "同步到系统日历",
-                    "将教务课程写入本机日历（3.3.x）",
-                    R.drawable.ic_baseline_date_range_24,
-                ) { requestCalendarSync() }
-                MoreRow(
-                    "待办聚合",
-                    "Grader 与 GeniusTA 合并待办（3.3.x）",
-                    R.drawable.ic_baseline_check_24,
-                ) { openPlugin("com.stupidtree.hita.ui.todo") }
-                MoreRow(
-                    "校园卡",
-                    "余额与消费流水（3.3.x）",
-                    R.drawable.ic_bx_credit,
-                ) { openPlugin("com.stupidtree.hita.ui.campus", android.os.Bundle().apply { putString("target", "card"); putString("title", "校园卡") }) }
-                MoreRow(
-                    "静音仓",
-                    "空间与预约（3.3.x）",
-                    R.drawable.ic_baseline_access_time_24,
-                ) { openPlugin("com.stupidtree.hita.ui.campus", android.os.Bundle().apply { putString("target", "pod"); putString("title", "静音仓") }) }
-                MoreRow(
-                    "图书馆",
-                    "智慧墙与研习间（3.3.x）",
-                    R.drawable.ic_baseline_search_24,
-                ) { openPlugin("com.stupidtree.hita.ui.campus", android.os.Bundle().apply { putString("target", "library"); putString("title", "大学城图书馆") }) }
-                MoreRow(
-                    "实验中心",
-                    "实验课进度（3.3.x）",
-                    R.drawable.ic_circle_done,
-                ) { openPlugin("com.stupidtree.hita.ui.campus", android.os.Bundle().apply { putString("target", "lab"); putString("title", "实验中心") }) }
-            }
+                title = "课程提醒",
+                subtitle = reminderSummary(),
+                icon = R.drawable.ic_baseline_access_alarm_24,
+                trailing = {
+                    Switch(checked = reminderEnabled, onCheckedChange = { setReminder(it) })
+                },
+            ) { showReminderConfig = true }
             MoreRow(
-                "实况课表",
-                "课前倒计时、课中进度与通知权限",
+                "实时课程",
+                "上课前10分钟显示课程状态",
                 R.drawable.ic_baseline_access_time_24,
             ) { com.stupidtree.hitax.livecourse.LiveCourseSettingsActivity.open(context) }
             MoreToggleRow(
@@ -2961,10 +3004,11 @@ private fun MorePage(
                 com.stupidtree.hitax.data.source.preference.UsageStatsStore.setEnabled(context, enabled)
                 usageEnabled = enabled
             }
-            MoreRow("清除使用统计", "删除本机事件队列与匿名安装 ID", R.drawable.ic_baseline_delete_24) {
-                com.stupidtree.hitax.analytics.UsageAnalytics.clear(context)
-                android.widget.Toast.makeText(context, "使用统计已清除", android.widget.Toast.LENGTH_SHORT).show()
-            }
+            MoreRow(
+                "更多功能",
+                "外观 · 日历同步 · 音效与扩展",
+                R.drawable.ic_menu_settings,
+            ) { showMoreFeaturesDialog = true }
             MoreRow("公告", "版本更新 · 服务与故障通知", R.drawable.ic_menu_settings) {
                 openPlugin("com.stupidtree.hita.ui.announcement")
             }
@@ -2973,14 +3017,202 @@ private fun MorePage(
                     android.content.Intent(
                         context,
                         com.stupidtree.hitax.market.PluginMarketActivity::class.java,
-                    )
+                    ),
                 )
             }
-            MoreRow("外观自定义", "主题色、卡片圆角与底栏图标", R.drawable.ic_baseline_color_lens_24, onClick = onOpenAppearance)
-            MoreRow("应用设置", "外观、字体与界面", R.drawable.ic_menu_settings) {
-                openPlugin("com.stupidtree.hita.ui.appearance")
-            }
         }
+    }
+    if (showReminderConfig) {
+        val options = com.stupidtree.hitax.data.source.preference.CourseReminderStore.REMINDER_MINUTE_OPTIONS
+        AlertDialog(
+            onDismissRequest = { showReminderConfig = false },
+            title = { Text("课程提醒设置") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        context.getString(R.string.course_reminder_lead_title),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Column(Modifier.selectableGroup()) {
+                        options.forEach { minutes ->
+                            Row(
+                                Modifier.fillMaxWidth().height(44.dp)
+                                    .selectable(
+                                        selected = minutes == reminderMinutes,
+                                        role = androidx.compose.ui.semantics.Role.RadioButton,
+                                        onClick = {
+                                            if (minutes != reminderMinutes) {
+                                                reminderStore.setReminderMinutes(minutes)
+                                                reminderMinutes = reminderStore.getReminderMinutes()
+                                                com.stupidtree.hitax.data.work.CourseReminderScheduler.refreshStart(context)
+                                            }
+                                        },
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.RadioButton(
+                                    selected = minutes == reminderMinutes,
+                                    onClick = null,
+                                )
+                                Text(context.getString(R.string.course_reminder_lead_option, minutes))
+                            }
+                        }
+                    }
+                    if (android33) {
+                        HorizontalDivider()
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                .clickable { setEndReminder(!endReminderEnabled) },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("下课前提醒", fontSize = 14.sp)
+                                Text(
+                                    "下课前5分钟提醒",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            Switch(checked = endReminderEnabled, onCheckedChange = { setEndReminder(it) })
+                        }
+                    }
+                    HorizontalDivider()
+                    OutlinedButton(
+                        onClick = {
+                            showReminderConfig = false
+                            context.startActivity(
+                                android.content.Intent(
+                                    context,
+                                    com.stupidtree.hitax.reminder.NotificationPreferencesActivity::class.java,
+                                ),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("通知渠道")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showReminderConfig = false }) { Text("完成") }
+            },
+        )
+    }
+    if (showMoreFeaturesDialog) {
+        AlertDialog(
+            onDismissRequest = { showMoreFeaturesDialog = false },
+            title = { Text("更多功能") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    MoreRow(
+                        "外观自定义",
+                        "主题色、卡片圆角与底栏图标",
+                        R.drawable.ic_baseline_color_lens_24,
+                        horizontalPadding = 0.dp,
+                    ) {
+                        showMoreFeaturesDialog = false
+                        onOpenAppearance()
+                    }
+                    MoreRow(
+                        "应用设置",
+                        "外观、字体与界面",
+                        R.drawable.ic_menu_settings,
+                        horizontalPadding = 0.dp,
+                    ) {
+                        showMoreFeaturesDialog = false
+                        openPlugin("com.stupidtree.hita.ui.appearance")
+                    }
+                    if (android33) {
+                        MoreRow(
+                            "同步到系统日历",
+                            "将教务课程写入本机日历",
+                            R.drawable.ic_baseline_date_range_24,
+                            horizontalPadding = 0.dp,
+                        ) {
+                            showMoreFeaturesDialog = false
+                            requestCalendarSync()
+                        }
+                    }
+                    MoreRow(
+                        "通知渠道",
+                        "课程、成绩与待办通知的声音和震动",
+                        R.drawable.ic_baseline_access_alarm_24,
+                        horizontalPadding = 0.dp,
+                    ) {
+                        showMoreFeaturesDialog = false
+                        context.startActivity(
+                            android.content.Intent(
+                                context,
+                                com.stupidtree.hitax.reminder.NotificationPreferencesActivity::class.java,
+                            ),
+                        )
+                    }
+                    MoreRow(
+                        "清除使用统计",
+                        "删除本机事件队列与匿名安装 ID",
+                        R.drawable.ic_baseline_delete_24,
+                        horizontalPadding = 0.dp,
+                    ) {
+                        com.stupidtree.hitax.analytics.UsageAnalytics.clear(context)
+                        android.widget.Toast.makeText(context, "使用统计已清除", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    if (android33 && userName == null) {
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        Text(
+                            "校园服务扩展",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        )
+                        MoreRow("校园卡", "余额与消费流水", R.drawable.ic_bx_credit, horizontalPadding = 0.dp) {
+                            showMoreFeaturesDialog = false
+                            openPlugin(
+                                "com.stupidtree.hita.ui.campus",
+                                android.os.Bundle().apply { putString("target", "card"); putString("title", "校园卡") },
+                            )
+                        }
+                        MoreRow("静音仓", "空间与预约", R.drawable.ic_baseline_access_time_24, horizontalPadding = 0.dp) {
+                            showMoreFeaturesDialog = false
+                            openPlugin(
+                                "com.stupidtree.hita.ui.campus",
+                                android.os.Bundle().apply { putString("target", "pod"); putString("title", "静音仓") },
+                            )
+                        }
+                        MoreRow("图书馆", "智慧墙与研习间", R.drawable.ic_baseline_search_24, horizontalPadding = 0.dp) {
+                            showMoreFeaturesDialog = false
+                            openPlugin(
+                                "com.stupidtree.hita.ui.campus",
+                                android.os.Bundle().apply { putString("target", "library"); putString("title", "大学城图书馆") },
+                            )
+                        }
+                        MoreRow("实验中心", "实验课进度", R.drawable.ic_circle_done, horizontalPadding = 0.dp) {
+                            showMoreFeaturesDialog = false
+                            openPlugin(
+                                "com.stupidtree.hita.ui.campus",
+                                android.os.Bundle().apply { putString("target", "lab"); putString("title", "实验中心") },
+                            )
+                        }
+                    }
+                    if (feedback != null) {
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        MoreFeedbackSettings(feedback, horizontalPadding = 0.dp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMoreFeaturesDialog = false }) { Text("关闭") }
+            },
+        )
     }
 }
 
@@ -3115,7 +3347,10 @@ private fun EasLoginDialog(
 }
 
 @Composable
-internal fun MoreFeedbackSettings(feedback: FeedbackService) {
+internal fun MoreFeedbackSettings(
+    feedback: FeedbackService,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+) {
     val settingsLive = remember(feedback) { feedback.observeSettings() }
     val settings by settingsLive.observeAsState(feedback.settings())
     var volumeDraft by remember(feedback) { mutableStateOf<Float?>(null) }
@@ -3125,6 +3360,7 @@ internal fun MoreFeedbackSettings(feedback: FeedbackService) {
         stringResource(R.string.feedback_sound_description),
         R.drawable.ic_menu_settings,
         settings.soundEnabled,
+        horizontalPadding = horizontalPadding,
     ) { enabled ->
         feedback.updateSettings(feedback.settings().copy(soundEnabled = enabled))
         if (enabled) feedback.play(FeedbackEvent.CLICK)
@@ -3134,11 +3370,12 @@ internal fun MoreFeedbackSettings(feedback: FeedbackService) {
         stringResource(R.string.feedback_haptic_description),
         R.drawable.ic_menu_settings,
         settings.hapticEnabled,
+        horizontalPadding = horizontalPadding,
     ) { enabled ->
         feedback.updateSettings(feedback.settings().copy(hapticEnabled = enabled))
         if (enabled) feedback.haptic(HapticType.LIGHT)
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
         val volume = volumeDraft ?: settings.volume
         val label = stringResource(R.string.feedback_volume)
         Text(
@@ -3192,11 +3429,13 @@ private fun MoreRow(
     title: String,
     subtitle: String? = null,
     icon: Int,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(56.dp).clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -3223,11 +3462,15 @@ private fun MoreRow(
                 )
             }
         }
-        Icon(
-            painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (trailing != null) {
+            trailing()
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_baseline_keyboard_arrow_right_24),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -3237,11 +3480,12 @@ private fun MoreToggleRow(
     subtitle: String,
     icon: Int,
     checked: Boolean,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 16.dp,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(56.dp).clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

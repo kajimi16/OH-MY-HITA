@@ -60,6 +60,10 @@
             android:exported="false"
             android:theme="@style/AppTheme" />
         <activity
+            android:name=".shell.ShenzhenGradeDetailActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
+        <activity
             android:name=".shell.ShellEasWebLoginActivity"
             android:exported="false"
             android:screenOrientation="landscape"

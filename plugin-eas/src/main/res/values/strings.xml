@@ -3,6 +3,21 @@
     
 <string name="score_reminder_notification_more">%s 等%d门课程已出成绩</string>
     
-<string name="score_reminder_title">成绩提醒</string>
-    
+    <string name="score_reminder_title">成绩提醒</string>
+    <string name="eas_label_exam_inquiry">考试查询</string>
+    <string name="eas_exam_memo_hint">考试数据来自教务接口；也可点击此处新增考试备忘录</string>
+    <string name="eas_import_all_exams">导入全部考试</string>
+    <string name="eas_no_exams_to_import">当前没有可导入的考试</string>
+    <string name="eas_importing_exams">正在导入考试到课表…</string>
+    <string name="eas_import_exams_success">成功导入 %1$d 场考试</string>
+    <string name="eas_import_exams_partial">成功导入 %1$d / %2$d 场考试</string>
+    <string name="eas_all_exams_imported">考试已在课表中，无需重复导入</string>
+    <string name="eas_exam_import_failed">导入考试失败</string>
+    <string name="eas_exam_local_memo">本地备忘录</string>
+    <string name="eas_exam_location_pending">地点待定</string>
+    <string name="eas_exam_add_memo">添加考试备忘录</string>
+    <string name="eas_exam_sync_calendar">考试加入系统日历</string>
+    <string name="eas_exam_refresh">刷新</string>
+    <string name="eas_pick_import_timetable">选择导入课表</string>
+    <string name="eas_no_timetable_to_import">请先创建或导入一张课表</string>
 </resources>

@@ -220,3 +220,39 @@ internal fun shellAppearanceShapes(style: String, corners: ShellCorners): androi
         extraLarge = shape(large),
     )
 }
+
+/**
+ * Shared Material3 Compose theme matching the active shell style, dark mode,
+ * and custom seed/corner appearance.
+ */
+@androidx.compose.runtime.Composable
+internal fun HitaComposeTheme(
+    style: String? = null,
+    dark: Boolean = androidx.compose.foundation.isSystemInDarkTheme(),
+    appearance: ShellAppearance? = null,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val resolvedStyle = style ?: androidx.compose.runtime.remember(context) {
+        (context.applicationContext as? com.stupidtree.hitax.HApplication)?.pluginHost
+            ?.service(com.stupidtree.hita.api.ThemeController.KEY)?.themeStyle() ?: "classic"
+    }
+    val resolvedAppearance = appearance ?: androidx.compose.runtime.remember(context) {
+        ShellAppearanceStore.read(context)
+    }
+    val scheme = androidx.compose.runtime.remember(resolvedStyle, dark, resolvedAppearance.seed) {
+        shellAppearanceScheme(resolvedStyle, dark, resolvedAppearance.seed)
+    }
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.stupidtree.hitax.shell.style.LocalShellStyle provides
+            com.stupidtree.hitax.shell.style.ShellStyleState(resolvedStyle, dark),
+        com.stupidtree.hitax.shell.style.LocalShellAppearance provides resolvedAppearance,
+    ) {
+        androidx.compose.material3.MaterialTheme(
+            colorScheme = scheme,
+            typography = shellStyleTypography(resolvedStyle),
+            shapes = shellAppearanceShapes(resolvedStyle, resolvedAppearance.corners),
+            content = content,
+        )
+    }
+}
