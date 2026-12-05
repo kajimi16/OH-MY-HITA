@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.Button
+import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Checkbox
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
@@ -21,7 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.desktop.data.DesktopEventDetails
 import com.stupidtree.hita.desktop.data.DesktopEventDraft
@@ -53,13 +57,20 @@ internal fun TimetableNameDialog(onDismiss: () -> Unit, onCreate: (String) -> Un
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新建课表") },
+        title = { Text("新建课表", fontWeight = FontWeight.Bold) },
         text = {
-            OutlinedTextField(value = name, onValueChange = { if (it.length <= 80) name = it },
-                label = { Text("课表名称") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = name,
+                onValueChange = { if (it.length <= 80) name = it },
+                label = { Text("课表名称") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-        confirmButton = { Button(onClick = { onCreate(name) }, enabled = name.isNotBlank()) { Text("新建") } },
+        confirmButton = {
+            Button(onClick = { onCreate(name) }, enabled = name.isNotBlank()) { Text("新建") }
+        },
     )
 }
 
@@ -71,6 +82,7 @@ internal fun TimetableEventEditor(
     onDismiss: () -> Unit,
     onSave: (DesktopEventDraft) -> Unit,
 ) {
+    val palette = DesktopDesign.palette
     var name by remember(event?.id) { mutableStateOf(event?.name.orEmpty()) }
     var place by remember(event?.id) { mutableStateOf(event?.place.orEmpty()) }
     var teacher by remember(event?.id) { mutableStateOf(event?.teacher.orEmpty()) }
@@ -82,34 +94,64 @@ internal fun TimetableEventEditor(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (event == null) "新建课程或日程" else "编辑日程") },
+        title = { Text(if (event == null) "新建课程或日程" else "编辑日程", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(name, { if (it.length <= 120) name = it }, label = { Text("名称") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= 120) name = it },
+                    label = { Text("名称") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(start, { if (it.length <= 24) start = it }, label = { Text("开始时间") },
-                        singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(end, { if (it.length <= 24) end = it }, label = { Text("结束时间") },
-                        singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = start,
+                        onValueChange = { if (it.length <= 24) start = it },
+                        label = { Text("开始时间") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = end,
+                        onValueChange = { if (it.length <= 24) end = it },
+                        label = { Text("结束时间") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                Text("本地时间 · YYYY-MM-DD HH:mm", style = MaterialTheme.typography.caption)
+                Text("本地时间 · YYYY-MM-DD HH:mm", fontSize = 11.5.sp, color = palette.textMuted)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(place, { if (it.length <= 120) place = it }, label = { Text("地点（可选）") },
-                        singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(teacher, { if (it.length <= 120) teacher = it }, label = { Text("教师（可选）") },
-                        singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = place,
+                        onValueChange = { if (it.length <= 120) place = it },
+                        label = { Text("地点（可选）") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = teacher,
+                        onValueChange = { if (it.length <= 120) teacher = it },
+                        label = { Text("教师（可选）") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                OutlinedTextField(note, { if (it.length <= 2000) note = it }, label = { Text("备注（可选）") },
-                    modifier = Modifier.fillMaxWidth(), maxLines = 4)
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { if (it.length <= 2000) note = it },
+                    label = { Text("备注（可选）") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 4,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = isClass, onCheckedChange = { isClass = it })
-                    Text("标为课程")
+                    Text("标为课程", fontSize = 13.sp, color = palette.textPrimary)
                 }
-                error?.let { Text(it, color = MaterialTheme.colors.error) }
+                error?.let { Text(it, fontSize = 12.sp, color = palette.danger) }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
@@ -139,24 +181,35 @@ internal fun TimetableEventDetail(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val palette = DesktopDesign.palette
+    val swatch = courseColorFor(event.name, palette.isDark)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(event.name) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DesktopMonogramBadge(label = event.name, seed = event.name, size = 30.dp)
+                Text(event.name, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            }
+        },
         text = {
-            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("时间：${formatEventTime(event.from)} ～ ${formatEventTime(event.to)}")
-                Text("周次：$weekLabel")
-                Text("地点：${event.place?.ifBlank { null } ?: "未填写"}")
-                Text("教师：${event.teacher?.ifBlank { null } ?: "未填写"}")
-                Text("备注：${details?.note?.ifBlank { null } ?: "无"}")
-                if (details?.manual != true) Text("导入的课程仅供查看", style = MaterialTheme.typography.caption)
+            Column(
+                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DetailLine("时间", "${formatEventTime(event.from)} ～ ${formatEventTime(event.to)}")
+                DetailLine("周次", weekLabel)
+                DetailLine("地点", event.place?.ifBlank { null } ?: "未填写")
+                DetailLine("教师", event.teacher?.ifBlank { null } ?: "未填写")
+                DetailLine("备注", details?.note?.ifBlank { null } ?: "无")
+                if (details?.manual != true) {
+                    DesktopBadge(text = "导入的课程仅供查看", accent = swatch.accentBar)
+                }
             }
         },
         dismissButton = {
             if (details?.manual == true) {
-                Row {
-                    TextButton(onClick = onDelete) { Text("删除") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onDelete) { Text("删除", color = palette.danger) }
                     TextButton(onClick = onEdit) { Text("编辑") }
                 }
             }
@@ -166,12 +219,27 @@ internal fun TimetableEventDetail(
 }
 
 @Composable
+private fun DetailLine(label: String, value: String) {
+    val palette = DesktopDesign.palette
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = palette.textMuted)
+        Text(value, fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
 internal fun TimetableConfirmDelete(title: String, message: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val palette = DesktopDesign.palette
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = { Text(message) },
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = { Text(message, fontSize = 13.5.sp, color = palette.textSecondary) },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-        confirmButton = { Button(onClick = onConfirm) { Text("确认删除") } },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(backgroundColor = palette.danger, contentColor = Color.White),
+            ) { Text("确认删除") }
+        },
     )
 }

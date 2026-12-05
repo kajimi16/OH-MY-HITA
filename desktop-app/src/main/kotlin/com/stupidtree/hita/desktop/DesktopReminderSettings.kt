@@ -6,22 +6,21 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
-import androidx.compose.material.Divider
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Switch
-import androidx.compose.material.Tab
-import androidx.compose.material.TabRow
+import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
@@ -47,12 +46,16 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.data.DesktopConfig
 
 internal enum class DesktopSettingsSection(val title: String) {
     GENERAL("常规与自启"),
     SHORTCUTS("快捷键"),
+    ABOUT("关于与诊断"),
 }
 
 @Composable
@@ -75,6 +78,7 @@ internal fun DesktopReminderSettings(
     onShortcutBindingsChanged: (DesktopShortcutBindings) -> Unit = {},
     onShortcutRecordingChanged: (Boolean) -> Unit = {},
     initialSection: DesktopSettingsSection = DesktopSettingsSection.GENERAL,
+    pluginsDirPath: String? = null,
     onDismiss: () -> Unit,
 ) {
     DisposableEffect(Unit) {
@@ -85,7 +89,7 @@ internal fun DesktopReminderSettings(
             onShortcutRecordingChanged(false)
             onDismiss()
         },
-        title = { Text("桌面设置") },
+        title = { Text("桌面设置", fontWeight = FontWeight.Bold) },
         text = {
             DesktopSettingsContent(
                 trayAvailable = trayAvailable,
@@ -106,16 +110,18 @@ internal fun DesktopReminderSettings(
                 onShortcutBindingsChanged = onShortcutBindingsChanged,
                 onShortcutRecordingChanged = onShortcutRecordingChanged,
                 initialSection = initialSection,
-                modifier = Modifier.widthIn(min = 420.dp, max = 560.dp),
+                pluginsDirPath = pluginsDirPath,
+                modifier = Modifier.widthIn(min = 460.dp, max = 580.dp),
             )
         },
         confirmButton = {
-            TextButton(
+            DesktopPrimaryButton(
+                text = "完成",
                 onClick = {
                     onShortcutRecordingChanged(false)
                     onDismiss()
                 },
-            ) { Text("完成") }
+            )
         },
     )
 }
@@ -140,8 +146,10 @@ internal fun DesktopSettingsContent(
     onShortcutBindingsChanged: (DesktopShortcutBindings) -> Unit = {},
     onShortcutRecordingChanged: (Boolean) -> Unit = {},
     initialSection: DesktopSettingsSection = DesktopSettingsSection.GENERAL,
+    pluginsDirPath: String? = null,
     modifier: Modifier = Modifier,
 ) {
+    val palette = DesktopDesign.palette
     var selectedSection by remember(initialSection) { mutableStateOf(initialSection) }
     var leadMenu by remember { mutableStateOf(false) }
     var recordingAction by remember { mutableStateOf<TimetableShortcutAction?>(null) }
@@ -157,101 +165,99 @@ internal fun DesktopSettingsContent(
         }
     }
 
+    val switchColors = SwitchDefaults.colors(
+        checkedThumbColor = palette.primary,
+        checkedTrackColor = palette.primary.copy(alpha = 0.45f),
+    )
+
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TabRow(selectedTabIndex = selectedSection.ordinal) {
-            DesktopSettingsSection.entries.forEach { section ->
-                Tab(
-                    selected = selectedSection == section,
-                    onClick = {
-                        selectedSection = section
-                        if (section != DesktopSettingsSection.SHORTCUTS) {
-                            recordingAction = null
-                        }
-                    },
-                    text = { Text(section.title, maxLines = 1) },
-                )
-            }
-        }
+        DesktopSegmentedControl(
+            items = DesktopSettingsSection.entries.map { it to it.title },
+            selected = selectedSection,
+            onSelect = { section ->
+                selectedSection = section
+                if (section != DesktopSettingsSection.SHORTCUTS) {
+                    recordingAction = null
+                }
+            },
+        )
 
         when (selectedSection) {
             DesktopSettingsSection.GENERAL -> {
                 Column(
-                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("窗口始终置顶（Always-on-Top）")
-                            Text(
-                                if (alwaysOnTop) "主窗口或今日小窗将保持悬浮在其他窗口之上"
-                                else "开启后窗口保持置顶（无系统托盘环境也可使用）",
-                                style = MaterialTheme.typography.caption,
-                            )
-                        }
+                    DesktopDialogCardRow(
+                        title = "窗口始终置顶（Always-on-Top）",
+                        subtitle = if (alwaysOnTop) "主窗口或今日小窗将保持悬浮在其他窗口之上" else "开启后窗口保持置顶（无系统托盘环境也可使用）",
+                    ) {
                         Switch(
                             checked = alwaysOnTop,
                             onCheckedChange = onAlwaysOnTopChanged,
+                            colors = switchColors,
                             modifier = Modifier.semantics { contentDescription = "窗口始终置顶" },
                         )
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("开机自动启动")
-                            Text(
-                                autostartStatusHint ?: if (!autostartSupported) {
-                                    "当前环境未检测到已打包可执行程序，打包安装后可开启"
-                                } else if (autostartEnabled) {
-                                    "已开启当前用户登录自启（无需管理员权限）"
-                                } else {
-                                    "开启后随当前用户登录自动启动，方便接收托盘上课提醒"
-                                },
-                                style = MaterialTheme.typography.caption,
-                            )
-                        }
+
+                    DesktopDialogCardRow(
+                        title = "开机自动启动",
+                        subtitle = autostartStatusHint ?: if (!autostartSupported) {
+                            "当前环境未检测到已打包可执行程序，打包安装后可开启"
+                        } else if (autostartEnabled) {
+                            "已开启当前用户登录自启（无需管理员权限）"
+                        } else {
+                            "开启后随当前用户登录自动启动，方便接收托盘上课提醒"
+                        },
+                    ) {
                         Switch(
                             checked = autostartEnabled,
                             onCheckedChange = onAutostartChanged,
                             enabled = autostartSupported && !autostartBusy,
+                            colors = switchColors,
                             modifier = Modifier.semantics { contentDescription = "开机自动启动" },
                         )
                     }
-                    Divider()
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("关闭窗口时驻留托盘")
-                            Text(
-                                if (!trayAvailable) "当前环境无可用托盘，关闭时直接退出"
-                                else if (closeToTray) "关闭窗口后继续运行，可从托盘退出"
-                                else "关闭窗口时直接退出",
-                                style = MaterialTheme.typography.caption,
-                            )
-                        }
+
+                    DesktopDialogCardRow(
+                        title = "关闭窗口时驻留托盘",
+                        subtitle = if (!trayAvailable) "当前环境无可用托盘，关闭时直接退出" else if (closeToTray) "关闭窗口后继续运行，可从托盘退出" else "关闭窗口时直接退出",
+                    ) {
                         Switch(
                             checked = closeToTray,
                             onCheckedChange = onCloseToTrayChanged,
                             enabled = trayAvailable,
+                            colors = switchColors,
                             modifier = Modifier.semantics { contentDescription = "关闭窗口时驻留托盘" },
                         )
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("上课提醒", Modifier.weight(1f))
+
+                    DesktopDialogCardRow(
+                        title = "上课提醒",
+                        subtitle = if (trayAvailable) "课前通过系统托盘弹出通知" else "需系统托盘支持",
+                    ) {
                         Switch(
                             checked = reminderEnabled,
                             onCheckedChange = onReminderEnabledChanged,
                             enabled = trayAvailable,
+                            colors = switchColors,
                             modifier = Modifier.semantics { contentDescription = "上课提醒" },
                         )
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("提醒提前量", Modifier.weight(1f))
+
+                    DesktopDialogCardRow(
+                        title = "提醒提前量",
+                        subtitle = "开课前触发通知的提前分钟数",
+                    ) {
                         Box {
-                            OutlinedButton(
-                                onClick = { leadMenu = true },
+                            DesktopSecondaryButton(
+                                text = "提前 $reminderLeadMinutes 分钟",
                                 enabled = trayAvailable && reminderEnabled,
-                            ) { Text("提前 $reminderLeadMinutes 分钟") }
+                                onClick = { leadMenu = true },
+                            )
                             DropdownMenu(expanded = leadMenu, onDismissRequest = { leadMenu = false }) {
                                 DesktopConfig.REMINDER_LEAD_OPTIONS.forEach { minutes ->
                                     DropdownMenuItem(onClick = {
@@ -277,21 +283,21 @@ internal fun DesktopSettingsContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            "点击按键开始录制，自动拦截冲突组合键",
-                            style = MaterialTheme.typography.caption,
+                            text = "点击按键开始录制，自动拦截冲突组合键",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedButton(
+                        DesktopSecondaryButton(
+                            text = "恢复默认",
+                            enabled = shortcutBindings.isCustomized,
                             onClick = {
                                 recordingAction = null
                                 onShortcutBindingsChanged(shortcutBindings.resetToDefault())
                                 shortcutFeedback = "已恢复全部默认快捷键"
                                 shortcutFeedbackIsError = false
                             },
-                            enabled = shortcutBindings.isCustomized,
-                        ) {
-                            Text("恢复默认快捷键")
-                        }
+                        )
                     }
 
                     if (activeRecording != null) {
@@ -338,41 +344,35 @@ internal fun DesktopSettingsContent(
                                     }
                                     true
                                 }
-                                .background(MaterialTheme.colors.primary.copy(alpha = 0.10f))
-                                .border(1.dp, MaterialTheme.colors.primary.copy(alpha = 0.45f))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                .background(palette.primarySoft, RoundedCornerShape(10.dp))
+                                .border(1.dp, palette.primaryBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                "正在录制「${activeRecording.displayName}」：请按下新的组合键（Esc 取消）",
-                                style = MaterialTheme.typography.caption,
-                                color = MaterialTheme.colors.primary,
+                                text = "正在录制「${activeRecording.displayName}」：请按下新的组合键（Esc 取消）",
+                                fontSize = 12.sp,
+                                color = palette.primary,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { recordingAction = null }) {
-                                Text("取消")
-                            }
+                            TextButton(onClick = { recordingAction = null }) { Text("取消") }
                         }
                     }
 
                     shortcutFeedback?.let { msg ->
-                        val feedbackColor = if (shortcutFeedbackIsError) {
-                            MaterialTheme.colors.error
-                        } else {
-                            MaterialTheme.colors.primary
-                        }
-                        Text(
-                            msg,
-                            style = MaterialTheme.typography.caption,
-                            color = feedbackColor,
+                        val bg = if (shortcutFeedbackIsError) palette.dangerSoft else palette.primarySoft
+                        val fg = if (shortcutFeedbackIsError) palette.danger else palette.primary
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(feedbackColor.copy(alpha = 0.08f))
-                                .border(0.5.dp, feedbackColor.copy(alpha = 0.35f))
+                                .background(bg, RoundedCornerShape(8.dp))
+                                .border(0.75.dp, fg.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
+                        ) {
+                            Text(msg, fontSize = 12.sp, color = fg)
+                        }
                     }
 
                     Column(
@@ -386,39 +386,85 @@ internal fun DesktopSettingsContent(
                             val current = shortcutBindings.bindingFor(action)
                             val isRecording = activeRecording == action
                             val isModified = current != action.defaultBinding
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            DesktopDialogCardRow(
+                                title = action.displayName + if (isModified) "（已自定义）" else "",
+                                subtitle = if (action.isGlobal) "全局生效" else "课表页生效",
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        action.displayName + if (isModified) "（已自定义）" else "",
-                                        style = MaterialTheme.typography.body2,
-                                    )
-                                    Text(
-                                        if (action.isGlobal) "全局生效" else "课表页生效",
-                                        style = MaterialTheme.typography.caption,
-                                        color = MaterialTheme.colors.onSurface.copy(alpha = 0.65f),
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        recordingAction = if (isRecording) null else action
-                                        shortcutFeedback = null
-                                        shortcutFeedbackIsError = false
-                                    },
+                                Box(
+                                    modifier = Modifier,
                                 ) {
-                                    Text(
-                                        if (isRecording) "请按键…" else current.displayLabel(),
-                                        fontWeight = if (isRecording || isModified) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
+                                    if (isRecording) {
+                                        DesktopPrimaryButton(
+                                            text = "请按键…",
+                                            onClick = {
+                                                recordingAction = null
+                                                shortcutFeedback = null
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    } else {
+                                        DesktopSecondaryButton(
+                                            text = current.displayLabel(),
+                                            onClick = {
+                                                recordingAction = action
+                                                shortcutFeedback = null
+                                                shortcutFeedbackIsError = false
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
+            DesktopSettingsSection.ABOUT -> {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DiagnosticRow("应用版本", "$APP_NAME v${BuildInfo.version}")
+                    DiagnosticRow("宿主插件契约", "Desktop API v$DESKTOP_API_VERSION")
+                    DiagnosticRow("JDK 运行时", "${System.getProperty("java.version")} (${System.getProperty("java.vendor")})")
+                    DiagnosticRow("操作系统", "${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
+                    DiagnosticRow("java.home", System.getProperty("java.home"))
+                    if (!pluginsDirPath.isNullOrBlank()) {
+                        DiagnosticRow("插件目录", pluginsDirPath)
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, value: String) {
+    val palette = DesktopDesign.palette
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.subtleSurface.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textSecondary,
+            modifier = Modifier.widthIn(min = 84.dp),
+        )
+        Text(
+            text = value,
+            fontSize = 12.5.sp,
+            color = palette.textPrimary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
