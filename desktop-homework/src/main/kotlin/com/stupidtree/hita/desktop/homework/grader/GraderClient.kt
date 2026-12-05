@@ -255,6 +255,6 @@ class GraderClient(
         GraderSessionPolicy.sessionCookie(cookieHeader)
             ?: throw HomeworkException(
                 HomeworkErrorCode.AUTH_EXPIRED,
-                "Grader Cookie 格式无效：仅接受合法的 sessionid=<值>（不含控制字符或空格）",
+                "Grader Cookie 格式无效：请粘贴 sessionid 的值或 sessionid=<值>（不含控制字符或空格）",
             )
 }
