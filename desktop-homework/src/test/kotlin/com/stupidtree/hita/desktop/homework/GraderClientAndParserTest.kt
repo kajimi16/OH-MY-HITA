@@ -38,10 +38,31 @@ class GraderClientAndParserTest {
             "sessionid=test-session-abc123",
             GraderSessionPolicy.sessionCookie("csrftoken=xyz; sessionid=test-session-abc123; theme=dark"),
         )
+        assertEquals(
+            "sessionid=test-session-abc123",
+            GraderSessionPolicy.sessionCookie("test-session-abc123"),
+        )
+        assertEquals(
+            "sessionid=oxWUSo73yvlGxElQ/DRbtv==", // pii-ok: synthetic fixture
+            GraderSessionPolicy.sessionCookie("oxWUSo73yvlGxElQ/DRbtv=="), // pii-ok: synthetic fixture
+        )
+        assertEquals(
+            "sessionid=abc123==",
+            GraderSessionPolicy.sessionCookie("Cookie: sessionid=abc123=="),
+        )
+        assertEquals(
+            "sessionid=abc123",
+            GraderSessionPolicy.sessionCookie("Set-Cookie: sessionid=abc123; HttpOnly; Path=/"),
+        )
+        assertEquals(
+            "sessionid=abc123",
+            GraderSessionPolicy.sessionCookie("sessionid=\"abc123\""),
+        )
         assertNull(GraderSessionPolicy.sessionCookie("csrftoken=xyz"))
         assertNull(GraderSessionPolicy.sessionCookie("sessionid=a; sessionid=b"))
         assertNull(GraderSessionPolicy.sessionCookie("sessionid=bad value"))
         assertNull(GraderSessionPolicy.sessionCookie("sessionid=bad\"quote"))
+        assertNull(GraderSessionPolicy.sessionCookie("sessionid=\"\""))
         assertNull(GraderSessionPolicy.sessionCookie("sessionid=ok\r\nX-Injected: 1"))
         assertNull(GraderSessionPolicy.sessionCookie(""))
     }

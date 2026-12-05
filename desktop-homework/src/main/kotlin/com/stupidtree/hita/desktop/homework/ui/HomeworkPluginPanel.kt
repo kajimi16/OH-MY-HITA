@@ -380,14 +380,14 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                         }
                     } else {
                         Text(
-                            "请先在浏览器登录 https://grader.hitsz.edu.cn，复制包含 sessionid=... 的 Cookie 值粘贴到下方。凭据仅保存在插件私有目录且限制权限。",
+                            "请先在浏览器登录 https://grader.hitsz.edu.cn，复制 sessionid 的值，或粘贴 sessionid=... / Cookie: sessionid=... 到下方。凭据仅保存在插件私有目录且限制权限。",
                             style = MaterialTheme.typography.caption,
                             color = mutedColor,
                         )
                         OutlinedTextField(
                             value = graderCookieInput,
                             onValueChange = { graderCookieInput = it },
-                            label = { Text("Grader Cookie（sessionid=...）") },
+                            label = { Text("Grader sessionid 或 Cookie（sessionid=...）") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),

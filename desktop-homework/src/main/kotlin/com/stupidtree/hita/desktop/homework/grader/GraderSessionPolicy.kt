@@ -11,10 +11,46 @@ object GraderSessionPolicy {
     fun sessionCookie(header: String): String? {
         if (header.isEmpty()) return null
         if (header.any { it.code < 0x20 || it.code > 0x7e }) return null
-        val matches = header.split(';')
+        var normalized = header.trim()
+        val lower = normalized.lowercase()
+        normalized = when {
+            lower.startsWith("set-cookie:") -> normalized.substring("set-cookie:".length).trim()
+            lower.startsWith("cookie:") -> normalized.substring("cookie:".length).trim()
+            else -> normalized
+        }
+        if (normalized.isEmpty()) return null
+
+        val segments = normalized.split(';')
             .map { it.trim() }
-            .filter { it.substringBefore('=') == "sessionid" }
-        val value = matches.singleOrNull()?.substringAfter('=', "") ?: return null
+            .filter { it.isNotEmpty() }
+        if (segments.isEmpty()) return null
+
+        val matches = segments.filter { seg ->
+            val eq = seg.indexOf('=')
+            eq > 0 && seg.substring(0, eq).trim() == "sessionid"
+        }
+
+        val rawValue = when {
+            matches.size > 1 -> return null
+            matches.size == 1 -> matches.single().substringAfter('=', "").trim()
+            segments.size == 1 -> {
+                val candidate = segments.single()
+                val withoutPadding = candidate.trimEnd('=')
+                val paddingLen = candidate.length - withoutPadding.length
+                if (withoutPadding.isNotEmpty() && !withoutPadding.contains('=') && paddingLen <= 2) {
+                    candidate
+                } else {
+                    return null
+                }
+            }
+            else -> return null
+        }
+
+        val value = if (rawValue.length >= 2 && rawValue.startsWith('"') && rawValue.endsWith('"')) {
+            rawValue.substring(1, rawValue.length - 1)
+        } else {
+            rawValue
+        }
         if (value.isEmpty() || value.any { it == '"' || it == ',' || it == ';' || it == '\\' || it == ' ' }) {
             return null
         }
