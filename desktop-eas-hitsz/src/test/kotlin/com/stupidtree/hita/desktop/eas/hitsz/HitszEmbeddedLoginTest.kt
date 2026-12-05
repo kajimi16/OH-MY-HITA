@@ -84,7 +84,23 @@ class HitszEmbeddedLoginTest {
         val cookies = (result as EmbeddedLoginResult.Completed).cookies
         assertEquals(mapOf("JSESSIONID" to "fixture-sid-1", "route" to "fixture-route-1"), cookies) // pii-ok: synthetic fixture
         assertEquals(setOf(HitszEasPolicy.DIRECT_HOST), capturedRequest?.targetHosts)
-        assertEquals(setOf("JSESSIONID", "route"), capturedRequest?.requiredCookieNames)
+        assertTrue(capturedRequest?.allowHttpTargetLanding == true)
+        assertTrue(capturedRequest?.requiredCookieAnyOf?.contains(setOf("SESSION")) == true)
+
+        val sessionService = object : DesktopWebLoginService {
+            override val available: Boolean = true
+            override fun login(request: DesktopWebLoginRequest): DesktopWebLoginResult =
+                DesktopWebLoginResult.Completed(
+                    cookies = mapOf("SESSION" to "fixture-direct-spring-session"), // pii-ok: synthetic fixture
+                    finalUrl = "http://jw.hitsz.edu.cn/authentication/main",
+                )
+        }
+        val directSessionResult = HostWebLoginHitszEmbeddedLogin(sessionService).open(HitszEasEndpointMode.DIRECT)
+        assertTrue(directSessionResult is EmbeddedLoginResult.Completed)
+        assertEquals(
+            mapOf("SESSION" to "fixture-direct-spring-session"), // pii-ok: synthetic fixture
+            (directSessionResult as EmbeddedLoginResult.Completed).cookies,
+        )
 
         val composite = CompositeHitszEmbeddedLogin(listOf(adapter))
         assertTrue(composite.available)

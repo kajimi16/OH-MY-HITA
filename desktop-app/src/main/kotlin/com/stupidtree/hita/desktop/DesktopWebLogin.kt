@@ -144,7 +144,9 @@ internal object ChromiumBrowserLocator {
 internal object DesktopWebLoginPolicy {
 
     fun validateRequest(request: DesktopWebLoginRequest): String? {
-        if (request.requiredCookieNames.isEmpty()) {
+        val hasRequired = request.requiredCookieNames.isNotEmpty() ||
+            request.requiredCookieAnyOf.any { group -> group.any { it.isNotBlank() } }
+        if (!hasRequired) {
             return "登录请求未指定必需的 Cookie 键名"
         }
         if (request.targetHosts.isEmpty() || request.targetHosts.any { it.isBlank() }) {
@@ -172,6 +174,9 @@ internal object DesktopWebLoginPolicy {
         val host = uri.host?.lowercase() ?: return false
         val validScheme = if (request.allowLoopbackForTesting && host == "127.0.0.1") {
             scheme == "http" || scheme == "https"
+        } else if (request.allowHttpTargetLanding) {
+            (scheme == "https" && (uri.port == -1 || uri.port == 443)) ||
+                (scheme == "http" && (uri.port == -1 || uri.port == 80))
         } else {
             scheme == "https" && (uri.port == -1 || uri.port == 443)
         }
@@ -230,9 +235,17 @@ internal object DesktopWebLoginPolicy {
             collected[name] = value
         }
 
-        val required = request.requiredCookieNames.map { it.trim() }.filter { it.isNotEmpty() }
-        if (required.any { collected[it].isNullOrEmpty() }) {
-            return null
+        val anyOfGroups = request.requiredCookieAnyOf
+            .map { group -> group.map { it.trim() }.filter { it.isNotEmpty() }.toSet() }
+            .filter { it.isNotEmpty() }
+        if (anyOfGroups.isNotEmpty()) {
+            val matchedGroup = anyOfGroups.any { group -> group.all { !collected[it].isNullOrEmpty() } }
+            if (!matchedGroup) return null
+        } else {
+            val required = request.requiredCookieNames.map { it.trim() }.filter { it.isNotEmpty() }
+            if (required.isEmpty() || required.any { collected[it].isNullOrEmpty() }) {
+                return null
+            }
         }
         return collected
     }
@@ -358,6 +371,8 @@ internal class HostDesktopWebLoginService(
             val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
             var sawPageTarget = false
             var emptyPageStreak = 0
+            var lastLoggedPageLocation: String? = null
+            var lastLoggedCookieKeys: String? = null
 
             while (System.nanoTime() < deadlineNanos) {
                 if (cancelledFlag.get() || closed.get()) {
@@ -395,6 +410,11 @@ internal class HostDesktopWebLoginService(
                 }
 
                 for (target in pageTargets) {
+                    val safeLoc = safeHostAndPath(target.url)
+                    if (safeLoc != null && safeLoc != lastLoggedPageLocation) {
+                        lastLoggedPageLocation = safeLoc
+                        logger.info("web login navigated ($safeLoc)")
+                    }
                     if (!DesktopWebLoginPolicy.isMatchingTargetUrl(target.url, request)) continue
                     val rawCookies = fetchCookiesForTarget(
                         port = debugPort,
@@ -412,6 +432,12 @@ internal class HostDesktopWebLoginService(
                                 cookies = validCookies,
                                 finalUrl = target.url,
                             )
+                        } else {
+                            val seenKeys = rawCookies.map { "${it.domain}:${it.name}" }.sorted().distinct().joinToString(",")
+                            if (seenKeys != lastLoggedCookieKeys) {
+                                lastLoggedCookieKeys = seenKeys
+                                logger.info("web login target matched ($safeLoc), waiting for session cookies; seenKeys=[$seenKeys]")
+                            }
                         }
                     }
                 }
@@ -672,6 +698,15 @@ internal class HostDesktopWebLoginService(
 
     private fun safeHost(url: String): String =
         runCatching { URI(url).host.orEmpty() }.getOrDefault("")
+
+    private fun safeHostAndPath(url: String): String? = runCatching {
+        val uri = URI(url)
+        val scheme = uri.scheme?.lowercase() ?: return@runCatching null
+        if (scheme != "http" && scheme != "https") return@runCatching null
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: return@runCatching null
+        val path = uri.path?.takeIf { it.isNotEmpty() } ?: "/"
+        "$scheme://$host$path"
+    }.getOrNull()
 
     private companion object {
         private const val POLL_INTERVAL_MILLIS = 300L

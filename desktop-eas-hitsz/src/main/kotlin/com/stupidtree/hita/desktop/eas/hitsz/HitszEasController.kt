@@ -249,8 +249,8 @@ class HitszEasController(
                 is EmbeddedLoginResult.Completed -> {
                     if (closed.get()) return@runAsync
                     val cookies = HitszCookieSanitizer.validateMap(result.cookies)
-                    if (!EmbeddedLoginDecoder.hasSession(mode, cookies) ||
-                        !cookies.keys.all(EmbeddedLoginDecoder.allowedCookies(mode)::contains)) {
+                    if (!HostWebLoginHitszEmbeddedLogin.hasSession(mode, cookies) ||
+                        !cookies.keys.all(HostWebLoginHitszEmbeddedLogin.allowedCookies(mode)::contains)) {
                         throw HitszEasException.InvalidCookie("未收到有效的教务会话，请改用系统浏览器。")
                     }
                     updateState { it.copy(busyMessage = "正在验证深圳教务会话并拉取学期列表…") }

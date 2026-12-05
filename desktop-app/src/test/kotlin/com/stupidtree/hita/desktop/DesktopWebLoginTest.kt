@@ -140,6 +140,43 @@ class DesktopWebLoginTest {
     }
 
     @Test
+    fun policySupportsAnyOfCookieGroupsAndOptionalHttpLanding() {
+        val request = DesktopWebLoginRequest(
+            title = "深圳教务",
+            entryUrl = "https://ids.hit.edu.cn/authserver/login?service=https%3A%2F%2Fjw.hitsz.edu.cn%2FcasLogin",
+            targetHosts = setOf("jw.hitsz.edu.cn"),
+            targetPathPrefixes = emptySet(),
+            blockedPathSubstrings = setOf("login", "authserver", "/authentication/require", "caslogin"),
+            cookieDomains = setOf("jw.hitsz.edu.cn"),
+            requiredCookieNames = emptySet(),
+            allowedCookieNames = setOf("SESSION", "JSESSIONID", "route"),
+            requiredCookiePath = "/",
+            requiredCookieAnyOf = listOf(setOf("SESSION"), setOf("JSESSIONID", "route")),
+            allowHttpTargetLanding = true,
+        )
+
+        assertNull(DesktopWebLoginPolicy.validateRequest(request))
+        assertTrue(DesktopWebLoginPolicy.isMatchingTargetUrl("http://jw.hitsz.edu.cn/authentication/main", request))
+        assertTrue(DesktopWebLoginPolicy.isMatchingTargetUrl("http://jw.hitsz.edu.cn/", request))
+        assertFalse(DesktopWebLoginPolicy.isMatchingTargetUrl("http://jw.hitsz.edu.cn/authentication/require", request))
+        assertFalse(DesktopWebLoginPolicy.isMatchingTargetUrl("http://jw.hitsz.edu.cn/casLogin", request))
+
+        val strictHttps = request.copy(allowHttpTargetLanding = false)
+        assertFalse(DesktopWebLoginPolicy.isMatchingTargetUrl("http://jw.hitsz.edu.cn/authentication/main", strictHttps))
+
+        val badEntry = request.copy(entryUrl = "http://ids.hit.edu.cn/authserver/login")
+        assertNotNull(DesktopWebLoginPolicy.validateRequest(badEntry))
+
+        val sessionOnly = DesktopWebLoginPolicy.extractValidCookies(
+            cookies = listOf(
+                CdpCookie("SESSION", "fixture-spring-sid-1", "jw.hitsz.edu.cn", "/", -1.0, false, true), // pii-ok: synthetic fixture
+            ),
+            request = request,
+        )
+        assertEquals(mapOf("SESSION" to "fixture-spring-sid-1"), sessionOnly) // pii-ok: synthetic fixture
+    }
+
+    @Test
     fun browserLocatorHonorsOverridePathWhenExecutable() {
         val fakeBrowser = temp.newFile("custom-edge.exe").apply {
             setExecutable(true)

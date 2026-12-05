@@ -27,6 +27,8 @@ data class DesktopWebLoginRequest(
     val windowWidth: Int = 960,
     val windowHeight: Int = 720,
     val allowLoopbackForTesting: Boolean = false,
+    val requiredCookieAnyOf: List<Set<String>> = emptyList(),
+    val allowHttpTargetLanding: Boolean = false,
 )
 
 /** 宿主独立浏览器登录弹窗结果。 */

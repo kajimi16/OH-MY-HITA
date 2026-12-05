@@ -115,7 +115,8 @@ class ScoreAutoLoginTest {
             override val browserName: String = "Microsoft Edge"
             override fun login(request: DesktopWebLoginRequest): DesktopWebLoginResult {
                 assertEquals(setOf(ScorePolicy.DIRECT_HOST), request.targetHosts)
-                assertEquals(setOf("JSESSIONID", "route"), request.requiredCookieNames)
+                assertTrue(request.allowHttpTargetLanding)
+                assertTrue(request.requiredCookieAnyOf.contains(setOf("SESSION")))
                 return nextResult
             }
         }

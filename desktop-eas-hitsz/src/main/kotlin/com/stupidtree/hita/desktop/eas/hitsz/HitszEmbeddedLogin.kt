@@ -31,11 +31,11 @@ internal class HostWebLoginHitszEmbeddedLogin(
         if (!available) return EmbeddedLoginResult.Unavailable
         return when (val result = service.login(buildRequest(mode))) {
             is DesktopWebLoginResult.Completed -> {
-                val allowed = EmbeddedLoginDecoder.allowedCookies(mode)
+                val allowed = allowedCookies(mode)
                 val clean = runCatching {
                     HitszCookieSanitizer.validateMap(result.cookies.filterKeys(allowed::contains))
                 }.getOrNull() ?: return EmbeddedLoginResult.Failed
-                if (!EmbeddedLoginDecoder.hasSession(mode, clean)) {
+                if (!hasSession(mode, clean)) {
                     EmbeddedLoginResult.Failed
                 } else {
                     EmbeddedLoginResult.Completed(clean)
@@ -52,41 +52,51 @@ internal class HostWebLoginHitszEmbeddedLogin(
     }
 
     companion object {
+        fun allowedCookies(mode: HitszEasEndpointMode): Set<String> = when (mode) {
+            HitszEasEndpointMode.DIRECT -> setOf("SESSION", "JSESSIONID", "route")
+            HitszEasEndpointMode.PROXY -> setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid")
+        }
+
+        fun hasSession(mode: HitszEasEndpointMode, cookies: Map<String, String>): Boolean = when (mode) {
+            HitszEasEndpointMode.DIRECT ->
+                !cookies["SESSION"].isNullOrBlank() || !cookies["JSESSIONID"].isNullOrBlank()
+            HitszEasEndpointMode.PROXY ->
+                !cookies["SESSION"].isNullOrBlank()
+        }
+
         fun buildRequest(mode: HitszEasEndpointMode): DesktopWebLoginRequest = when (mode) {
             HitszEasEndpointMode.DIRECT -> DesktopWebLoginRequest(
                 title = "深圳教务 · 一键登录",
                 entryUrl = HitszEasPolicy.CAS_DIRECT_LOGIN_URL,
                 targetHosts = setOf(HitszEasPolicy.DIRECT_HOST),
-                targetPathPrefixes = TARGET_PATH_PREFIXES,
+                targetPathPrefixes = emptySet(),
                 blockedPathSubstrings = BLOCKED_PATHS,
                 cookieDomains = setOf(HitszEasPolicy.DIRECT_HOST),
-                requiredCookieNames = setOf("JSESSIONID", "route"),
-                allowedCookieNames = setOf("JSESSIONID", "route"),
+                requiredCookieNames = emptySet(),
+                allowedCookieNames = allowedCookies(HitszEasEndpointMode.DIRECT),
                 requiredCookiePath = "/",
                 requireSecureCookies = false,
+                requiredCookieAnyOf = listOf(
+                    setOf("SESSION"),
+                    setOf("JSESSIONID", "route"),
+                    setOf("JSESSIONID"),
+                ),
+                allowHttpTargetLanding = true,
             )
 
             HitszEasEndpointMode.PROXY -> DesktopWebLoginRequest(
                 title = "深圳教务（校外代理）· 一键登录",
                 entryUrl = HitszEasPolicy.PROXY_LOGIN_URL,
                 targetHosts = setOf(HitszEasPolicy.PROXY_HOST),
-                targetPathPrefixes = TARGET_PATH_PREFIXES,
+                targetPathPrefixes = emptySet(),
                 blockedPathSubstrings = BLOCKED_PATHS,
-                cookieDomains = setOf(HitszEasPolicy.PROXY_HOST),
+                cookieDomains = setOf(HitszEasPolicy.PROXY_HOST, "hitsz.edu.cn"),
                 requiredCookieNames = setOf("SESSION"),
-                allowedCookieNames = setOf("SESSION"),
-                requiredCookiePath = "/",
+                allowedCookieNames = allowedCookies(HitszEasEndpointMode.PROXY),
+                requiredCookiePath = null,
                 requireSecureCookies = false,
             )
         }
-
-        private val TARGET_PATH_PREFIXES = setOf(
-            "/authentication/main",
-            "/student_index",
-            "/user/me",
-            "/xszykb",
-            "/xsxk",
-        )
 
         private val BLOCKED_PATHS = setOf(
             "login",
@@ -94,6 +104,8 @@ internal class HostWebLoginHitszEmbeddedLogin(
             "/portal",
             "/authentication/require",
             "/trust",
+            "caslogin",
+            "/logout",
         )
     }
 }

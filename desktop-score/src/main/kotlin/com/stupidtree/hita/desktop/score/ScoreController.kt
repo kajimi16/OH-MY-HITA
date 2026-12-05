@@ -260,7 +260,7 @@ class ScoreController(
                     if (closed.get()) return@runAsync
                     val clean = ScoreCookieSanitizer.validateMap(result.cookies)
                     updateState { it.copy(busyMessage = "正在验证教务会话并拉取学期与成绩…") }
-                    verifyAndSyncFromCookies(clean, mode)
+                    verifyAndSyncFromCookies(clean, mode, baseUrlOverride = mode.baseUrl)
                 }
                 DesktopWebLoginResult.Cancelled -> updateState { it.copy(infoMessage = "已取消独立窗口登录。") }
                 is DesktopWebLoginResult.Unavailable -> updateState {
@@ -727,25 +727,31 @@ class ScoreController(
             title = "成绩与 GPA · 一键登录深圳教务",
             entryUrl = ScorePolicy.CAS_DIRECT_LOGIN_URL,
             targetHosts = setOf(ScorePolicy.DIRECT_HOST),
-            targetPathPrefixes = setOf("/authentication/main", "/student_index", "/user/me", "/xszykb", "/xsxk"),
-            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust"),
+            targetPathPrefixes = emptySet(),
+            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust", "caslogin", "/logout"),
             cookieDomains = setOf(ScorePolicy.DIRECT_HOST),
-            requiredCookieNames = setOf("JSESSIONID", "route"),
-            allowedCookieNames = setOf("JSESSIONID", "route"),
+            requiredCookieNames = emptySet(),
+            allowedCookieNames = setOf("SESSION", "JSESSIONID", "route"),
             requiredCookiePath = "/",
             requireSecureCookies = false,
+            requiredCookieAnyOf = listOf(
+                setOf("SESSION"),
+                setOf("JSESSIONID", "route"),
+                setOf("JSESSIONID"),
+            ),
+            allowHttpTargetLanding = true,
         )
 
         ScoreEndpointMode.PROXY -> DesktopWebLoginRequest(
             title = "成绩与 GPA（校外代理）· 一键登录",
             entryUrl = ScorePolicy.PROXY_LOGIN_URL,
             targetHosts = setOf(ScorePolicy.PROXY_HOST),
-            targetPathPrefixes = setOf("/authentication/main", "/student_index", "/user/me", "/xszykb", "/xsxk"),
-            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust"),
-            cookieDomains = setOf(ScorePolicy.PROXY_HOST),
+            targetPathPrefixes = emptySet(),
+            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust", "caslogin", "/logout"),
+            cookieDomains = setOf(ScorePolicy.PROXY_HOST, "hitsz.edu.cn"),
             requiredCookieNames = setOf("SESSION"),
-            allowedCookieNames = setOf("SESSION"),
-            requiredCookiePath = "/",
+            allowedCookieNames = setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid"),
+            requiredCookiePath = null,
             requireSecureCookies = false,
         )
     }
