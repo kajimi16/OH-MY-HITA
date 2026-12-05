@@ -596,7 +596,7 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
             getString(R.string.title_plugin),
             R.drawable.ic_nav_plugin,
         ) {
-            com.stupidtree.hitax.market.FragmentPluginMarket()
+            com.stupidtree.hitax.market.FragmentPluginMarket.embedded()
         }
         host.tabs.entries()
             .filterNot { it.id in baseTabIds }
@@ -715,6 +715,10 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
     }
 
     private fun showHeaderFor(position: Int) {
+        // 嵌入市场保留自己的标题和操作菜单，宿主工具栏不再叠一层标题。
+        val embeddedMarket = pages.getOrNull(position)?.id == R.id.navigation_plugin
+        binding.toolbar.visibility = if (embeddedMarket) GONE else VISIBLE
+        if (embeddedMarket) return
         if (layoutMode) {
             // 布局模式下页面自带标题，宿主只保留一个通用 header 显示当前页名
             listOf(
