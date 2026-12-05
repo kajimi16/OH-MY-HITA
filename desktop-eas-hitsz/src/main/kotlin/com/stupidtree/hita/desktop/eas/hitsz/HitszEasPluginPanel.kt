@@ -200,17 +200,42 @@ internal fun HitszEasPluginPanel(
                     )
                 }
                 Text(
-                    text = "服务通道：${uiState.connectedBaseUrl ?: uiState.endpointMode.baseUrl}" +
+                    text = "服务通道：${if (uiState.usingMobileToken) "移动教务直连（${uiState.connectedBaseUrl ?: HitszEasPolicy.MOBILE_BASE_URL}）" else uiState.connectedBaseUrl ?: uiState.endpointMode.baseUrl}" +
                         (uiState.verifiedAtText?.let { " · 上次校验：$it" } ?: ""),
                     style = MaterialTheme.typography.caption,
                     color = mutedColor,
                 )
+                if (!uiState.usingMobileToken) {
+                    Text(
+                        text = "当前为旧版网页 Cookie 会话；若刷新学期返回 HTTP 404，请点击下方「切换学号密码登录」使用移动教务直连接口。",
+                        style = MaterialTheme.typography.body2,
+                        color = mutedColor,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { controller.refreshSessionAndTerms() },
-                        enabled = !uiState.busy,
-                    ) {
-                        Text("刷新状态 / 学期")
+                    if (uiState.usingMobileToken) {
+                        Button(
+                            onClick = { controller.refreshSessionAndTerms() },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text("刷新状态 / 学期")
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                cookieInput = ""
+                                controller.switchToCredentialLogin()
+                            },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text("切换学号密码登录")
+                        }
+                        OutlinedButton(
+                            onClick = { controller.refreshSessionAndTerms() },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text("刷新状态 / 学期")
+                        }
                     }
                     OutlinedButton(
                         onClick = {

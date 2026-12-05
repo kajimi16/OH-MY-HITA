@@ -327,4 +327,77 @@ class HitszEmbeddedLoginTest {
             }
         }
     }
+
+    @Test fun refreshLegacyCookie404RevealsCredentialLoginAndSwitchClearsSession() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        try {
+            server.createContext("/UserManager/queryxsxx") { exchange ->
+                val body = """{"content":{"xm":"测试学生","xh":"24000001","yxmc":"计算机学院"}}""".toByteArray()
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+            }
+            server.createContext("/component/queryxnxqlist") { exchange ->
+                exchange.sendResponseHeaders(404, 0)
+                exchange.responseBody.close()
+            }
+            server.start()
+
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val dir = temp.newFolder("eas-legacy-404")
+            val store = HitszSessionStore(dir, extraAllowedHosts = setOf("127.0.0.1"))
+            store.save(
+                HitszEasSession(
+                    baseUrl = baseUrl,
+                    cookies = linkedMapOf("SESSION" to "fixture-legacy-sid"), // pii-ok: synthetic fixture
+                    verifiedAtMillis = 1_700_000_000_000L,
+                    accessToken = null,
+                ),
+            )
+            val directExecutor = object : AbstractExecutorService() {
+                override fun shutdown() {}
+                override fun shutdownNow(): List<Runnable> = emptyList()
+                override fun isShutdown(): Boolean = false
+                override fun isTerminated(): Boolean = false
+                override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+                override fun execute(command: Runnable) {
+                    command.run()
+                }
+            }
+            val logger = object : DesktopLogger {
+                override fun info(message: String) {}
+                override fun warn(message: String, error: Throwable?) {}
+                override fun error(message: String, error: Throwable?) {}
+            }
+            val controller = HitszEasController(
+                client = HitszEasClient(extraAllowedHosts = setOf("127.0.0.1")),
+                sessionStore = store,
+                importerProvider = { null },
+                logger = logger,
+                executor = directExecutor,
+            )
+            try {
+                assertTrue(controller.currentState().loggedIn)
+                assertFalse(controller.currentState().sessionExpired)
+                assertFalse(controller.currentState().usingMobileToken)
+
+                controller.refreshSessionAndTerms()
+
+                assertTrue(controller.currentState().sessionExpired)
+                val err = controller.currentState().errorMessage.orEmpty()
+                assertTrue("Expected HTTP 404 hint, got: $err", err.contains("HTTP 404"))
+                assertTrue("Expected 学号 hint, got: $err", err.contains("学号"))
+
+                controller.switchToCredentialLogin()
+
+                assertFalse(controller.currentState().loggedIn)
+                assertFalse(controller.currentState().sessionExpired)
+                assertFalse(controller.currentState().usingMobileToken)
+                assertNull(store.load())
+            } finally {
+                controller.close()
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
 }
