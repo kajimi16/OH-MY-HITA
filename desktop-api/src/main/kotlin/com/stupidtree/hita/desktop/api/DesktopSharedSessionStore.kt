@@ -19,11 +19,12 @@ class DesktopSharedSession(
     cookies: Map<String, String>,
     val sourcePluginId: String,
     val updatedAtMillis: Long = System.currentTimeMillis(),
+    val accessToken: String? = null,
 ) {
     val cookies: Map<String, String> = LinkedHashMap(cookies)
 
     override fun toString(): String =
-        "DesktopSharedSession(scope=$scope, baseUrl=$baseUrl, cookieKeys=${cookies.keys.sorted()}, source=$sourcePluginId)"
+        "DesktopSharedSession(scope=$scope, baseUrl=$baseUrl, cookieKeys=${cookies.keys.sorted()}, hasAccessToken=${!accessToken.isNullOrBlank()}, source=$sourcePluginId)"
 }
 
 /**

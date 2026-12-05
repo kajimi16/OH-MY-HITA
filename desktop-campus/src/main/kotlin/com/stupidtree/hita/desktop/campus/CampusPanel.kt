@@ -9,6 +9,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
@@ -34,9 +36,30 @@ internal fun CampusPanel(
     backend: CampusBackend,
     today: LocalDate = LocalDate.now(campusZone),
     webLogin: DesktopWebLoginService? = null,
+    sharedSessions: DesktopSharedSessionStore? = null,
 ) {
     var panel by remember { mutableStateOf(Panel.ROOM) }
-    var access by remember { mutableStateOf(QueryAccess()) }
+    var access by remember {
+        val initialEas = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)?.accessToken.orEmpty()
+        mutableStateOf(QueryAccess(eas = initialEas))
+    }
+    DisposableEffect(sharedSessions) {
+        if (sharedSessions == null) {
+            onDispose {}
+        } else {
+            val unsub = sharedSessions.addListener(DesktopSharedSessionScopes.HITSZ_EAS) { session ->
+                val token = session?.accessToken.orEmpty()
+                javax.swing.SwingUtilities.invokeLater {
+                    if (token.isNotBlank()) {
+                        access = QueryAccess(token, access.portal, access.gateway)
+                    } else if (session == null && access.eas.isNotBlank()) {
+                        access = QueryAccess("", access.portal, access.gateway)
+                    }
+                }
+            }
+            onDispose { unsub() }
+        }
+    }
     var showAccess by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val errors = remember { mutableStateMapOf<Panel, String>() }

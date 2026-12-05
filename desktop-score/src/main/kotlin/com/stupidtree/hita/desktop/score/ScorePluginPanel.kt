@@ -53,10 +53,13 @@ internal fun ScorePluginPanel(
     apiVersion: Int,
 ) {
     var uiState by remember(controller) { mutableStateOf(controller.currentState()) }
+    var usernameInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var revealPassword by remember { mutableStateOf(false) }
     var cookieInput by remember { mutableStateOf("") }
     var revealCookie by remember { mutableStateOf(false) }
     var showConnectionForm by remember { mutableStateOf(false) }
-    var showManualCookie by remember(controller) { mutableStateOf(!controller.webLoginAvailable) }
+    var showManualCookie by remember(controller) { mutableStateOf(false) }
     var showJsonImportBox by remember { mutableStateOf(false) }
     var jsonFixtureInput by remember { mutableStateOf("") }
 
@@ -159,13 +162,11 @@ internal fun ScorePluginPanel(
                             Text("退出并清除凭据")
                         }
                     } else {
-                        if (controller.webLoginAvailable) {
-                            Button(
-                                onClick = { controller.openAutoLogin() },
-                                enabled = !uiState.busy,
-                            ) {
-                                Text("一键弹窗登录教务")
-                            }
+                        Button(
+                            onClick = { showConnectionForm = !showConnectionForm },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text(if (showConnectionForm) "收起登录面板" else "学号密码登录")
                         }
                         if (uiState.sharedSessionAvailable) {
                             OutlinedButton(
@@ -175,11 +176,13 @@ internal fun ScorePluginPanel(
                                 Text("复用教务会话")
                             }
                         }
-                        OutlinedButton(
-                            onClick = { showConnectionForm = !showConnectionForm },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text(if (showConnectionForm) "收起手动连接" else "通道与 Cookie")
+                        if (controller.webLoginAvailable) {
+                            OutlinedButton(
+                                onClick = { controller.openAutoLogin() },
+                                enabled = !uiState.busy,
+                            ) {
+                                Text("网页弹窗登录")
+                            }
                         }
                         OutlinedButton(
                             onClick = { controller.loadDemoDataset() },
@@ -232,56 +235,87 @@ internal fun ScorePluginPanel(
 
                 if ((!uiState.loggedIn || uiState.sessionExpired) && (showConnectionForm || uiState.scoresByTerm.isEmpty())) {
                     Divider(color = borderColor)
-                    val browserHint = controller.webLoginBrowserName?.let { "（$it）" }.orEmpty()
                     Text(
-                        text = if (controller.webLoginAvailable) {
-                            "推荐点击「一键弹窗登录教务」$browserHint：在独立隔离窗口完成统一认证后，自动捕获教务会话并同步成绩。"
-                        } else {
-                            "通过系统浏览器完成深圳统一身份认证后，复制教务页面请求头中的 Cookie 粘贴至下方；凭据仅加密权限保存于插件目录。"
-                        },
+                        text = "推荐直接用学号和统一身份认证密码登录移动教务接口（一次登录，自动同步「深圳教务」「成绩」「空教室」；密码绝不落盘）。",
                         style = MaterialTheme.typography.caption,
                         color = mutedColor,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (mode in ScoreEndpointMode.entries) {
-                            FilterChip(
-                                label = mode.label,
-                                selected = uiState.endpointMode == mode,
-                                activeColor = primaryColor,
-                                borderColor = borderColor,
-                                surfaceColor = surfaceColor,
-                                textColor = onSurface,
-                                enabled = !uiState.busy,
-                                onClick = { controller.selectEndpointMode(mode) },
-                            )
-                        }
+                        OutlinedTextField(
+                            value = usernameInput,
+                            onValueChange = { usernameInput = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            enabled = !uiState.busy,
+                            label = { Text("学号") },
+                        )
+                        OutlinedTextField(
+                            value = passwordInput,
+                            onValueChange = { passwordInput = it },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            enabled = !uiState.busy,
+                            label = { Text("统一身份认证密码") },
+                            visualTransformation = if (revealPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        )
                     }
-                    if (controller.webLoginAvailable) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { controller.openAutoLogin() },
-                                enabled = !uiState.busy,
-                            ) {
-                                Text("一键弹窗登录并同步成绩")
-                            }
-                            if (uiState.sharedSessionAvailable) {
-                                OutlinedButton(
-                                    onClick = { controller.connectFromSharedSession() },
-                                    enabled = !uiState.busy,
-                                ) {
-                                    Text("复用已登录会话")
-                                }
-                            }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val user = usernameInput
+                                val pass = passwordInput
+                                passwordInput = ""
+                                controller.loginWithCredentials(user, pass)
+                            },
+                            enabled = !uiState.busy && usernameInput.isNotBlank() && passwordInput.isNotBlank(),
+                        ) {
+                            Text("登录并同步成绩")
+                        }
+                        OutlinedButton(
+                            onClick = { revealPassword = !revealPassword },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text(if (revealPassword) "隐藏密码" else "显示密码")
+                        }
+                        if (uiState.sharedSessionAvailable) {
                             OutlinedButton(
-                                onClick = { showManualCookie = !showManualCookie },
+                                onClick = { controller.connectFromSharedSession() },
                                 enabled = !uiState.busy,
                             ) {
-                                Text(if (showManualCookie) "收起手动粘贴" else "手动粘贴 Cookie")
+                                Text("复用已登录会话")
                             }
+                        }
+                        OutlinedButton(
+                            onClick = { showManualCookie = !showManualCookie },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text(if (showManualCookie) "收起网页通道/Cookie" else "网页通道 / Cookie")
                         }
                     }
                     if (showManualCookie) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (mode in ScoreEndpointMode.entries) {
+                                FilterChip(
+                                    label = mode.label,
+                                    selected = uiState.endpointMode == mode,
+                                    activeColor = primaryColor,
+                                    borderColor = borderColor,
+                                    surfaceColor = surfaceColor,
+                                    textColor = onSurface,
+                                    enabled = !uiState.busy,
+                                    onClick = { controller.selectEndpointMode(mode) },
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (controller.webLoginAvailable) {
+                                Button(
+                                    onClick = { controller.openAutoLogin() },
+                                    enabled = !uiState.busy,
+                                ) {
+                                    Text("网页弹窗登录")
+                                }
+                            }
                             OutlinedButton(
                                 onClick = { controller.openBrowserLogin() },
                                 enabled = !uiState.busy,

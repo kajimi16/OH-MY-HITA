@@ -195,6 +195,28 @@ class HitszEasController(
         }
     }
 
+    fun loginWithCredentials(username: String, password: String) {
+        val cleanUser = username.trim()
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            updateState { it.copy(errorMessage = "请输入学号和密码", infoMessage = null) }
+            return
+        }
+        if (closed.get() || state.busy) return
+        loggedOutByUser = false
+        logger.info("logging into HITSZ EAS via mobile LDAP credentials")
+        runAsync("正在登录深圳移动教务并拉取学期列表…") {
+            val loginResult = client.loginWithCredentials(cleanUser, password)
+            if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
+            verifyAndLoadTerms(loginResult.session)
+            val session = currentSession
+            val term = state.selectedTerm
+            if (session != null && term != null && !closed.get()) {
+                updateState { it.copy(busyMessage = "正在加载当前学期课表预览…") }
+                loadTimetablePreview(session, term, null)
+            }
+        }
+    }
+
     fun loginWithCookie(rawCookieInput: String) {
         val cookies = try {
             HitszCookieSanitizer.parseAndValidate(rawCookieInput)
@@ -223,16 +245,24 @@ class HitszEasController(
         }
         if (closed.get() || state.busy) return
         if (!autoTriggered) loggedOutByUser = false
-        val clean = runCatching { HitszCookieSanitizer.validateMap(shared.cookies) }.getOrNull() ?: return
+        val sharedToken = shared.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val clean = if (sharedToken != null) {
+            shared.cookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .associate { (k, v) -> k.trim() to v.trim() }
+        } else {
+            runCatching { HitszCookieSanitizer.validateMap(shared.cookies) }.getOrNull() ?: return
+        }
         val baseUrl = shared.baseUrl.takeIf { it.isNotBlank() }
-            ?: HitszEasPolicy.resolveBaseUrl(clean, state.endpointMode)
+            ?: if (sharedToken != null) HitszEasPolicy.MOBILE_BASE_URL
+            else HitszEasPolicy.resolveBaseUrl(clean, state.endpointMode)
         val mode = if (baseUrl.contains(HitszEasPolicy.PROXY_HOST)) {
             HitszEasEndpointMode.PROXY
         } else {
             HitszEasEndpointMode.DIRECT
         }
         updateState { it.copy(endpointMode = mode) }
-        val candidate = HitszEasSession(baseUrl = baseUrl, cookies = clean)
+        val candidate = HitszEasSession(baseUrl = baseUrl, cookies = clean, accessToken = sharedToken)
         runAsync("正在同步已登录的深圳教务会话…") { verifyAndLoadTerms(candidate) }
     }
 
@@ -519,6 +549,7 @@ class HitszEasController(
                     baseUrl = session.baseUrl,
                     cookies = session.cookies,
                     sourcePluginId = HitszEasDesktopPlugin.PLUGIN_ID,
+                    accessToken = session.accessToken,
                 ),
             )
         }

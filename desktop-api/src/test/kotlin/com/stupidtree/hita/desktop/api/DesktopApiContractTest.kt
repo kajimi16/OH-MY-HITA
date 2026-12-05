@@ -106,8 +106,11 @@ class DesktopApiContractTest {
             baseUrl = "https://jw.hitsz.edu.cn",
             cookies = mapOf("JSESSIONID" to secretValue),
             sourcePluginId = "com.stupidtree.hita.desktop.eas.hitsz",
+            accessToken = "fixture-bearer-secret-999", // pii-ok: synthetic fixture
         )
         assertFalse(session.toString().contains(secretValue))
+        assertFalse(session.toString().contains("fixture-bearer-secret-999"))
+        assertTrue(session.toString().contains("hasAccessToken=true"))
         assertTrue(session.toString().contains("JSESSIONID"))
     }
 }

@@ -33,6 +33,7 @@ data class HitszEasSession(
     val cookies: Map<String, String>,
     val verifiedAtMillis: Long = 0L,
     val profile: HitszStudentProfile? = null,
+    val accessToken: String? = null,
 ) {
     fun withRotatedCookies(rotated: Map<String, String>): HitszEasSession {
         if (rotated.isEmpty()) return this
@@ -41,9 +42,9 @@ data class HitszEasSession(
         return copy(cookies = merged)
     }
 
-    /** 避免默认 toString 意外打印 Cookie 内容。 */
+    /** 避免默认 toString 意外打印 Cookie 或 Bearer Token 内容。 */
     override fun toString(): String =
-        "HitszEasSession(baseUrl=$baseUrl, cookieKeys=${cookies.keys.sorted()}, verifiedAtMillis=$verifiedAtMillis)"
+        "HitszEasSession(baseUrl=$baseUrl, cookieKeys=${cookies.keys.sorted()}, hasAccessToken=${!accessToken.isNullOrBlank()}, verifiedAtMillis=$verifiedAtMillis)"
 }
 
 /** 教务学生非敏感摘要信息。 */

@@ -28,10 +28,18 @@ class HitszSessionStore(
         val cookies: Map<String, String>? = null,
         val verifiedAtMillis: Long = 0L,
         val profile: HitszStudentProfile? = null,
+        val accessToken: String? = null,
     )
 
     fun save(session: HitszEasSession) {
-        val cleanCookies = HitszCookieSanitizer.validateMap(session.cookies)
+        val token = session.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanCookies = if (token != null) {
+            session.cookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .associate { (k, v) -> k.trim() to v.trim() }
+        } else {
+            HitszCookieSanitizer.validateMap(session.cookies)
+        }
         if (!HitszEasPolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
             throw HitszEasException.Protocol("拒绝保存非法的教务域名会话")
         }
@@ -45,6 +53,7 @@ class HitszSessionStore(
                 cookies = cleanCookies,
                 verifiedAtMillis = session.verifiedAtMillis,
                 profile = session.profile,
+                accessToken = token,
             ),
         )
         val tmp = File(filesDir, "$SESSION_FILE_NAME.tmp")
@@ -71,14 +80,21 @@ class HitszSessionStore(
         val baseUrl = stored.baseUrl?.takeIf {
             HitszEasPolicy.isAllowedEasUrl(it, extraAllowedHosts)
         } ?: return null
-        val cookies = runCatching {
-            HitszCookieSanitizer.validateMap(stored.cookies.orEmpty())
-        }.getOrNull() ?: return null
+        val token = stored.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val rawCookies = stored.cookies.orEmpty()
+        val cookies = if (token != null) {
+            rawCookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .associate { (k, v) -> k.trim() to v.trim() }
+        } else {
+            runCatching { HitszCookieSanitizer.validateMap(rawCookies) }.getOrNull() ?: return null
+        }
         return HitszEasSession(
             baseUrl = baseUrl,
             cookies = cookies,
             verifiedAtMillis = stored.verifiedAtMillis,
             profile = stored.profile,
+            accessToken = token,
         )
     }
 

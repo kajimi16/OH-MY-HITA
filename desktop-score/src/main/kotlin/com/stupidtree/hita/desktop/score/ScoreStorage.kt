@@ -29,10 +29,18 @@ class ScoreStorage(
         val cookies: Map<String, String>? = null,
         val verifiedAtMillis: Long = 0L,
         val profile: ScoreStudentProfile? = null,
+        val accessToken: String? = null,
     )
 
     fun saveSession(session: ScoreSession) {
-        val cleanCookies = ScoreCookieSanitizer.validateMap(session.cookies)
+        val token = session.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanCookies = if (token != null) {
+            session.cookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .associate { (k, v) -> k.trim() to v.trim() }
+        } else {
+            ScoreCookieSanitizer.validateMap(session.cookies)
+        }
         if (!ScorePolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
             throw ScoreException.Protocol("拒绝保存非法的教务域名会话")
         }
@@ -43,6 +51,7 @@ class ScoreStorage(
                 cookies = cleanCookies,
                 verifiedAtMillis = session.verifiedAtMillis,
                 profile = session.profile,
+                accessToken = token,
             ),
         )
         writeOwnerOnlyAtomically(sessionFile, payload)
@@ -56,14 +65,21 @@ class ScoreStorage(
         val baseUrl = stored.baseUrl?.takeIf {
             ScorePolicy.isAllowedEasUrl(it, extraAllowedHosts)
         } ?: return null
-        val cookies = runCatching {
-            ScoreCookieSanitizer.validateMap(stored.cookies.orEmpty())
-        }.getOrNull() ?: return null
+        val token = stored.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val rawCookies = stored.cookies.orEmpty()
+        val cookies = if (token != null) {
+            rawCookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .associate { (k, v) -> k.trim() to v.trim() }
+        } else {
+            runCatching { ScoreCookieSanitizer.validateMap(rawCookies) }.getOrNull() ?: return null
+        }
         return ScoreSession(
             baseUrl = baseUrl,
             cookies = cookies,
             verifiedAtMillis = stored.verifiedAtMillis,
             profile = stored.profile,
+            accessToken = token,
         )
     }
 

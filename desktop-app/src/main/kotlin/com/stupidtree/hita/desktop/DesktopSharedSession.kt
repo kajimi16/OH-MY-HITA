@@ -23,6 +23,7 @@ internal class HostDesktopSharedSessionStore : DesktopSharedSessionStore {
             cookies = session.cookies,
             sourcePluginId = session.sourcePluginId,
             updatedAtMillis = session.updatedAtMillis,
+            accessToken = session.accessToken,
         )
         sessions[session.scope] = copy
         notify(session.scope, copy)

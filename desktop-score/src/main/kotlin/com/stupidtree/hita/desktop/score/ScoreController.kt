@@ -273,26 +273,51 @@ class ScoreController(
         }
     }
 
+    fun loginWithCredentials(username: String, password: String) {
+        val cleanUser = username.trim()
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            updateState { it.copy(errorMessage = "请输入学号和密码", infoMessage = null) }
+            return
+        }
+        if (closed.get() || state.busy) return
+        loggedOutByUser = false
+        logger.info("logging into score plugin via mobile LDAP credentials")
+        runAsync("正在登录深圳移动教务并同步成绩…") {
+            val loginCall = client.loginWithCredentials(cleanUser, password)
+            if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
+            verifyAndSyncFromSession(loginCall.session)
+        }
+    }
+
     fun connectFromSharedSession(autoTriggered: Boolean = false) {
         val shared = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)
         if (shared == null) {
             if (!autoTriggered) {
-                updateState { it.copy(errorMessage = "当前没有可复用的教务会话，请先一键登录。", infoMessage = null) }
+                updateState { it.copy(errorMessage = "当前没有可复用的教务会话，请先登录教务。", infoMessage = null) }
             }
             return
         }
         if (closed.get() || state.busy) return
         if (!autoTriggered) loggedOutByUser = false
-        val clean = runCatching { ScoreCookieSanitizer.validateMap(shared.cookies) }.getOrNull() ?: return
+        val sharedToken = shared.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val clean = if (sharedToken != null) {
+            shared.cookies.entries
+                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+                .associate { (k, v) -> k.trim() to v.trim() }
+        } else {
+            runCatching { ScoreCookieSanitizer.validateMap(shared.cookies) }.getOrNull() ?: return
+        }
         val mode = if (shared.baseUrl.contains(ScorePolicy.PROXY_HOST)) {
             ScoreEndpointMode.PROXY
         } else {
             ScoreEndpointMode.DIRECT
         }
-        val baseUrlOverride = shared.baseUrl.takeIf { it.isNotBlank() }
+        val baseUrl = shared.baseUrl.takeIf { it.isNotBlank() }
+            ?: if (sharedToken != null) ScorePolicy.MOBILE_BASE_URL
+            else ScorePolicy.resolveBaseUrl(clean, mode)
         updateState { it.copy(endpointMode = mode) }
         runAsync("正在复用已连接的深圳教务会话同步成绩…") {
-            verifyAndSyncFromCookies(clean, mode, baseUrlOverride = baseUrlOverride)
+            verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = clean, accessToken = sharedToken))
         }
     }
 
@@ -318,7 +343,10 @@ class ScoreController(
     ) {
         val baseUrl = baseUrlOverride?.takeIf { it.isNotBlank() }
             ?: ScorePolicy.resolveBaseUrl(cookies, preferredMode)
-        val candidate = ScoreSession(baseUrl = baseUrl, cookies = cookies)
+        verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = cookies))
+    }
+
+    private fun verifyAndSyncFromSession(candidate: ScoreSession) {
         val verified = client.verifySession(candidate)
         val termsCall = client.fetchTerms(verified.session)
         var activeSession = termsCall.session
@@ -717,6 +745,7 @@ class ScoreController(
                     baseUrl = session.baseUrl,
                     cookies = session.cookies,
                     sourcePluginId = ScoreDesktopPlugin.PLUGIN_ID,
+                    accessToken = session.accessToken,
                 ),
             )
         }

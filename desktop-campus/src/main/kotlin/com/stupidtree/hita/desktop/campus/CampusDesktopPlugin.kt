@@ -3,6 +3,7 @@ package com.stupidtree.hita.desktop.campus
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 
 class CampusDesktopPlugin : DesktopPlugin {
@@ -16,9 +17,10 @@ class CampusDesktopPlugin : DesktopPlugin {
     override fun install(ctx: DesktopPluginContext) {
         val backend = LiveCampusBackend()
         val loginService = ctx.service(DesktopWebLoginService.KEY)
+        val sharedSessions = ctx.service(DesktopSharedSessionStore.KEY)
         webLogin = loginService
         ctx.panels.registerPanel("$id.panel", displayName, order = 75) {
-            CampusPanel(backend, webLogin = loginService)
+            CampusPanel(backend, webLogin = loginService, sharedSessions = sharedSessions)
         }
     }
 

@@ -8,17 +8,19 @@ import java.net.URI
 object ScorePolicy {
     const val DIRECT_HOST = "jw.hitsz.edu.cn"
     const val PROXY_HOST = "jw-hitsz-edu-cn.hitsz.edu.cn"
+    const val MOBILE_HOST = "mjw.hitsz.edu.cn"
     const val CAS_HOST = "ids.hit.edu.cn"
 
     const val DIRECT_BASE_URL = "https://$DIRECT_HOST"
     const val PROXY_BASE_URL = "https://$PROXY_HOST"
+    const val MOBILE_BASE_URL = "https://$MOBILE_HOST/incoSpringBoot"
 
     const val CAS_DIRECT_LOGIN_URL =
         "https://$CAS_HOST/authserver/login?service=https%3A%2F%2F$DIRECT_HOST%2FcasLogin"
 
     const val PROXY_LOGIN_URL = "$PROXY_BASE_URL/authentication/main"
 
-    val ALLOWED_EAS_HOSTS: Set<String> = setOf(DIRECT_HOST, PROXY_HOST)
+    val ALLOWED_EAS_HOSTS: Set<String> = setOf(DIRECT_HOST, PROXY_HOST, MOBILE_HOST)
     val ALLOWED_LOGIN_HOSTS: Set<String> = setOf(DIRECT_HOST, PROXY_HOST, CAS_HOST)
 
     /** 校验目标 URL 是否属于允许的深圳教务域名（测试可通过 extraAllowedHosts 放行 127.0.0.1）。 */

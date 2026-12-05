@@ -51,9 +51,12 @@ internal fun HitszEasPluginPanel(
     apiVersion: Int,
 ) {
     var uiState by remember(controller) { mutableStateOf(controller.currentState()) }
+    var usernameInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var revealPassword by remember { mutableStateOf(false) }
     var cookieInput by remember { mutableStateOf("") }
     var revealCookie by remember { mutableStateOf(false) }
-    var showManualCookie by remember(controller) { mutableStateOf(!controller.embeddedLoginAvailable) }
+    var showManualCookie by remember(controller) { mutableStateOf(false) }
 
     DisposableEffect(controller) {
         val unsubscribe = controller.addListener { next ->
@@ -222,78 +225,109 @@ internal fun HitszEasPluginPanel(
                 }
             } else {
                 Text(
-                    text = if (controller.embeddedLoginAvailable) {
-                        val browserHint = controller.embeddedLoginBrowserName?.let { "（$it）" }.orEmpty()
-                        "推荐一键弹窗登录$browserHint：进入教务主页后自动抓取会话并加载课表，全程无需手动复制 Cookie。"
-                    } else {
-                        "请在系统浏览器完成统一认证，再手动导入教务会话。"
-                    },
+                    text = "推荐直接用学号和统一身份认证密码登录（移动教务直连接口，登录一次自动同步到「成绩」与「空教室」；密码仅本次鉴权使用，绝不落盘）。",
                     style = MaterialTheme.typography.body2,
                     color = mutedColor,
                 )
 
-                // 直连 / 校外代理通道选择
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (mode in HitszEasEndpointMode.entries) {
-                        val selected = uiState.endpointMode == mode
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    if (selected) primaryColor.copy(alpha = 0.14f) else surfaceColor,
-                                    RoundedCornerShape(6.dp),
-                                )
-                                .border(
-                                    1.dp,
-                                    if (selected) primaryColor else borderColor,
-                                    RoundedCornerShape(6.dp),
-                                )
-                                .clickable(enabled = !uiState.busy) { controller.selectEndpointMode(mode) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = mode.label,
-                                style = MaterialTheme.typography.caption,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) primaryColor else MaterialTheme.colors.onSurface,
-                            )
-                        }
-                    }
+                    OutlinedTextField(
+                        value = usernameInput,
+                        onValueChange = { usernameInput = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        enabled = !uiState.busy,
+                        label = { Text("学号") },
+                    )
+                    OutlinedTextField(
+                        value = passwordInput,
+                        onValueChange = { passwordInput = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        enabled = !uiState.busy,
+                        label = { Text("统一身份认证密码") },
+                        visualTransformation = if (revealPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    )
                 }
 
-                if (controller.embeddedLoginAvailable) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { controller.openEmbeddedLogin() }, enabled = !uiState.busy) {
-                            Text("一键弹窗登录深圳教务")
-                        }
-                        if (uiState.sharedSessionAvailable) {
-                            OutlinedButton(
-                                onClick = { controller.connectFromSharedSession() },
-                                enabled = !uiState.busy,
-                            ) {
-                                Text("复用已登录会话")
-                            }
-                        }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = {
+                            val user = usernameInput
+                            val pass = passwordInput
+                            passwordInput = ""
+                            controller.loginWithCredentials(user, pass)
+                        },
+                        enabled = !uiState.busy && usernameInput.isNotBlank() && passwordInput.isNotBlank(),
+                    ) {
+                        Text("登录深圳教务")
+                    }
+                    OutlinedButton(
+                        onClick = { revealPassword = !revealPassword },
+                        enabled = !uiState.busy,
+                    ) {
+                        Text(if (revealPassword) "隐藏密码" else "显示密码")
+                    }
+                    if (uiState.sharedSessionAvailable) {
                         OutlinedButton(
-                            onClick = { showManualCookie = !showManualCookie },
+                            onClick = { controller.connectFromSharedSession() },
                             enabled = !uiState.busy,
                         ) {
-                            Text(if (showManualCookie) "收起手动粘贴" else "手动粘贴 Cookie")
+                            Text("复用已登录会话")
                         }
                     }
-                    Text(
-                        text = "登录窗使用全新临时隔离目录，绝不读取日常浏览器数据；完成后自动销毁临时会话。",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
-                } else {
-                    Text(
-                        text = "未检测到可用的本地浏览器登录组件，请使用系统浏览器手动导入会话。",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
+                    if (controller.embeddedLoginAvailable) {
+                        OutlinedButton(
+                            onClick = { controller.openEmbeddedLogin() },
+                            enabled = !uiState.busy,
+                        ) {
+                            Text("网页弹窗登录")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showManualCookie = !showManualCookie },
+                        enabled = !uiState.busy,
+                    ) {
+                        Text(if (showManualCookie) "收起网页通道/Cookie" else "网页通道 / Cookie")
+                    }
                 }
 
                 if (showManualCookie) {
+                    Divider(color = borderColor)
+                    Text(
+                        text = "网页通道说明：校内/校外网页接口路径与移动教务不同，如需通过浏览器通道登录请在此切换入口。",
+                        style = MaterialTheme.typography.caption,
+                        color = mutedColor,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (mode in HitszEasEndpointMode.entries) {
+                            val selected = uiState.endpointMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        if (selected) primaryColor.copy(alpha = 0.14f) else surfaceColor,
+                                        RoundedCornerShape(6.dp),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) primaryColor else borderColor,
+                                        RoundedCornerShape(6.dp),
+                                    )
+                                    .clickable(enabled = !uiState.busy) { controller.selectEndpointMode(mode) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    style = MaterialTheme.typography.caption,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) primaryColor else MaterialTheme.colors.onSurface,
+                                )
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { controller.openBrowserLogin() },
@@ -343,6 +377,7 @@ internal fun HitszEasPluginPanel(
                             OutlinedButton(
                                 onClick = {
                                     cookieInput = ""
+                                    passwordInput = ""
                                     controller.logoutAndClearCredentials()
                                 },
                                 enabled = !uiState.busy,

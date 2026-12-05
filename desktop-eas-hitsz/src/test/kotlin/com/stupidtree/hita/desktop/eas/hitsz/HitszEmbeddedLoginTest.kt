@@ -178,6 +178,90 @@ class HitszEmbeddedLoginTest {
         }
     }
 
+    @Test fun mobileLdapLoginSyncsTermsTimetableAndPublishesAccessToken() {
+        val expectedToken = "fixture-mobile-bearer-token-2026" // pii-ok: synthetic fixture
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.executor = Executors.newCachedThreadPool()
+        server.createContext(HitszEasClient.PATH_MOBILE_RSA_INIT) { ex ->
+            ex.responseHeaders.add("Set-Cookie", "route=fixture-route-mjw; Path=/")
+            val body = """{"code":0,"content":"0"}""".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext(HitszEasClient.PATH_MOBILE_RASKEY) { ex ->
+            val body = """{"CLIENT_RSA_EXPONENT":"","CLIENT_RSA_MODULUS":""}""".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext(HitszEasClient.PATH_MOBILE_LDAP) { ex ->
+            val reqText = ex.requestBody.bufferedReader().readText()
+            assertTrue(reqText.contains("username=20990001"))
+            val body = """
+                {
+                  "access_token": "$expectedToken",
+                  "data": {"yhxm": "移动端测试同学", "bmmc": "计算机学院", "pylx": "1"},
+                  "info": {"yhdm": "20990001", "xm": "移动端测试同学"}
+                }
+            """.trimIndent().toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext(HitszEasClient.PATH_MOBILE_TERM_LIST) { ex ->
+            assertEquals("bearer $expectedToken", ex.requestHeaders.getFirst("Authorization"))
+            val body = """{"code":200,"content":[{"XN":"2026-2027","XQ":"1","XNXQMC":"2026-2027秋","SFDQXQ":"1"}]}""".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext(HitszEasClient.PATH_MOBILE_WEEK_TIMETABLE) { ex ->
+            assertEquals("bearer $expectedToken", ex.requestHeaders.getFirst("Authorization"))
+            val reqText = ex.requestBody.bufferedReader().readText()
+            val body = if (reqText.contains(""""zc":"1"""")) {
+                """
+                {
+                  "code": 200,
+                  "content": [
+                    {
+                      "rqList": [{"RQ": "2026-09-07"}],
+                      "kcxxList": [{"XQJ": 1, "KSJC": 1, "JSJC": 2, "KCDM": "CS101", "KBXX": "程序设计与算法\n[王老师]\n[T2-101]"}]
+                    }
+                  ]
+                }
+                """.trimIndent().toByteArray()
+            } else {
+                """{"code":200,"content":[]}""".toByteArray()
+            }
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+
+        try {
+            val baseUrl = "http://127.0.0.1:${server.address.port}"
+            val client = HitszEasClient(extraAllowedHosts = setOf("127.0.0.1"))
+            val login = client.loginWithCredentials("20990001", "fixture-pass", mobileBaseUrl = baseUrl) // pii-ok: synthetic fixture
+            assertEquals("移动端测试同学", login.value.displayName)
+            assertEquals(expectedToken, login.session.accessToken)
+            assertFalse(login.session.toString().contains(expectedToken))
+
+            val dir = temp.newFolder("eas-mobile")
+            val store = HitszSessionStore(dir, extraAllowedHosts = setOf("127.0.0.1"))
+            store.save(login.session)
+            val savedRaw = store.sessionFilePath().readText()
+            assertFalse(savedRaw.contains("fixture-pass"))
+            assertEquals(expectedToken, store.load()?.accessToken)
+
+            val terms = client.fetchTerms(login.session).value
+            assertEquals(1, terms.size)
+            val timetable = client.fetchTermTimetable(login.session, terms.single()).value
+            assertEquals("2026-09-07", timetable.termStartDate.toString())
+            assertEquals(1, timetable.courses.size)
+            assertEquals("程序设计与算法", timetable.courses.single().name)
+            assertEquals(listOf(1), timetable.courses.single().weeks)
+        } finally {
+            server.stop(0)
+        }
+    }
+
     private class FakeSharedSessionBus : DesktopSharedSessionStore {
         private var current: DesktopSharedSession? = null
         private val listeners = CopyOnWriteArrayList<(DesktopSharedSession?) -> Unit>()
