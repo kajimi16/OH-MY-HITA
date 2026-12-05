@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.eas.advanced",
+  "type": "jar",
+  "name": "教务进阶与实验课表",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.eas.advanced.EasAdvancedDesktopPlugin",
+  "provides": [
+    "hita.desktop.eas.advanced"
+  ],
+  "dependencies": []
+}

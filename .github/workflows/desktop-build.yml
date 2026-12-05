@@ -25,6 +25,8 @@ on:
       - 'desktop-resources/**'
       - 'desktop-career/**'
       - 'desktop-campus-net/**'
+      - 'desktop-portal/**'
+      - 'desktop-eas-advanced/**'
       - 'scripts/verify_packaged_desktop.py'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
@@ -51,6 +53,8 @@ on:
       - 'desktop-resources/**'
       - 'desktop-career/**'
       - 'desktop-campus-net/**'
+      - 'desktop-portal/**'
+      - 'desktop-eas-advanced/**'
       - 'scripts/verify_packaged_desktop.py'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
@@ -96,6 +100,7 @@ jobs:
           :plugin-resolver:test :desktop-focus-timer:test
           :hitsz-eas-protocol:test :desktop-eas-hitsz:test :desktop-campus:test
           :desktop-resources:test :desktop-career:test :desktop-campus-net:test
+          :desktop-portal:test :desktop-eas-advanced:test
 
       - name: Run Xvfb desktop smoke regression
         run: >
@@ -123,12 +128,13 @@ jobs:
 
       - name: Smoke official plugins in the packaged Linux runtime
         run: |
-          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar
+          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar :desktop-portal:jar :desktop-eas-advanced:jar
           xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" \
             python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
               desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar \
               desktop-resources/build/libs/desktop-resources.jar desktop-career/build/libs/desktop-career.jar \
-              desktop-campus-net/build/libs/desktop-campus-net.jar
+              desktop-campus-net/build/libs/desktop-campus-net.jar desktop-portal/build/libs/desktop-portal.jar \
+              desktop-eas-advanced/build/libs/desktop-eas-advanced.jar
 
       - name: Upload smoke screenshots
         uses: actions/upload-artifact@v4
@@ -182,7 +188,8 @@ jobs:
         run: |
           .\gradlew.bat --parallel --build-cache `
             :desktop-data:test :desktop-host:test :desktop-app:test `
-            :desktop-resources:test :desktop-career:test :desktop-campus-net:test
+            :desktop-resources:test :desktop-career:test :desktop-campus-net:test `
+            :desktop-portal:test :desktop-eas-advanced:test
 
       - name: Package Windows MSI and portable archive
         shell: pwsh
@@ -198,11 +205,12 @@ jobs:
       - name: Smoke official plugins in the packaged Windows runtime
         shell: pwsh
         run: |
-          .\gradlew.bat --build-cache :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar
+          .\gradlew.bat --build-cache :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar :desktop-portal:jar :desktop-eas-advanced:jar
           python -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app `
             desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar `
             desktop-resources/build/libs/desktop-resources.jar desktop-career/build/libs/desktop-career.jar `
-            desktop-campus-net/build/libs/desktop-campus-net.jar
+            desktop-campus-net/build/libs/desktop-campus-net.jar desktop-portal/build/libs/desktop-portal.jar `
+            desktop-eas-advanced/build/libs/desktop-eas-advanced.jar
 
       - name: Upload Windows MSI installer
         uses: actions/upload-artifact@v4
@@ -267,11 +275,12 @@ jobs:
 
       - name: Smoke official plugins in the packaged macOS runtime
         run: |
-          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar
+          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar :desktop-portal:jar :desktop-eas-advanced:jar
           python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
             desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar \
             desktop-resources/build/libs/desktop-resources.jar desktop-career/build/libs/desktop-career.jar \
-            desktop-campus-net/build/libs/desktop-campus-net.jar
+            desktop-campus-net/build/libs/desktop-campus-net.jar desktop-portal/build/libs/desktop-portal.jar \
+            desktop-eas-advanced/build/libs/desktop-eas-advanced.jar
 
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v4
