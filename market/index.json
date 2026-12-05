@@ -26,7 +26,8 @@
         "hita.core.campus"
       ],
       "dependencies": [],
-      "manifest": "plugin.json"
+      "manifest": "plugin.json",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.plugin.todo",
@@ -54,7 +55,8 @@
         "hita.core.todo"
       ],
       "dependencies": [],
-      "manifest": "plugin.json"
+      "manifest": "plugin.json",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hitax.eas",
@@ -82,7 +84,8 @@
       ],
       "dependencies": [],
       "manifest": "plugin.json",
-      "size": 613388
+      "size": 613388,
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hitax.resource",
@@ -109,7 +112,8 @@
       ],
       "dependencies": [],
       "manifest": "plugin.json",
-      "size": 48664
+      "size": 48664,
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hitax.theta",
@@ -136,7 +140,8 @@
         "hita.core.theta"
       ],
       "dependencies": [],
-      "manifest": "plugin.json"
+      "manifest": "plugin.json",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hitax.timetable",
@@ -163,7 +168,8 @@
       ],
       "dependencies": [],
       "manifest": "plugin.json",
-      "size": 172300
+      "size": 172300,
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hitax.user",
@@ -190,7 +196,8 @@
       ],
       "dependencies": [],
       "manifest": "plugin.json",
-      "size": 5476
+      "size": 5476,
+      "trustTier": "official"
     }
   ],
   "uiPlugins": [
@@ -230,7 +237,8 @@
         "com.kajimi.hita.ui.mudpig.play"
       ],
       "dependencies": [],
-      "entryClass": "com.kajimi.hita.ui.mudpig.MudPigUiPlugin"
+      "entryClass": "com.kajimi.hita.ui.mudpig.MudPigUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.ai",
@@ -265,7 +273,8 @@
         "hita.ui.ai"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.ai.AiUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.ai.AiUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.announcement",
@@ -293,7 +302,8 @@
         "hita.ui.announcement"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.announcement.AnnouncementUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.announcement.AnnouncementUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.appearance",
@@ -321,7 +331,8 @@
         "hita.ui.appearance"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.appearance.AppearanceUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.appearance.AppearanceUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.campus",
@@ -358,7 +369,8 @@
           "optional": false,
           "reason": "校园卡与图书馆数据由校园服务提供"
         }
-      ]
+      ],
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.community",
@@ -386,7 +398,8 @@
         "hita.ui.community"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.community.CommunityUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.community.CommunityUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.compare",
@@ -414,7 +427,8 @@
         "hita.ui.compare"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.compare.CompareUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.compare.CompareUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.credit",
@@ -442,7 +456,8 @@
         "hita.ui.credit"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.credit.CreditUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.credit.CreditUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.eas",
@@ -477,7 +492,8 @@
         "hita.ui.eas"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.eas.EasUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.eas.EasUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.group",
@@ -505,7 +521,8 @@
         "hita.ui.group"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.group.GroupUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.group.GroupUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.homework",
@@ -540,7 +557,8 @@
         "hita.ui.homework"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.homework.HomeworkUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.homework.HomeworkUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.links",
@@ -568,7 +586,8 @@
         "hita.ui.links"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.links.LinksUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.links.LinksUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.live",
@@ -596,7 +615,8 @@
         "hita.ui.live"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.live.LiveUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.live.LiveUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.news",
@@ -631,7 +651,423 @@
         "hita.ui.news"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.news.NewsUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.news.NewsUiPlugin",
+      "trustTier": "official"
+    },
+    {
+      "schema": 2,
+      "id": "com.stupidtree.hita.ui.next.profile",
+      "type": "ui",
+      "name": "我的",
+      "version": "0.1.0",
+      "trustTier": "official",
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "requiresApi": 15,
+      "apiVersion": 15,
+      "minHostApi": 15,
+      "minSdk": 23,
+      "entryClass": "com.stupidtree.hita.ui.next.profile.NextProfileUiPlugin",
+      "provides": [
+        "hita.ui.next.profile"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.user",
+          "version": "^0.1.0",
+          "optional": true,
+          "reason": "展示并编辑个人账号资料，未安装时仍可正常使用外观与主题中心"
+        }
+      ],
+      "permissions": [],
+      "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-profile-v0.1.0/ui-next-profile.apk",
+      "sha256": "dadf07c685f2b1e9d68971f7fb231b417e98a480df0e4ed2bc22ec35ffbb2cac",
+      "size": 787248,
+      "artifact": {
+        "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-profile-v0.1.0/ui-next-profile.apk",
+        "sha256": "dadf07c685f2b1e9d68971f7fb231b417e98a480df0e4ed2bc22ec35ffbb2cac",
+        "size": 787248
+      },
+      "yanked": false,
+      "versions": [
+        {
+          "schema": 2,
+          "id": "com.stupidtree.hita.ui.next.profile",
+          "type": "ui",
+          "version": "0.1.0",
+          "requiresApi": 15,
+          "apiVersion": 15,
+          "minHostApi": 15,
+          "minSdk": 23,
+          "entryClass": "com.stupidtree.hita.ui.next.profile.NextProfileUiPlugin",
+          "provides": [
+            "hita.ui.next.profile"
+          ],
+          "dependencies": [
+            {
+              "capability": "hita.core.user",
+              "version": "^0.1.0",
+              "optional": true,
+              "reason": "展示并编辑个人账号资料，未安装时仍可正常使用外观与主题中心"
+            }
+          ],
+          "permissions": [],
+          "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-profile-v0.1.0/ui-next-profile.apk",
+          "sha256": "dadf07c685f2b1e9d68971f7fb231b417e98a480df0e4ed2bc22ec35ffbb2cac",
+          "size": 787248,
+          "artifact": {
+            "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-profile-v0.1.0/ui-next-profile.apk",
+            "sha256": "dadf07c685f2b1e9d68971f7fb231b417e98a480df0e4ed2bc22ec35ffbb2cac",
+            "size": 787248
+          },
+          "yanked": false,
+          "composeVersion": "1.9.4",
+          "capabilities": [
+            "hita.ui.next.profile"
+          ]
+        }
+      ],
+      "composeVersion": "1.9.4",
+      "capabilities": [
+        "hita.ui.next.profile"
+      ],
+      "description": "OH-MY-HITA Next 原创整合包「我的与外观中心」：个人账号资料卡、可视化配色与主题风格切换、字体缩放实时预览及核心服务自检。"
+    },
+    {
+      "schema": 2,
+      "id": "com.stupidtree.hita.ui.next.study",
+      "type": "ui",
+      "name": "学习",
+      "version": "0.1.0",
+      "trustTier": "official",
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "requiresApi": 15,
+      "apiVersion": 15,
+      "minHostApi": 15,
+      "minSdk": 23,
+      "entryClass": "com.stupidtree.hita.ui.next.study.NextStudyUiPlugin",
+      "provides": [
+        "hita.ui.next.study"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "reason": "查询成绩、培养方案与空教室等教务信息"
+        }
+      ],
+      "permissions": [],
+      "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-study-v0.1.0/ui-next-study.apk",
+      "sha256": "7583135ea1b923b46e88d60131deeb65582309d0c969aac195d45f230f8b7fd4",
+      "size": 832752,
+      "artifact": {
+        "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-study-v0.1.0/ui-next-study.apk",
+        "sha256": "7583135ea1b923b46e88d60131deeb65582309d0c969aac195d45f230f8b7fd4",
+        "size": 832752
+      },
+      "yanked": false,
+      "versions": [
+        {
+          "schema": 2,
+          "id": "com.stupidtree.hita.ui.next.study",
+          "type": "ui",
+          "version": "0.1.0",
+          "requiresApi": 15,
+          "apiVersion": 15,
+          "minHostApi": 15,
+          "minSdk": 23,
+          "entryClass": "com.stupidtree.hita.ui.next.study.NextStudyUiPlugin",
+          "provides": [
+            "hita.ui.next.study"
+          ],
+          "dependencies": [
+            {
+              "capability": "hita.core.eas",
+              "version": "^0.3.0",
+              "reason": "查询成绩、培养方案与空教室等教务信息"
+            }
+          ],
+          "permissions": [],
+          "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-study-v0.1.0/ui-next-study.apk",
+          "sha256": "7583135ea1b923b46e88d60131deeb65582309d0c969aac195d45f230f8b7fd4",
+          "size": 832752,
+          "artifact": {
+            "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-study-v0.1.0/ui-next-study.apk",
+            "sha256": "7583135ea1b923b46e88d60131deeb65582309d0c969aac195d45f230f8b7fd4",
+            "size": 832752
+          },
+          "yanked": false,
+          "composeVersion": "1.9.4",
+          "capabilities": [
+            "hita.ui.next.study"
+          ]
+        }
+      ],
+      "composeVersion": "1.9.4",
+      "capabilities": [
+        "hita.ui.next.study"
+      ]
+    },
+    {
+      "schema": 2,
+      "id": "com.stupidtree.hita.ui.next.timetable",
+      "type": "ui",
+      "name": "现代周课表",
+      "version": "0.1.0",
+      "trustTier": "official",
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "requiresApi": 15,
+      "apiVersion": 15,
+      "minHostApi": 15,
+      "minSdk": 23,
+      "entryClass": "com.stupidtree.hita.ui.next.timetable.NextTimetableUiPlugin",
+      "provides": [
+        "hita.ui.next.timetable"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "读取学期课表、节次时间轴与每周课程安排"
+        }
+      ],
+      "permissions": [],
+      "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-timetable-v0.1.0/ui-next-timetable.apk",
+      "sha256": "f5f611ea5a2e3b6cb3d33497154531e277ae210a52e9a41bdad0dc9acf828d71",
+      "size": 787988,
+      "artifact": {
+        "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-timetable-v0.1.0/ui-next-timetable.apk",
+        "sha256": "f5f611ea5a2e3b6cb3d33497154531e277ae210a52e9a41bdad0dc9acf828d71",
+        "size": 787988
+      },
+      "yanked": false,
+      "versions": [
+        {
+          "schema": 2,
+          "id": "com.stupidtree.hita.ui.next.timetable",
+          "type": "ui",
+          "version": "0.1.0",
+          "requiresApi": 15,
+          "apiVersion": 15,
+          "minHostApi": 15,
+          "minSdk": 23,
+          "entryClass": "com.stupidtree.hita.ui.next.timetable.NextTimetableUiPlugin",
+          "provides": [
+            "hita.ui.next.timetable"
+          ],
+          "dependencies": [
+            {
+              "capability": "hita.core.timetable",
+              "version": "^0.2.0",
+              "reason": "读取学期课表、节次时间轴与每周课程安排"
+            }
+          ],
+          "permissions": [],
+          "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-timetable-v0.1.0/ui-next-timetable.apk",
+          "sha256": "f5f611ea5a2e3b6cb3d33497154531e277ae210a52e9a41bdad0dc9acf828d71",
+          "size": 787988,
+          "artifact": {
+            "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-timetable-v0.1.0/ui-next-timetable.apk",
+            "sha256": "f5f611ea5a2e3b6cb3d33497154531e277ae210a52e9a41bdad0dc9acf828d71",
+            "size": 787988
+          },
+          "yanked": false,
+          "composeVersion": "1.9.4",
+          "capabilities": [
+            "hita.ui.next.timetable"
+          ]
+        }
+      ],
+      "composeVersion": "1.9.4",
+      "capabilities": [
+        "hita.ui.next.timetable"
+      ],
+      "description": "OH-MY-HITA Next 原创现代周课表插件：支持手势切周、8 色矿物墨色课程块、重叠冲突标识、今日实时时间线与课程详情抽屉。"
+    },
+    {
+      "schema": 2,
+      "id": "com.stupidtree.hita.ui.next.today",
+      "type": "ui",
+      "name": "今日",
+      "version": "0.1.0",
+      "trustTier": "official",
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "requiresApi": 15,
+      "apiVersion": 15,
+      "minHostApi": 15,
+      "minSdk": 23,
+      "entryClass": "com.stupidtree.hita.ui.next.today.NextTodayUiPlugin",
+      "provides": [
+        "hita.ui.next.today"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.timetable",
+          "version": "^0.2.0",
+          "reason": "读取今日课程时间线与当前周次"
+        },
+        {
+          "capability": "hita.core.todo",
+          "version": "^0.1.0",
+          "optional": true,
+          "reason": "展示临近截止作业与实验提醒"
+        },
+        {
+          "capability": "hita.core.eas",
+          "version": "^0.3.0",
+          "optional": true,
+          "reason": "展示近期考试安排速览"
+        }
+      ],
+      "permissions": [],
+      "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-today-v0.1.0/ui-next-today.apk",
+      "sha256": "2fd48d8a48e922fed659d39809224d0c4bdea13da11c08d0d7ae5d6b6f8d3471",
+      "size": 798592,
+      "artifact": {
+        "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-today-v0.1.0/ui-next-today.apk",
+        "sha256": "2fd48d8a48e922fed659d39809224d0c4bdea13da11c08d0d7ae5d6b6f8d3471",
+        "size": 798592
+      },
+      "yanked": false,
+      "versions": [
+        {
+          "schema": 2,
+          "id": "com.stupidtree.hita.ui.next.today",
+          "type": "ui",
+          "version": "0.1.0",
+          "requiresApi": 15,
+          "apiVersion": 15,
+          "minHostApi": 15,
+          "minSdk": 23,
+          "entryClass": "com.stupidtree.hita.ui.next.today.NextTodayUiPlugin",
+          "provides": [
+            "hita.ui.next.today"
+          ],
+          "dependencies": [
+            {
+              "capability": "hita.core.timetable",
+              "version": "^0.2.0",
+              "reason": "读取今日课程时间线与当前周次"
+            },
+            {
+              "capability": "hita.core.todo",
+              "version": "^0.1.0",
+              "optional": true,
+              "reason": "展示临近截止作业与实验提醒"
+            },
+            {
+              "capability": "hita.core.eas",
+              "version": "^0.3.0",
+              "optional": true,
+              "reason": "展示近期考试安排速览"
+            }
+          ],
+          "permissions": [],
+          "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-today-v0.1.0/ui-next-today.apk",
+          "sha256": "2fd48d8a48e922fed659d39809224d0c4bdea13da11c08d0d7ae5d6b6f8d3471",
+          "size": 798592,
+          "artifact": {
+            "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-today-v0.1.0/ui-next-today.apk",
+            "sha256": "2fd48d8a48e922fed659d39809224d0c4bdea13da11c08d0d7ae5d6b6f8d3471",
+            "size": 798592
+          },
+          "yanked": false,
+          "composeVersion": "1.9.4",
+          "capabilities": [
+            "hita.ui.next.today"
+          ]
+        }
+      ],
+      "composeVersion": "1.9.4",
+      "capabilities": [
+        "hita.ui.next.today"
+      ]
+    },
+    {
+      "schema": 2,
+      "id": "com.stupidtree.hita.ui.next.todo",
+      "type": "ui",
+      "name": "作业与实验",
+      "version": "0.1.0",
+      "trustTier": "official",
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "requiresApi": 15,
+      "apiVersion": 15,
+      "minHostApi": 15,
+      "minSdk": 23,
+      "entryClass": "com.stupidtree.hita.ui.next.todo.NextTodoUiPlugin",
+      "provides": [
+        "hita.ui.next.todo"
+      ],
+      "dependencies": [
+        {
+          "capability": "hita.core.todo",
+          "version": "^0.1.0",
+          "reason": "聚合 Grader 与 GeniusTA 作业及实验待办"
+        },
+        {
+          "capability": "hita.core.resource",
+          "version": "^0.1.0",
+          "optional": true,
+          "reason": "按作业课程关键词快捷检索课程资料"
+        }
+      ],
+      "permissions": [],
+      "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-todo-v0.1.0/ui-next-todo.apk",
+      "sha256": "54fc7f4192795897e3fbd30dca98f22acf2f6ccfb9f996e5a9d3e8ddae347470",
+      "size": 824408,
+      "artifact": {
+        "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-todo-v0.1.0/ui-next-todo.apk",
+        "sha256": "54fc7f4192795897e3fbd30dca98f22acf2f6ccfb9f996e5a9d3e8ddae347470",
+        "size": 824408
+      },
+      "yanked": false,
+      "versions": [
+        {
+          "schema": 2,
+          "id": "com.stupidtree.hita.ui.next.todo",
+          "type": "ui",
+          "version": "0.1.0",
+          "requiresApi": 15,
+          "apiVersion": 15,
+          "minHostApi": 15,
+          "minSdk": 23,
+          "entryClass": "com.stupidtree.hita.ui.next.todo.NextTodoUiPlugin",
+          "provides": [
+            "hita.ui.next.todo"
+          ],
+          "dependencies": [
+            {
+              "capability": "hita.core.todo",
+              "version": "^0.1.0",
+              "reason": "聚合 Grader 与 GeniusTA 作业及实验待办"
+            },
+            {
+              "capability": "hita.core.resource",
+              "version": "^0.1.0",
+              "optional": true,
+              "reason": "按作业课程关键词快捷检索课程资料"
+            }
+          ],
+          "permissions": [],
+          "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-todo-v0.1.0/ui-next-todo.apk",
+          "sha256": "54fc7f4192795897e3fbd30dca98f22acf2f6ccfb9f996e5a9d3e8ddae347470",
+          "size": 824408,
+          "artifact": {
+            "url": "https://github.com/oh-my-hita/official-plugins/releases/download/ui-next-todo-v0.1.0/ui-next-todo.apk",
+            "sha256": "54fc7f4192795897e3fbd30dca98f22acf2f6ccfb9f996e5a9d3e8ddae347470",
+            "size": 824408
+          },
+          "yanked": false,
+          "composeVersion": "1.9.4",
+          "capabilities": [
+            "hita.ui.next.todo"
+          ]
+        }
+      ],
+      "composeVersion": "1.9.4",
+      "capabilities": [
+        "hita.ui.next.todo"
+      ]
     },
     {
       "id": "com.stupidtree.hita.ui.notice",
@@ -659,7 +1095,8 @@
         "hita.ui.notice"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.notice.NoticeUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.notice.NoticeUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.reminder",
@@ -687,7 +1124,8 @@
         "hita.ui.reminder"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.reminder.ReminderUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.reminder.ReminderUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.resource",
@@ -729,7 +1167,8 @@
           "reason": "读取课程资源数据"
         }
       ],
-      "entryClass": "com.stupidtree.hita.ui.resource.ResourceUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.resource.ResourceUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.score",
@@ -764,7 +1203,8 @@
           "reason": "读取成绩数据"
         }
       ],
-      "entryClass": "com.stupidtree.hita.ui.score.ScoreUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.score.ScoreUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.share",
@@ -792,7 +1232,8 @@
         "hita.ui.share"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.share.ShareUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.share.ShareUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.theta",
@@ -834,7 +1275,8 @@
           "reason": "读取社区动态数据"
         }
       ],
-      "entryClass": "com.stupidtree.hita.ui.theta.ThetaUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.theta.ThetaUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.timetable",
@@ -876,7 +1318,8 @@
           "reason": "读取当前周与课程"
         }
       ],
-      "entryClass": "com.stupidtree.hita.ui.timetable.TimetableUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.timetable.TimetableUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.todo",
@@ -913,7 +1356,8 @@
           "optional": false,
           "reason": "待办数据由 todo 核心提供"
         }
-      ]
+      ],
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.training",
@@ -948,7 +1392,8 @@
           "reason": "读取培养方案数据"
         }
       ],
-      "entryClass": "com.stupidtree.hita.ui.training.TrainingUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.training.TrainingUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.update",
@@ -976,7 +1421,8 @@
         "hita.ui.update"
       ],
       "dependencies": [],
-      "entryClass": "com.stupidtree.hita.ui.update.UpdateUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.update.UpdateUiPlugin",
+      "trustTier": "official"
     },
     {
       "id": "com.stupidtree.hita.ui.user",
@@ -1018,7 +1464,165 @@
           "reason": "读取用户资料"
         }
       ],
-      "entryClass": "com.stupidtree.hita.ui.user.UserUiPlugin"
+      "entryClass": "com.stupidtree.hita.ui.user.UserUiPlugin",
+      "trustTier": "official"
+    }
+  ],
+  "desktopPlugins": [
+    {
+      "id": "com.stupidtree.hita.desktop.ai",
+      "name": "AI 助手",
+      "version": "0.1.0",
+      "apiVersion": 2,
+      "url": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.2.0/desktop-ai.jar",
+      "sha256": "62739fbacdf20e6e05ee517fb7bc6ccad82efed001e20765d8167ddf19284c9b",
+      "size": 185071,
+      "entryClass": "com.stupidtree.hita.desktop.ai.AiDesktopPlugin",
+      "minHostApi": 2,
+      "description": "OH-MY-HITA 桌面端 AI 助手官方插件：支持 OpenAI / DeepSeek / Moonshot / Ollama 等 OpenAI 兼容流式对话、可选只读本地课表与今日日程上下文注入及隔离凭据存储。",
+      "author": "OH-MY-HITA",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "ai",
+        "assistant",
+        "openai"
+      ],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "schema": 2,
+      "type": "jar",
+      "requiresApi": 2,
+      "provides": [
+        "hita.desktop.ai"
+      ],
+      "dependencies": [],
+      "manifest": "META-INF/plugin.json",
+      "trustTier": "official"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.campus",
+      "name": "校园服务",
+      "version": "0.1.0",
+      "apiVersion": 2,
+      "url": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.3.0/desktop-campus.jar",
+      "sha256": "d9e681378c71218ab89b07e4db7f577228f7ba8c4ba3c2f178e7d5db7fcaef9c",
+      "size": 128470,
+      "entryClass": "com.stupidtree.hita.desktop.campus.CampusDesktopPlugin",
+      "minHostApi": 2,
+      "description": "OH-MY-HITA 桌面端只读校园服务官方插件：支持教务空教室查询（按教学楼/日期/连续节次/关键词）、大学城图书馆智慧墙汇总及静音舱空闲时段查看。",
+      "author": "OH-MY-HITA",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "campus",
+        "classroom",
+        "library",
+        "hitsz"
+      ],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "schema": 2,
+      "type": "jar",
+      "requiresApi": 2,
+      "provides": [
+        "hita.desktop.campus"
+      ],
+      "dependencies": [],
+      "manifest": "META-INF/plugin.json",
+      "trustTier": "official"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.eas.hitsz",
+      "name": "深圳教务",
+      "version": "0.1.0",
+      "apiVersion": 2,
+      "url": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.1.0/desktop-eas-hitsz.jar",
+      "sha256": "38f65f9a243bcce6d32d6ab147e5f279deffaf712b4daf8c813a151cd0ee9be7",
+      "size": 171494,
+      "entryClass": "com.stupidtree.hita.desktop.eas.hitsz.HitszEasDesktopPlugin",
+      "minHostApi": 2,
+      "description": "HITSZ 深圳教务桌面端官方插件：支持教务系统登录、会话持久化与一键导入当前学期课表。",
+      "author": "OH-MY-HITA",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "eas",
+        "hitsz"
+      ],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "schema": 2,
+      "type": "jar",
+      "requiresApi": 2,
+      "provides": [
+        "hita.desktop.eas.hitsz"
+      ],
+      "dependencies": [],
+      "manifest": "META-INF/plugin.json",
+      "trustTier": "official"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.homework",
+      "name": "作业与实验 (Grader & GeniusTA)",
+      "version": "0.1.0",
+      "apiVersion": 2,
+      "url": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.1.0/desktop-homework.jar",
+      "sha256": "fb1edfc11a38a6eca9c1057269689249441b71dd5f43adcfbfe6a54b6dbc0cf5",
+      "size": 268716,
+      "entryClass": "com.stupidtree.hita.desktop.homework.HomeworkDesktopPlugin",
+      "minHostApi": 2,
+      "description": "Grader & GeniusTA 桌面端官方插件：支持课程作业资源浏览、实验报告提交与今日日程 DDL 同步。",
+      "author": "OH-MY-HITA",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "homework",
+        "grader",
+        "geniusta"
+      ],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "schema": 2,
+      "type": "jar",
+      "requiresApi": 2,
+      "provides": [
+        "hita.desktop.homework"
+      ],
+      "dependencies": [],
+      "manifest": "META-INF/plugin.json",
+      "trustTier": "official"
+    },
+    {
+      "id": "com.stupidtree.hita.desktop.score",
+      "name": "成绩与 GPA",
+      "version": "0.1.0",
+      "apiVersion": 2,
+      "url": "https://github.com/kajimi16/OH-MY-HITA/releases/download/desktop-plugins-v0.2.0/desktop-score.jar",
+      "sha256": "59fdb6346a674aaaa781c7abe934d40d586f703fb723c754b5ccfdb32f390286",
+      "size": 257902,
+      "entryClass": "com.stupidtree.hita.desktop.score.ScoreDesktopPlugin",
+      "minHostApi": 2,
+      "description": "OH-MY-HITA 桌面端成绩查询与 GPA 分析官方插件：支持多学期/全学期切换、4.0/4.3 GPA 与学分加权均分分析、课程筛选与模拟 GPA 试算、单科成绩明细及脱敏报告导出。",
+      "author": "OH-MY-HITA",
+      "tags": [
+        "HITA",
+        "official",
+        "desktop",
+        "score",
+        "gpa",
+        "hitsz"
+      ],
+      "repo": "https://github.com/kajimi16/OH-MY-HITA",
+      "schema": 2,
+      "type": "jar",
+      "requiresApi": 2,
+      "provides": [
+        "hita.desktop.score"
+      ],
+      "dependencies": [],
+      "manifest": "META-INF/plugin.json",
+      "trustTier": "official"
     }
   ],
   "presets": [
@@ -1568,6 +2172,118 @@
         "preview"
       ],
       "author": "OH-MY-HITA"
+    },
+    {
+      "id": "oh-my-hita-next",
+      "name": "OH-MY-HITA Next",
+      "version": "0.1.0",
+      "source": "OH-MY-HITA Original",
+      "minHostApi": 15,
+      "shell": "oh-my-hita-next",
+      "author": "OH-MY-HITA",
+      "repo": "https://github.com/oh-my-hita/official-plugins",
+      "description": "OH-MY-HITA 原创现代整合包：采用 Quiet Craft 学院视觉语言与精简 4-Tab 架构（今日 / 课表 / 学习 / 我的），聚合课表、教务成绩、培养方案、空教室与作业实验。",
+      "migration": [
+        "timetable.ics"
+      ],
+      "tags": [
+        "OH-MY-HITA",
+        "next",
+        "material3",
+        "整合包"
+      ],
+      "plugins": [
+        {
+          "id": "com.stupidtree.hitax.timetable",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.eas",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.plugin.todo",
+          "kind": "dex",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hitax.user",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hitax.resource",
+          "kind": "dex",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.today",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.timetable",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.study",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.profile",
+          "kind": "ui",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.todo",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.ai",
+          "kind": "ui",
+          "required": false
+        },
+        {
+          "id": "com.stupidtree.hita.ui.resource",
+          "kind": "ui",
+          "required": false
+        }
+      ],
+      "tabs": [
+        {
+          "id": "com.stupidtree.hita.ui.next.today",
+          "title": "今日",
+          "order": 0,
+          "iconAsset": "builtin:today",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.timetable",
+          "title": "课表",
+          "order": 1,
+          "iconAsset": "builtin:timetable",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.study",
+          "title": "学习",
+          "order": 2,
+          "iconAsset": "builtin:blog",
+          "required": true
+        },
+        {
+          "id": "com.stupidtree.hita.ui.next.profile",
+          "title": "我的",
+          "order": 3,
+          "iconAsset": "builtin:navigation",
+          "required": true
+        }
+      ]
     }
   ]
 }
