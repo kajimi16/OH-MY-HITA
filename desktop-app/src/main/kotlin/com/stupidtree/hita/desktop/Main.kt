@@ -80,6 +80,7 @@ fun main(args: Array<String>) {
                 "useSystemProxies=${System.getProperty("java.net.useSystemProxies")}",
         )
     }
+    DesktopTlsTrust.install(hostLogger)
 
     val startupErrors = mutableListOf<String>()
     val databaseFile = defaultDatabaseFile()
