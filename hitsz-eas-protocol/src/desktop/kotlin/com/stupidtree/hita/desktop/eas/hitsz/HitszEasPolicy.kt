@@ -1,5 +1,6 @@
 package com.stupidtree.hita.desktop.eas.hitsz
 
+import com.stupidtree.hita.eas.protocol.HitszWireFormat
 import java.net.URI
 
 /**
@@ -93,17 +94,5 @@ object HitszEasPolicy {
     }
 
     /** 判断响应体是否为被拦截的 HTML 登录页。 */
-    fun looksLikeLoginHtml(body: String): Boolean {
-        val trimmed = body.trimStart()
-        if (trimmed.isEmpty()) return false
-        val startsHtml = trimmed.startsWith("<!DOCTYPE", ignoreCase = true) ||
-            trimmed.startsWith("<html", ignoreCase = true)
-        if (!startsHtml) return false
-        val lower = trimmed.lowercase()
-        return lower.contains("authserver") ||
-            lower.contains("trust.hitsz.edu.cn") ||
-            lower.contains("caslogin") ||
-            lower.contains("统一身份认证") ||
-            lower.contains("login")
-    }
+    fun looksLikeLoginHtml(body: String): Boolean = HitszWireFormat.looksLikeLoginHtml(body)
 }

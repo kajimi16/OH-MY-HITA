@@ -29,6 +29,12 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: python3 scripts/generate_community_data.py
 
+      - name: Generate contributors SVG from GitHub API
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: python3 scripts/generate_contributors_svg.py
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

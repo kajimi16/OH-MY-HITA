@@ -11,6 +11,8 @@ java {
 }
 
 dependencies {
+    compileOnly project(':hitsz-eas-protocol')
+    testImplementation project(':hitsz-eas-protocol')
     compileOnly project(':desktop-api')
     compileOnly project(':core-api')
     compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
@@ -38,6 +40,12 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
 
 tasks.named('jar') {
     archiveFileName = 'desktop-eas-hitsz.jar'
+    // Only these project-owned JVM classes travel with the sandboxed plugin.
+    def protocolJar = project(':hitsz-eas-protocol').tasks.named('jar')
+    dependsOn protocolJar
+    from({ zipTree(protocolJar.get().archiveFile.get().asFile) }) {
+        include 'com/stupidtree/hita/eas/protocol/**', 'com/stupidtree/hita/desktop/eas/hitsz/**'
+    }
 }
 
 tasks.withType(Test).configureEach {

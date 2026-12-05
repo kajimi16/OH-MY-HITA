@@ -2,7 +2,29 @@
 
 > 面向中文社区开发者（及 AI 编码代理）的从零到一教程。
 > 读完照做 10 分钟，你会得到一个能装进桌面宿主、成功加载、再卸载的 `.jar` 插件。
-> 本教程以仓库自带的 `:sample-desktop-plugin` 为模板，所有路径、类名、命令均以当前仓库代码为准。
+> 推荐从独立 v2 模板开始；也可在主仓内使用自带示例。
+
+## 方式 A：不用克隆宿主，独立开发 v2 插件
+
+把 [templates/desktop-plugin](../templates/desktop-plugin/) 整个目录复制到自己的空仓库（包含隐藏文件），使用 JDK 17 和 Gradle 8.7。该工程不使用宿主 Gradle 模块；契约通过 Maven 提供：
+
+- `io.github.kajimi16.ohmyhita:desktop-api:2.0.0`，传递依赖 `core-api:1.0.0`。两者都不发布 Android 或 Compose 依赖。
+- 模板默认读取 [plugin-sdk 的 Maven 仓库](https://github.com/oh-my-hita/plugin-sdk/tree/master/maven)。**正式同步完成前**，可用下面本地暂存目录验证，避免依赖尚未上线的版本。
+
+```sh
+# 在主仓执行，由维护者或本地验收人员导出。
+./gradlew :core-api:publishAllPublicationsToStagingRepository :desktop-api:publishAllPublicationsToStagingRepository
+python3 -B scripts/verify_desktop_sdk.py
+
+# 在独立模板仓执行。远端上线后也可以省略 -PhitaSdkRepository。
+gradle test jar -PhitaSdkRepository=/absolute/path/to/OH-MY-HITA/build/desktop-sdk/maven
+```
+
+模板的 `build/libs/*.jar` 可在桌面宿主「插件 → 安装本地 JAR」加载。它示范了 Compose 面板和 `DesktopAgendaProvider`，契约与 Compose 只用于编译，由宿主提供。发布时从模板 CI 下载 JAR，核对其中 `META-INF/plugin.json`，记录正式产物 URL 与 SHA-256，再按 [registry](https://github.com/oh-my-hita/registry) 的维护说明提交 `manifests/desktop/` 上架 PR。
+
+**维护者同步**：将 `build/desktop-sdk/maven/io/github/kajimi16/ohmyhita/` 下两个新版本目录连同 POM、JAR、sources 和校验和通过 SDK 仓 PR 同步，保留已有工件及校验和；不要覆盖已发布的版本。Gradle 本地暂存拒绝覆盖同坐标版本，重新导出时使用 `-PdesktopSdkStagingDir=/path/to/empty/maven`。独立模板仓可直接从脚手架目录迁出，不需要主仓源码。
+
+## 方式 B：在主仓内使用示例
 
 ## 0 分钟：先弄清三件事
 
@@ -16,7 +38,7 @@
 
 关键边界先说清楚：**桌面端是纯 JVM，不依赖 Android SDK**。
 插件只能依赖 `:desktop-api`（及它导出的 `:core-api`），不要依赖 `:api`、`:app`、`:kernel` 等 Android 模块，
-也不要在插件代码里写 `import android.*` / `androidx.*`。违反的后果见第 8 节。
+也不要在插件代码里使用 Android SDK；桌面 Compose 的 `androidx.compose.*` 由宿主提供，只用 `compileOnly`。违反的后果见第 8 节。
 
 ## 1 分钟：准备环境
 
@@ -88,8 +110,8 @@ interface DesktopPlugin {
   "id": "com.stupidtree.hita.desktop.sample",
   "type": "jar",
   "name": "Sample Desktop Plugin",
-  "version": "1.0.0",
-  "requiresApi": 1,
+  "version": "2.0.0",
+  "requiresApi": 2,
   "entryClass": "com.stupidtree.hita.desktop.sample.SampleDesktopPlugin"
 }
 ```
@@ -109,7 +131,7 @@ interface DesktopPlugin {
 再改三处——入口类、清单、构建配置：
 
 1. **入口类**：改 `id`（反向域名，全局唯一）、`displayName`，`requiresApi` 保持
-   `= DESKTOP_API_VERSION`（当前为 `1`，见第 7 节为什么不要手写数字）。
+   `= DESKTOP_API_VERSION`（当前为 `2`，见第 7 节为什么不要手写数字）。
 2. **清单**：`plugin.json` 里的 `id`、`name`、`version`、`entryClass` 与入口类保持一致。
 3. **构建配置**：新模块要在 `settings.gradle` 里 `include`，并照抄模板的 `build.gradle`——
    关键两行不要动：
@@ -140,16 +162,15 @@ interface DesktopPlugin {
 版本常量定义在 `desktop-api/.../DesktopPlugin.kt`：
 
 ```kotlin
-const val DESKTOP_API_VERSION = 1
+const val DESKTOP_API_VERSION = 2
 ```
 
 规则只有三条：
 
-1. **什么时候递增**：只有破坏 `DesktopPlugin`、`DesktopPluginContext`、`DesktopNavRegistry`
-   的公开签名时才递增；纯加法（只新增接口方法且带默认实现、只新增类）**不递增**。
-2. **与 Android 完全独立**：桌面端的 `DESKTOP_API_VERSION = 1` 与 Android 侧的
+1. **什么时候递增**：当公开契约破坏兼容性，或新增能力成为插件依赖的最低基线时递增。v2 加入面板和日程，仍兼容 v1 插件。
+2. **与 Android 完全独立**：桌面端的 `DESKTOP_API_VERSION = 2` 与 Android 侧的
    `HITA_API_VERSION = 15` 是两套演进线，不要混用、不要拿 Android 的版本号填 `requiresApi`。
-3. **插件侧怎么写**：`requiresApi = DESKTOP_API_VERSION`（引用常量，不要手写 `1`），
+3. **插件侧怎么写**：`requiresApi = DESKTOP_API_VERSION`（引用常量，不要手写数字），
    这样契约升级时你的插件跟着源码一起走；宿主加载时校验
    `requiresApi > DESKTOP_API_VERSION` 就拒绝，保证老宿主不会加载它读不懂的新插件。
 
@@ -262,7 +283,7 @@ A：宿主全局服务优先；插件之间先提供者胜出，后来者被拒�
 
 **Q：桌面插件和 Android 插件是同一套吗？**
 A：不是。Android 插件走 `:api`（`HITA_API_VERSION = 15`，dex/apk 形态），
-桌面插件走 `:desktop-api`（`DESKTOP_API_VERSION = 1`，纯 JVM jar 形态），
+桌面插件走 `:desktop-api`（`DESKTOP_API_VERSION = 2`，纯 JVM jar 形态），
 两套契约独立演进。Android 插件的写法见 `docs/api/plugin-api.md`。
 
 ## 延伸阅读

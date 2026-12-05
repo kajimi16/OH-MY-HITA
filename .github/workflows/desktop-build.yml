@@ -11,11 +11,16 @@ on:
       - 'core-domain/**'
       - 'core-api/**'
       - 'desktop-api/**'
+      - 'gradle/desktop-sdk-publish.gradle'
+      - 'scripts/verify_desktop_sdk.py'
+      - 'templates/desktop-plugin/**'
       - 'desktop-host/**'
       - 'desktop-data/**'
       - 'desktop-app/**'
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
+      - 'hitsz-eas-protocol/**'
+      - 'desktop-eas-hitsz/**'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
@@ -27,11 +32,16 @@ on:
       - 'core-domain/**'
       - 'core-api/**'
       - 'desktop-api/**'
+      - 'gradle/desktop-sdk-publish.gradle'
+      - 'scripts/verify_desktop_sdk.py'
+      - 'templates/desktop-plugin/**'
       - 'desktop-host/**'
       - 'desktop-data/**'
       - 'desktop-app/**'
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
+      - 'hitsz-eas-protocol/**'
+      - 'desktop-eas-hitsz/**'
       - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
@@ -60,6 +70,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Verify standalone desktop SDK plugin
+        run: python3 -B scripts/verify_desktop_sdk.py
+
       - name: Install Xvfb and Linux packaging tools
         run: |
           sudo apt-get update
@@ -71,6 +84,7 @@ jobs:
           :core-domain:test :core-api:test
           :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test
           :plugin-resolver:test :desktop-focus-timer:test
+          :hitsz-eas-protocol:test :desktop-eas-hitsz:test
 
       - name: Run Xvfb desktop smoke regression
         run: >

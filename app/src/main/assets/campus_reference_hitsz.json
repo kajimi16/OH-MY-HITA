@@ -1,0 +1,26 @@
+{
+  "version": "hitsz-2026.12.04",
+  "updated": "2026-12-04",
+  "calendar": [
+    {"type":"term","label":"2026/2027 学年秋季学期","from":"2026-08-31","through":"2027-01-10","source":"https://due.hitsz.edu.cn/info/1052/8511.htm"},
+    {"type":"registration","label":"秋季硕士生选课","from":"2026-08-30","through":"2026-09-04","note":"8 月 30 日 10:00 开放，9 月 4 日 23:00 截止，适用硕士研究生。","source":"https://due.hitsz.edu.cn/info/1052/8511.htm"},
+    {"type":"registration","label":"秋季硕士生补退选","from":"2026-09-07","through":"2026-09-11","note":"9 月 7 日 10:00 开放，9 月 11 日 23:00 截止，适用硕士研究生。","source":"https://due.hitsz.edu.cn/info/1052/8511.htm"}
+  ],
+  "shuttles": [
+    {
+      "label":"大学城校区穿梭巴士（试运营）",
+      "from":"2026-08-24","through":"2026-11-23",
+      "source":"https://www.sznews.com/news/content/2026-08/24/content_32155066.htm",
+      "stops":["大学城国际校区","哈工大综合楼","哈工大信息楼","大学城会议中心"],
+      "windows":[
+        {"start":"07:30","end":"09:30","headway":"18–20 分钟"},
+        {"start":"09:30","end":"10:30","headway":"25–30 分钟"},
+        {"start":"11:30","end":"14:00","headway":"18–20 分钟"},
+        {"start":"14:00","end":"16:30","headway":"25–30 分钟"},
+        {"start":"17:30","end":"19:00","headway":"18–20 分钟"},
+        {"start":"19:00","end":"21:00","headway":"25–30 分钟"}
+      ],
+      "note":"发布稿称试运营三个月；数据截止日按三个日历月计算，不代表之后停运。所列仅为部分站点、计划时段和间隔，不提供各站确切班次。10:30–11:30、16:30–17:30 停场。"
+    }
+  ]
+}

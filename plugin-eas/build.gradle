@@ -9,6 +9,8 @@ android {
         targetSdk 33
         compileSdk 35
     }
+    // Compile the same Java-8-safe sources directly into the runtime DEX, not as an unshipped AAR dependency.
+    sourceSets { main.java.srcDir rootProject.file('hitsz-eas-protocol/src/main/kotlin') }
     buildFeatures { viewBinding = true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8

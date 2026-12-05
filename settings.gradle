@@ -47,3 +47,5 @@ include ':desktop-score'
 include ':desktop-ai'
 
 include ':desktop-campus'
+
+include ':hitsz-eas-protocol'

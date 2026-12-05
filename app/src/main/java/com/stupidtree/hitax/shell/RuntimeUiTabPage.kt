@@ -3,9 +3,11 @@ package com.stupidtree.hitax.shell
 import android.os.Bundle
 import android.view.View
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -83,10 +85,20 @@ fun RuntimeUiTabPage(
         }
     } else {
         key(holder) {
-            AndroidView(
-                factory = { holder.view },
-                modifier = Modifier.fillMaxSize(),
-            )
+            Column(Modifier.fillMaxSize()) {
+                if (pluginId == com.stupidtree.hitax.livecourse.LIVE_UI_PLUGIN_ID) {
+                    val summary = remember(context, revision) {
+                        com.stupidtree.hitax.livecourse.LiveCourseSettings.pluginSummary(context)
+                    }
+                    TextButton(onClick = {
+                        com.stupidtree.hitax.livecourse.LiveCourseSettingsActivity.open(context)
+                    }) { Text("实况设置 · " + summary) }
+                }
+                AndroidView(
+                    factory = { holder.view },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

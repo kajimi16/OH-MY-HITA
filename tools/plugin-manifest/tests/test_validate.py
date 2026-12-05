@@ -23,6 +23,21 @@ def codes(issues):
     return {i.code for i in issues}
 
 
+class TestDesktopJarManifest(unittest.TestCase):
+    def setUp(self):
+        self.manifest = dict(schema=2, id="com.example.hita", type="jar", version="0.1.0",
+                             requiresApi=2, entryClass="com.example.hita.HelloPlugin")
+
+    def test_desktop_opt_in_does_not_allow_jar_in_android(self):
+        self.assertFalse(errors_of(validate_manifest(self.manifest, desktop_jar=True)))
+        self.assertTrue(errors_of(validate_manifest(self.manifest)))
+
+    def test_requires_v2_entry_and_api(self):
+        self.manifest.update(schema=1, entryClass="../Wrong", requiresApi=0)
+        results = errors_of(validate_manifest(self.manifest, desktop_jar=True))
+        self.assertEqual({issue.path for issue in results}, {"$.schema", "$.entryClass", "$.requiresApi"})
+
+
 class TestSemVer(unittest.TestCase):
     def test_missing_segments_pad_zero(self):
         self.assertEqual(SemVer.parse("0.1"), SemVer.parse("0.1.0"))

@@ -1,0 +1,9 @@
+{
+  "schema": 2,
+  "id": "com.example.hita.hello",
+  "type": "jar",
+  "name": "Hello Desktop",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.example.hita.HelloPlugin"
+}

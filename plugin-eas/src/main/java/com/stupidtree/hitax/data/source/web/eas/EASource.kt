@@ -22,6 +22,7 @@ import com.stupidtree.hitax.ui.eas.classroom.ClassroomItem
 import com.stupidtree.hitax.utils.JsonUtils
 import com.stupidtree.hitax.utils.CourseCodeUtils
 import org.json.JSONObject
+import com.stupidtree.hita.eas.protocol.HitszWireFormat
 import org.jsoup.Connection
 import org.jsoup.Jsoup
 import java.math.BigInteger
@@ -405,8 +406,9 @@ class EASource internal constructor() : EASService {
         Thread {
             try {
                 val resp = authedFormPost(token, "/app/commapp/queryxnxqlist")
-                val jo = JsonUtils.getJsonObject(resp.body())
-                val valid = jo?.optInt("code", -1) == 200
+                val body = resp.body()
+                val valid = !HitszWireFormat.isExpired(resp.statusCode(), body) &&
+                    HitszWireFormat.responseCode(body) == 200
                 res.postValue(DataState(Pair(valid, token)))
             } catch (e: Exception) {
                 res.postValue(DataState(DataState.STATE.FETCH_FAILED))
@@ -422,23 +424,18 @@ class EASource internal constructor() : EASService {
             val terms = arrayListOf<TermItem>()
             try {
                 val resp = authedFormPost(token, "/app/commapp/queryxnxqlist")
-                val jo = JsonUtils.getJsonObject(resp.body())
-                val content = jo?.optJSONArray("content")
-                if (content == null) {
+                val body = resp.body()
+                val parsed = if (HitszWireFormat.isExpired(resp.statusCode(), body)) null
+                    else HitszWireFormat.parseTerms(body, sortForDesktop = false)
+                if (parsed == null) {
                     res.postValue(DataState(DataState.STATE.NOT_LOGGED_IN))
                     return@Thread
                 }
-                for (i in 0 until content.length()) {
-                    val item = content.optJSONObject(i) ?: continue
-                    val term = TermItem(
-                        yearCode = item.optString("XN"),
-                        yearName = item.optString("XN"),
-                        termCode = item.optString("XQ"),
-                        termName = item.optString("XNXQMC")
-                    )
-                    term.name = buildTermDisplayName(term.yearName, term.termName)
-                    term.isCurrent = item.optString("SFDQXQ") == "1"
-                    terms.add(term)
+                for (item in parsed) {
+                    terms += TermItem(item.yearCode, item.yearCode, item.termCode, item.termName).apply {
+                        name = item.displayName
+                        isCurrent = item.isCurrent
+                    }
                 }
                 res.postValue(DataState(terms, DataState.STATE.SUCCESS))
             } catch (e: Exception) {
@@ -770,102 +767,19 @@ class EASource internal constructor() : EASService {
     }
 
     private fun parseXszykbCourseRow(row: JSONObject, weekHint: Int?): CourseItem? {
-        val ksjc = row.optInt("KSJC", -1)
-        val jsjc = row.optInt("JSJC", -1)
-        if (ksjc <= 0) return null
-        val key = row.optString("KEY", "")
-        val dow = Regex("xq(\\d+)_", RegexOption.IGNORE_CASE)
-            .find(key)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.toIntOrNull()
-            ?: -1
-        if (dow !in 1..7) return null
-
-        val sksj = row.optString("SKSJ", "").trim()
-        val name = extractXszykbName(sksj)
-        if (name.isBlank()) return null
-
-        val (teacher, classroom) = extractTeacherAndClassroomFromSksj(sksj)
-        val codeRaw = extractCourseCodeFromRwh(row.optString("RWH", ""))
-        val code = CourseCodeUtils.normalize(codeRaw) ?: codeRaw
-
-        val weeks = parseWeeksFromZc(row.optString("ZC", ""), weekHint)
-        val effectiveJsjc = if (jsjc >= ksjc) jsjc else ksjc
-
+        val wireRow = HitszWireFormat.parseJsonElement(row.toString())?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: return null
+        val course = HitszWireFormat.parseFlatCourse(wireRow, listOfNotNull(weekHint)) ?: return null
         return CourseItem().apply {
-            this.code = code
-            this.name = name
-            this.teacher = teacher
-            this.classroom = classroom
-            this.dow = dow
-            this.begin = ksjc
-            this.last = (effectiveJsjc - ksjc + 1).coerceAtLeast(1)
-            this.weeks = weeks.toMutableList()
+            code = CourseCodeUtils.normalize(course.code) ?: course.code
+            name = course.name
+            teacher = course.teacher
+            classroom = course.classroom
+            dow = course.dayOfWeek
+            begin = course.beginPeriod
+            last = course.durationPeriods
+            weeks = course.weeks.toMutableList()
         }
-    }
-
-    private fun extractXszykbName(sksj: String): String {
-        if (sksj.isBlank()) return ""
-        return sksj
-            .lineSequence()
-            .map { it.trim() }
-            .firstOrNull { it.isNotBlank() }
-            ?.substringBefore("备注:")
-            ?.trim()
-            .orEmpty()
-    }
-
-    private fun extractTeacherAndClassroomFromSksj(sksj: String): Pair<String?, String?> {
-        if (sksj.isBlank()) return Pair(null, null)
-        val bracketParts = Regex("\\[([^\\]]+)]")
-            .findAll(sksj)
-            .map { it.groupValues[1].trim() }
-            .filter { it.isNotBlank() }
-            .toList()
-
-        var teacher: String? = null
-        var classroom: String? = null
-        for (part in bracketParts) {
-            val isWeekLike = part.contains("周") || part.contains("Week", ignoreCase = true)
-            val isPeriodLike = part.contains("节")
-            if (isWeekLike || isPeriodLike) continue
-            if (classroom == null && looksLikeClassroom(part)) {
-                classroom = part
-                continue
-            }
-            if (teacher == null && !looksLikeClassroom(part)) {
-                teacher = part
-            }
-        }
-        return Pair(teacher, classroom)
-    }
-
-    private fun looksLikeClassroom(text: String): Boolean {
-        if (text.isBlank()) return false
-        if (text.contains("田径场") || text.contains("实验室") || text.contains("教室")) return true
-        if (text.matches(Regex("^[A-Za-z]\\d{2,}.*$"))) return true
-        if (text.matches(Regex("^[TGHKAtghka]?\\d{3,}.*$"))) return true
-        if (text.contains("楼") || text.contains("馆") || text.contains("场")) return true
-        return false
-    }
-
-    private fun extractCourseCodeFromRwh(rwh: String): String {
-        if (rwh.isBlank()) return ""
-        val parts = rwh.split("-")
-        if (parts.size >= 5) return parts[3].trim()
-        return ""
-    }
-
-    private fun parseWeeksFromZc(zc: String, weekHint: Int?): List<Int> {
-        if (zc.isNotBlank()) {
-            val weeks = mutableListOf<Int>()
-            for (i in 1 until zc.length) {
-                if (zc[i] == '1') weeks.add(i)
-            }
-            if (weeks.isNotEmpty()) return weeks
-        }
-        return if (weekHint != null) listOf(weekHint) else emptyList()
     }
 
     private fun extractTeacher(kc: org.json.JSONObject, courseName: String?, kbxx: String): String? {
@@ -954,13 +868,6 @@ class EASource internal constructor() : EASService {
         return null
     }
 
-    private fun buildTermDisplayName(yearName: String?, termName: String?): String {
-        val year = yearName?.trim().orEmpty()
-        val term = termName?.trim().orEmpty()
-        if (year.isEmpty()) return term
-        if (term.isEmpty()) return year
-        return if (term.contains(year)) term else "$year $term"
-    }
 
     // ================================================================ 课表时间结构
     @SuppressLint("SimpleDateFormat")

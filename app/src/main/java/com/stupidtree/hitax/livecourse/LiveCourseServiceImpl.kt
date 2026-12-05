@@ -5,29 +5,28 @@ import com.stupidtree.hita.api.LiveCourseService
 import com.stupidtree.hita.api.LiveCourseSpec
 
 internal class LiveCourseServiceImpl(context: Context) : LiveCourseService {
-    private val appContext = context.applicationContext
-    private val store = LiveCourseStore(appContext)
+    private val app = context.applicationContext
+    private val store = LiveCourseStore(app)
 
     override fun schedule(spec: LiveCourseSpec): Boolean {
-        if (spec.ownerId.isBlank() || spec.id.isBlank() || spec.title.isBlank()) return false
-        if (spec.endAtMillis <= System.currentTimeMillis()) return false
-        store.upsert(spec)
-        if (!LiveCourseAlarm.schedule(appContext, spec)) {
-            store.remove(spec.ownerId, spec.id)
-            return false
-        }
+        if (spec.occurrence() == null || spec.endAtMillis <= System.currentTimeMillis() ||
+            spec.ownerId.length > 200 || spec.id.length > 250) return false
+        store.upsert(spec.copy(title = spec.title.take(120), url = spec.url.take(2_048)))
+        LiveCourseCoordinator.refresh(app, allowGuard = true)
         return true
     }
 
     override fun cancel(ownerId: String, id: String) {
-        LiveCourseAlarm.cancel(appContext, ownerId, id)
         store.remove(ownerId, id)
+        LiveCourseAlarm.cancelLegacy(app, ownerId, id)
+        LiveCourseCoordinator.refresh(app)
     }
 
     override fun cancelAll(ownerId: String) {
         store.all().filter { it.ownerId == ownerId }.forEach {
-            LiveCourseAlarm.cancel(appContext, ownerId, it.id)
+            LiveCourseAlarm.cancelLegacy(app, it.ownerId, it.id)
         }
         store.removeAll(ownerId)
+        LiveCourseCoordinator.refresh(app)
     }
 }
