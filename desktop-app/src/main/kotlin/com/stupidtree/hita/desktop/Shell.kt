@@ -150,6 +150,7 @@ internal fun Shell(
     var settingsSection by remember { mutableStateOf(DesktopSettingsSection.GENERAL) }
     var sidebarCollapsedManual by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf(false) }
+    var reloadingId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     var savingTimetable by remember { mutableStateOf(false) }
     val installed = remember(revision) { host.installedInfo() }
@@ -410,6 +411,25 @@ internal fun Shell(
                                 pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
                             },
                             onOpenPanel = { panelId -> onPanelSelected(panelId) },
+                            reloadingId = reloadingId,
+                            diagnosticsRevision = revision,
+                            onReload = { id ->
+                                if (reloadingId == null && !installing) {
+                                    reloadingId = id
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching { reloadLocalJar(host, pluginsDir, id) }
+                                        }
+                                        reloadingId = null
+                                        onPluginsChanged()
+                                        snackbar.showSnackbar(when {
+                                            result.isSuccess -> "已重载本地 JAR"
+                                            host.isInstalled(id) -> "未能重载，旧版本仍可用。请检查原 JAR 文件或查看开发者诊断。"
+                                            else -> "重载失败且旧版未恢复运行，重启会尝试恢复。"
+                                        })
+                                    }
+                                }
+                            },
                             onUninstall = { id ->
                                 scope.launch {
                                     val removed = runCatching { host.uninstall(id) }.getOrDefault(false)
@@ -1435,6 +1455,9 @@ private fun PluginsPage(
     onInstallClick: () -> Unit,
     onOpenPanel: (String) -> Unit,
     onUninstall: (String) -> Unit,
+    reloadingId: String?,
+    diagnosticsRevision: Int,
+    onReload: (String) -> Unit,
 ) {
     val palette = DesktopDesign.palette
     var viewMode by remember { mutableStateOf(PluginsViewMode.INSTALLED) }
@@ -1475,12 +1498,13 @@ private fun PluginsPage(
                 DesktopSecondaryButton(
                     text = if (installing) "安装中…" else "安装本地 JAR",
                     icon = DesktopIcons.Plus,
-                    enabled = !installing,
+                    enabled = !installing && reloadingId == null,
                     onClick = onInstallClick,
                 )
             }
         }
 
+        DesktopPluginDiagnosticsPanel(host, logger as? DesktopFileAndConsoleLogger, diagnosticsRevision)
         if (viewMode == PluginsViewMode.MARKET) {
             DesktopMarketView(
                 host = host,
@@ -1554,6 +1578,9 @@ private fun PluginsPage(
                                             primaryPanelId = primaryPanel?.entry?.id,
                                             onOpenPanel = onOpenPanel,
                                             onUninstall = { onUninstall(info.record.id) },
+                                            onReload = if (info.record.localSource != null) ({ onReload(info.record.id) }) else null,
+                                            actionsEnabled = reloadingId == null && !installing,
+                                            reloading = reloadingId == info.record.id,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -1570,6 +1597,9 @@ private fun PluginsPage(
                                     primaryPanelId = primaryPanel?.entry?.id,
                                     onOpenPanel = onOpenPanel,
                                     onUninstall = { onUninstall(info.record.id) },
+                                    onReload = if (info.record.localSource != null) ({ onReload(info.record.id) }) else null,
+                                    actionsEnabled = reloadingId == null && !installing,
+                                    reloading = reloadingId == info.record.id,
                                 )
                             }
                         }
@@ -1587,6 +1617,9 @@ private fun PluginRow(
     primaryPanelId: String?,
     onOpenPanel: (String) -> Unit,
     onUninstall: () -> Unit,
+    onReload: (() -> Unit)? = null,
+    actionsEnabled: Boolean = true,
+    reloading: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val palette = DesktopDesign.palette
@@ -1665,9 +1698,15 @@ private fun PluginRow(
                         onClick = { onOpenPanel(primaryPanelId) },
                     )
                 }
+                if (onReload != null) DesktopGhostButton(
+                    text = if (reloading) "重载中…" else "重载",
+                    enabled = actionsEnabled,
+                    onClick = onReload,
+                )
                 DesktopSecondaryButton(
                     text = "卸载",
                     accent = palette.danger,
+                    enabled = actionsEnabled,
                     onClick = onUninstall,
                 )
             }

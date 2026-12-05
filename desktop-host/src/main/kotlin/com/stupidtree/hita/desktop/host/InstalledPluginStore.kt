@@ -13,6 +13,7 @@ data class InstalledPluginRecord(
     val entryClass: String,
     val jar: String? = null,
     val sha256: String? = null,
+    val localSource: String? = null,
 )
 
 /** `installed.json` 损坏；[backup] 是损坏文件被移到的位置（移动失败时为 null）。 */

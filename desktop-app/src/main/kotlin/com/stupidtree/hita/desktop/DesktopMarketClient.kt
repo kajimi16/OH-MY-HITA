@@ -304,6 +304,7 @@ internal class DesktopMarketClient(
                             pluginsDir = pluginsDir,
                             source = stagedFile,
                             expectedSha256 = node.artifact.sha256,
+                            rememberSource = false,
                         )
                         appliedRollback += AppliedStep(id = id, previousRecord = existingRecord)
                         summaries += MarketInstalledPluginSummary(
@@ -345,7 +346,7 @@ internal class DesktopMarketClient(
     private fun restorePreviousPlugin(host: DesktopPluginHost, previous: InstalledPluginRecord) {
         val oldJar = previous.jar?.let(::File) ?: return
         if (oldJar.isFile) {
-            runCatching { host.installFromJar(oldJar, previous.sha256) }
+            runCatching { host.installFromJar(oldJar, previous.sha256, previous.localSource?.let(::File)) }
         }
     }
 

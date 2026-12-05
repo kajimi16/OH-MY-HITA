@@ -879,6 +879,17 @@ internal class DesktopFileAndConsoleLogger(
         }
     }
 
+    fun diagnosticTail(): List<String> = synchronized(lock) {
+        logFile?.let { safeDesktopLogTail(it) }.orEmpty()
+    }
+
+    fun diagnosticDirectory(): File? = logFile?.parentFile
+
+    fun clearDiagnosticLog() {
+        val target = checkNotNull(logFile) { "日志不可用" }
+        synchronized(lock) { if (target.exists()) target.writeText("", Charsets.UTF_8) }
+    }
+
     fun logLine(line: String) {
         writeEntry(line, null)
     }
