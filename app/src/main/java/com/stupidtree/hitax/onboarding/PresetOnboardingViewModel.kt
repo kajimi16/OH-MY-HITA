@@ -37,12 +37,13 @@ class PresetOnboardingViewModel(application: Application) : AndroidViewModel(app
     private var applyMessage: String? = null
     private var applyError: String? = null
     private var completed = false
+    internal var appliedPresetId: String? = null
+        private set
 
     init {
         market.presets.track { presets = it.orEmpty(); render() }
         market.activePresetId.track { id ->
             activePresetId = id
-            if (applying && id != null && id == selectedId) markSuccess()
             render()
         }
         market.presetsLoaded.track { loaded = it; render() }
@@ -56,7 +57,10 @@ class PresetOnboardingViewModel(application: Application) : AndroidViewModel(app
         }
         market.presetSwitch.track { target ->
             if (target != null) {
-                if (applying && target.presetId == selectedId) markSuccess()
+                if (applying && target.presetId == selectedId) {
+                    markSuccess(target.presetId)
+                    render()
+                }
                 market.consumePresetSwitch()
             }
         }
@@ -113,7 +117,8 @@ class PresetOnboardingViewModel(application: Application) : AndroidViewModel(app
         super.onCleared()
     }
 
-    private fun markSuccess() {
+    private fun markSuccess(presetId: String) {
+        appliedPresetId = presetId
         applying = false
         applyError = null
         applyMessage = null

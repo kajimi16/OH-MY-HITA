@@ -3,6 +3,9 @@ package com.stupidtree.hitax.ui.main
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
+import com.stupidtree.hitax.onboarding.PresetOnboardingActivity
+import com.stupidtree.hitax.onboarding.isAppliedOnboardingPreset
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -52,6 +55,18 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
 
     private var redirectedToShell = false
     private var hitaLMode = false
+    private val onboardingResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (isFinishing || result.resultCode != RESULT_OK) return@registerForActivityResult
+        val applied = result.data?.getStringExtra(PresetOnboardingActivity.EXTRA_APPLIED_PRESET_ID)
+        val committed = com.stupidtree.hitax.market.PresetStateStore.activeId(this)
+        if (!isAppliedOnboardingPreset(applied, committed)) return@registerForActivityResult
+        if (!redirectToActiveShell()) {
+            // The original pager has retained pre-install fragments and tab count.
+            // Retire just this activity; the fresh instance builds from committed layout and live plugin entries.
+            finish()
+            startActivity(Intent(this, MainActivity::class.java))
+        }
+    }
 
     /**
      * 插件贡献的抽屉项。id 由宿主按顺序分配，避免菜单 xml 里写死。
@@ -150,7 +165,7 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
 
     override fun onResume() {
         super.onResume()
-        if (!presetOnboardingSeen()) return
+        if (isFinishing || !presetOnboardingSeen()) return
         if (redirectToActiveShell()) return
         applyCuteBackground()
         maybeAskUsageConsent()
@@ -474,7 +489,7 @@ class MainActivity : BaseActivity<MainViewModel, ActivityMainBinding>(),
     private fun maybeShowPresetOnboarding() {
         if (presetOnboardingSeen()) return
         if (isFinishing || supportFragmentManager.isStateSaved) return
-        startActivity(Intent(this, com.stupidtree.hitax.onboarding.PresetOnboardingActivity::class.java))
+        onboardingResult.launch(Intent(this, PresetOnboardingActivity::class.java))
     }
 
     /**

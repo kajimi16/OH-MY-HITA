@@ -1,6 +1,8 @@
 package com.stupidtree.hitax.onboarding
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -52,6 +54,9 @@ class PresetOnboardingActivity : AppCompatActivity() {
                 LaunchedEffect(state.completed) {
                     if (state.completed && !isFinishing) {
                         markSeen()
+                        viewModel.appliedPresetId?.let { presetId ->
+                            setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_APPLIED_PRESET_ID, presetId))
+                        }
                         finish()
                     }
                 }
@@ -96,11 +101,12 @@ class PresetOnboardingActivity : AppCompatActivity() {
             .apply()
     }
 
-    private companion object {
-        const val PREFS_NAME = "preset_onboarding"
-        const val KEY_SEEN = "preset_prompt_seen"
-        const val PAGE_INTRO = 0
-        const val PAGE_CHOICE = 1
+    companion object {
+        internal const val EXTRA_APPLIED_PRESET_ID = "onboardingAppliedPresetId"
+        private const val PREFS_NAME = "preset_onboarding"
+        private const val KEY_SEEN = "preset_prompt_seen"
+        private const val PAGE_INTRO = 0
+        private const val PAGE_CHOICE = 1
     }
 }
 
