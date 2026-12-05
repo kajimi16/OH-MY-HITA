@@ -1,0 +1,37 @@
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+
+java.withSourcesJar()
+
+publishing {
+    publications {
+        sdk(MavenPublication) {
+            from components.java
+            pom {
+                name = project.name
+                description = 'OH-MY-HITA JVM plugin contract'
+                url = 'https://github.com/kajimi16/OH-MY-HITA'
+            }
+        }
+    }
+    repositories {
+        maven {
+            name = 'staging'
+            url = uri(providers.gradleProperty('desktopSdkStagingDir')
+                .map { rootProject.file(it) }
+                .getOrElse(rootProject.layout.buildDirectory.dir('desktop-sdk/maven').get().asFile))
+        }
+    }
+}
+
+// Releases are immutable. Use a fresh staging directory to reproduce the export.
+tasks.withType(PublishToMavenRepository).configureEach {
+    doFirst {
+        if (repository.name == 'staging') {
+            def versionDir = new File(new File(repository.url),
+                publication.groupId.replace('.', '/') + '/' + publication.artifactId + '/' + publication.version)
+            if (versionDir.exists()) {
+                throw new GradleException("SDK version already exists: ${publication.artifactId}:${publication.version}. Use a fresh staging directory or bump the release version.")
+            }
+        }
+    }
+}

@@ -357,7 +357,7 @@ def _is_int(v):
 # 单个清单校验
 # ---------------------------------------------------------------------------
 
-def validate_manifest(manifest, path="$", index_by_id=None):
+def validate_manifest(manifest, path="$", index_by_id=None, *, desktop_jar=False):
     """校验一个清单 dict，返回 Issue 列表。
 
     index_by_id：可选的 {id: 条目} 索引，用于 dependencies 指向 apk
@@ -394,7 +394,18 @@ def validate_manifest(manifest, path="$", index_by_id=None):
 
     # type
     mtype = manifest.get("type")
-    if mtype is not None and mtype not in PLUGIN_TYPES:
+    if desktop_jar:
+        if mtype != "jar":
+            err("INVALID_MANIFEST", path + ".type", "桌面内嵌清单的 type 必须是 jar")
+        if not is_v2:
+            err("INVALID_MANIFEST", path + ".schema", "桌面内嵌清单必须使用 schema 2")
+        entry_class = manifest.get("entryClass")
+        if not isinstance(entry_class, str) or not re.fullmatch(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", entry_class):
+            err("INVALID_MANIFEST", path + ".entryClass", "桌面内嵌清单必须提供入口类全限定名")
+        required_api = manifest.get("requiresApi")
+        if not _is_int(required_api) or required_api < 1:
+            err("INVALID_MANIFEST", path + ".requiresApi", "桌面内嵌清单必须指定正整数 requiresApi")
+    elif mtype is not None and mtype not in PLUGIN_TYPES:
         err("INVALID_MANIFEST", path + ".type", "type 必须是 dex/ui/apk 之一：%r" % (mtype,))
 
     # version
@@ -682,6 +693,7 @@ def main(argv=None):
         description="清单 v2 校验器：校验单个插件清单或 registry 索引 JSON")
     parser.add_argument("files", nargs="+", help="要校验的 JSON 文件")
     parser.add_argument("--json", action="store_true", help="输出机器可读 JSON")
+    parser.add_argument("--desktop-jar", action="store_true", help="校验桌面 JAR 内嵌清单（不改变 Android registry 校验）")
     args = parser.parse_args(argv)
 
     results = []
@@ -692,7 +704,7 @@ def main(argv=None):
         except (OSError, json.JSONDecodeError) as exc:
             file_issues = [Issue("ERROR", "INVALID_MANIFEST", name, "无法读取/解析 JSON：%s" % exc)]
         else:
-            file_issues = validate_data(data)
+            file_issues = validate_manifest(data, desktop_jar=True) if args.desktop_jar else validate_data(data)
         if any(i.level == "ERROR" for i in file_issues):
             has_error = True
         results.append({"file": name, "issues": [i.to_dict() for i in file_issues]})
