@@ -1,0 +1,183 @@
+#!/usr/bin/python3
+"""Optional isolated WebKitGTK helper for the desktop EAS plugin."""
+import json
+import sys
+from urllib.parse import urlsplit
+
+DIRECT = "jw.hitsz.edu.cn"
+PROXY = "jw-hitsz-edu-cn.hitsz.edu.cn"
+CAS = "ids.hit.edu.cn"
+ATRUST = "trust.hitsz.edu.cn"
+
+ACADEMIC_PATHS = ("/authentication/main", "/student_index", "/user/me", "/xszykb", "/xsxk")
+LOGIN_PATHS = ("login", "authserver", "/portal", "/authentication/require", "/trust")
+
+
+def allowed_url(url, academic_host):
+    if not isinstance(url, str) or "\\" in url or any(ord(char) < 33 for char in url):
+        return False
+    try:
+        parts = urlsplit(url)
+        return (parts.scheme == "https" and parts.hostname in (academic_host, CAS, ATRUST)
+                and parts.username is None and parts.password is None and parts.port in (None, 443))
+    except (ValueError, TypeError):
+        return False
+
+
+def academic_url(url, host):
+    if not allowed_url(url, host):
+        return False
+    parts = urlsplit(url)
+    path = parts.path.lower()
+    return (parts.hostname == host and not any(word in path for word in LOGIN_PATHS)
+            and any(path == prefix or path.startswith(prefix + "/") for prefix in ACADEMIC_PATHS))
+
+
+def main(mode):
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("WebKit2", "4.1")
+        from gi.repository import Gio, GLib, Gtk, WebKit2
+    except (ImportError, ValueError):
+        return 4
+    if not Gtk.init_check()[0]:
+        return 4
+
+    host = PROXY if mode == "PROXY" else DIRECT
+    keys = {"SESSION"} if mode == "PROXY" else {"JSESSIONID", "route"}
+    entry = ("https://" + PROXY + "/authentication/main" if mode == "PROXY" else
+             "https://" + CAS + "/authserver/login?service=https%3A%2F%2Fjw.hitsz.edu.cn%2FcasLogin")
+    context = WebKit2.WebContext.new_ephemeral()
+    context.set_tls_errors_policy(WebKit2.TLSErrorsPolicy.FAIL)
+    web = WebKit2.WebView.new_with_context(context)
+    web.get_settings().set_enable_developer_extras(False)
+    manager = context.get_cookie_manager()
+    window = Gtk.Window(title="深圳教务 · 内嵌登录")
+    window.set_default_size(920, 710)
+    status = Gtk.Label(label="独立登录窗，只同步本次教务会话。", xalign=0)
+    cancel = Gtk.Button(label="取消")
+    bar = Gtk.Box(spacing=12, margin=8)
+    bar.pack_start(status, True, True, 0)
+    bar.pack_end(cancel, False, False, 0)
+    layout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    layout.pack_start(bar, False, False, 0)
+    layout.pack_start(web, True, True, 0)
+    window.add(layout)
+
+    result = 2
+    done = False
+    committed = None
+    loaded = None
+    reading = False
+    pending = False
+    cancellation = Gio.Cancellable()
+
+    def finish(code, data=None):
+        nonlocal result, done
+        if done:
+            return
+        done = True
+        result = code
+        cancellation.cancel()
+        web.stop_loading()
+        if data is not None:
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+        Gtk.main_quit()
+
+    def decide(_web, decision, kind):
+        if kind not in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION,
+                        WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+            return False
+        uri = decision.get_navigation_action().get_request().get_uri()
+        if not allowed_url(uri, host):
+            status.set_text("不支持此跳转，请使用系统浏览器。")
+            decision.ignore()
+        elif kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+            decision.ignore()
+            web.load_uri(uri)
+        else:
+            decision.use()
+        return True
+
+    def collect(*_):
+        nonlocal reading, pending
+        uri = loaded
+        if done or not uri or uri != web.get_uri() or not academic_url(uri, host):
+            return
+        if reading:
+            pending = True
+            return
+        reading = True
+
+        def on_cookies(source, response, *_):
+            nonlocal reading, pending
+            reading = False
+            retry, pending = pending, False
+            try:
+                items = source.get_cookies_finish(response)
+            except GLib.Error:
+                return
+            if not done and loaded == uri == web.get_uri():
+                data = {}
+                for item in items:
+                    if (item.get_domain().lower().lstrip(".") != host or item.get_path() != "/" or
+                            not item.get_secure() or item.get_name() not in keys):
+                        continue
+                    key, value = item.get_name(), item.get_value()
+                    expires = item.get_expires()
+                    if not value or len(value.encode()) > 4096 or (expires is not None and
+                            expires.to_unix() <= GLib.DateTime.new_now_utc().to_unix()):
+                        continue
+                    if key in data:
+                        break
+                    data[key] = value
+                else:
+                    if data.keys() == keys:
+                        payload = json.dumps(data, ensure_ascii=False).encode()
+                        if len(payload) <= 16384:
+                            finish(0, payload)
+                        else:
+                            finish(3)
+                        return
+            if retry:
+                collect()
+
+        manager.get_cookies(uri, cancellation, on_cookies, None)
+
+    def load_changed(_web, event):
+        nonlocal committed, loaded
+        if event == WebKit2.LoadEvent.STARTED:
+            committed = loaded = None
+        elif event == WebKit2.LoadEvent.COMMITTED:
+            committed = web.get_uri()
+        elif event == WebKit2.LoadEvent.FINISHED and committed == web.get_uri():
+            loaded = committed
+            collect()
+
+    def load_failed(*_):
+        nonlocal committed, loaded
+        committed = loaded = None
+        status.set_text("页面无法加载，请改用系统浏览器。")
+        return False
+
+    def timeout():
+        finish(3)
+        return GLib.SOURCE_REMOVE
+
+    web.connect("decide-policy", decide)
+    web.connect("load-changed", load_changed)
+    web.connect("load-failed", load_failed)
+    manager.connect("changed", collect)
+    window.connect("destroy", lambda *_: finish(2))
+    cancel.connect("clicked", lambda *_: finish(2))
+    GLib.timeout_add_seconds(420, timeout)
+    window.show_all()
+    web.load_uri(entry)
+    Gtk.main()
+    return result
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 and sys.argv[1] in ("DIRECT", "PROXY") else 3)
