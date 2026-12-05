@@ -49,3 +49,6 @@ include ':desktop-ai'
 include ':desktop-campus'
 
 include ':hitsz-eas-protocol'
+include ':desktop-resources'
+include ':desktop-career'
+include ':desktop-campus-net'

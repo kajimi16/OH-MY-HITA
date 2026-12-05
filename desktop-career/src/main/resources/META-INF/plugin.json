@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.career",
+  "type": "jar",
+  "name": "就业宣讲与讲座",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.career.CareerDesktopPlugin",
+  "provides": [
+    "hita.desktop.career"
+  ],
+  "dependencies": []
+}

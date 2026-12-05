@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.campusnet",
+  "type": "jar",
+  "name": "校园网与设备管理",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.campusnet.CampusNetDesktopPlugin",
+  "provides": [
+    "hita.desktop.campusnet"
+  ],
+  "dependencies": []
+}
