@@ -89,9 +89,14 @@ class FragmentPluginMarket :
         bindingRef.list.layoutManager = LinearLayoutManager(requireContext())
         bindingRef.list.adapter = adapter
 
-        bindingRef.toolbar.setNavigationIcon(R.drawable.ic_market_back_24)
-        bindingRef.toolbar.navigationIcon?.setTint(textColor(R.attr.textColorPrimary))
-        bindingRef.toolbar.setNavigationOnClickListener { requireActivity().finish() }
+        if (arguments?.getBoolean(ARG_EMBEDDED) == true) {
+            // 此页由宿主底栏导航，返回图标不能关闭整个宿主 Activity。
+            bindingRef.toolbar.navigationIcon = null
+        } else {
+            bindingRef.toolbar.setNavigationIcon(R.drawable.ic_market_back_24)
+            bindingRef.toolbar.navigationIcon?.setTint(textColor(R.attr.textColorPrimary))
+            bindingRef.toolbar.setNavigationOnClickListener { requireActivity().finish() }
+        }
         bindingRef.toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 R.id.action_refresh -> {
@@ -1173,6 +1178,12 @@ class FragmentPluginMarket :
     }
 
     companion object {
+        private const val ARG_EMBEDDED = "marketEmbedded"
+
+        fun embedded(): FragmentPluginMarket = FragmentPluginMarket().apply {
+            arguments = android.os.Bundle().apply { putBoolean(ARG_EMBEDDED, true) }
+        }
+
         private const val UI_PREFS = "market_ui"
         private const val KEY_TAB_V2 = "tab_v2"
         private const val KEY_QUERY = "query"

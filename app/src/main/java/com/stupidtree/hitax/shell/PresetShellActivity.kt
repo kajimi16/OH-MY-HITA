@@ -2825,11 +2825,26 @@ private fun MorePage(
                 .clickable { openAccount() },
         ) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(
-                    painter = painterResource(R.drawable.place_holder_avatar),
-                    contentDescription = null,
-                    modifier = Modifier.size(40.dp).clip(CircleShape),
-                )
+                if (userName == null) {
+                    Box(
+                        modifier = Modifier.size(40.dp)
+                            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                } else {
+                    Image(
+                        painter = painterResource(R.drawable.place_holder_avatar),
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp).clip(CircleShape),
+                    )
+                }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(
                         userName ?: "未登录教务",
