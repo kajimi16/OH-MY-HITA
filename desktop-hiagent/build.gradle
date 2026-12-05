@@ -1,0 +1,52 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.compose'
+    id 'org.jetbrains.compose' version '1.12.2'
+}
+
+// 桌面端「校内免费 AI 算力」插件（agent.hit.edu.cn / HiAgent）：纯 JVM，契约、Gson、Kotlin stdlib 与 Compose 运行时均由宿主提供（compileOnly）。
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    compileOnly project(':desktop-api')
+    compileOnly project(':core-api')
+    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
+    compileOnly 'com.google.code.gson:gson:2.8.9'
+    compileOnly compose.desktop.currentOs
+    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
+    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
+
+    testImplementation project(':desktop-api')
+    testImplementation project(':core-api')
+    testImplementation project(':desktop-host')
+    testImplementation project(':plugin-resolver')
+    testImplementation 'com.google.code.gson:gson:2.8.9'
+    testImplementation compose.desktop.currentOs
+    testImplementation 'org.jetbrains.compose.material:material:1.12.2'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    kotlinOptions {
+        jvmTarget = '17'
+        freeCompilerArgs += ['-Xjvm-default=all']
+    }
+}
+
+tasks.named('jar') {
+    archiveFileName = 'desktop-hiagent.jar'
+}
+
+tasks.withType(Test).configureEach {
+    dependsOn tasks.named('jar')
+    systemProperty 'hiAgentPluginJar',
+        layout.buildDirectory.file('libs/desktop-hiagent.jar').get().asFile.absolutePath
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
