@@ -3,19 +3,12 @@ name: Deploy Community Portal
 on:
   push:
     branches: [ master ]
-    paths:
-      - 'portal/**'
-      - 'scripts/generate_community_data.py'
-      - 'scripts/tests/test_community_*.py'
-      - 'market/index.json'
-      - 'sample-desktop-plugin/src/main/resources/META-INF/plugin.json'
-      - '.github/workflows/portal-deploy.yml'
-      - '.github/workflows/_portal-publish.yml'
   pull_request:
     branches: [ master ]
     paths:
       - 'portal/**'
       - 'scripts/generate_community_data.py'
+      - 'scripts/generate_contributors_svg.py'
       - 'scripts/tests/test_community_*.py'
       - 'market/index.json'
       - 'sample-desktop-plugin/src/main/resources/META-INF/plugin.json'

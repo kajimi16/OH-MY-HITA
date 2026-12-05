@@ -158,7 +158,7 @@ Fork / 分支 ──PR / push──▶ Dev build & 隐私/架构门禁 ──▶
 ### 贡献者
 
 <a href="https://github.com/kajimi16/OH-MY-HITA/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=kajimi16/OH-MY-HITA" alt="Contributors" />
+  <img src="https://kajimi16.github.io/OH-MY-HITA/contributors.svg" alt="Contributors" />
 </a>
 
 ## License
