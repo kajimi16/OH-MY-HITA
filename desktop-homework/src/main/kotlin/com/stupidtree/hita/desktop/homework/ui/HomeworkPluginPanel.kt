@@ -72,6 +72,11 @@ private enum class StatusFilter(val label: String) {
     ALL("全部"),
 }
 
+private enum class GraderAuthMode(val label: String) {
+    SSO("统一身份认证"),
+    COOKIE("Cookie 会话"),
+}
+
 private enum class GeniusTaAuthMode(val label: String) {
     CREDENTIALS("账号密码"),
     COOKIE("Cookie 会话"),
@@ -106,6 +111,9 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
 
     var showGraderConnect by remember { mutableStateOf(false) }
     var showGeniusTaConnect by remember { mutableStateOf(false) }
+    var graderAuthMode by remember { mutableStateOf(GraderAuthMode.SSO) }
+    var graderUsername by remember { mutableStateOf("") }
+    var graderPassword by remember { mutableStateOf("") }
     var graderCookieInput by remember { mutableStateOf("") }
     var geniusTaAuthMode by remember { mutableStateOf(GeniusTaAuthMode.CREDENTIALS) }
     var geniusTaUsername by remember { mutableStateOf("") }
@@ -227,7 +235,7 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                 PlatformConnectionCard(
                     modifier = Modifier.weight(1f),
                     title = "Grader",
-                    subtitle = "grader.hitsz.edu.cn · sessionid Cookie",
+                    subtitle = "grader.hitsz.edu.cn · 统一身份认证 / Cookie",
                     connected = uiState.graderConnected,
                     accountName = uiState.graderAccountName,
                     syncing = uiState.graderSyncing,
@@ -235,29 +243,24 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                     error = uiState.graderError,
                     borderColor = borderColor,
                     mutedColor = mutedColor,
-                    onConnectClick = {
-                        if (!uiState.graderConnected && controller.webLoginAvailable) {
+                    onConnectClick = { showGraderConnect = !showGraderConnect },
+                    onRefreshClick = { controller.refreshGraderAsync() },
+                    onDisconnectClick = {
+                        showGraderConnect = false
+                        graderPassword = ""
+                        graderCookieInput = ""
+                        controller.disconnectGrader()
+                    },
+                    extraActionLabel = if (controller.webLoginAvailable) "一键弹窗登录" else "打开网页",
+                    onExtraAction = {
+                        if (controller.webLoginAvailable) {
                             controller.openGraderAutoLoginAsync { res ->
                                 if (res.isSuccess) {
+                                    graderPassword = ""
                                     graderCookieInput = ""
                                     showGraderConnect = false
                                 }
                             }
-                        } else {
-                            showGraderConnect = !showGraderConnect
-                        }
-                    },
-                    onRefreshClick = { controller.refreshGraderAsync() },
-                    onDisconnectClick = {
-                        showGraderConnect = false
-                        graderCookieInput = ""
-                        controller.disconnectGrader()
-                    },
-                    connectLabel = if (!uiState.graderConnected && controller.webLoginAvailable) "一键弹窗登录" else null,
-                    extraActionLabel = if (controller.webLoginAvailable) "手动 Cookie" else "打开网页",
-                    onExtraAction = {
-                        if (controller.webLoginAvailable) {
-                            showGraderConnect = !showGraderConnect
                         } else {
                             browserHint = openExternalBrowser(GraderSessionPolicy.DEFAULT_ORIGIN)
                         }
@@ -285,7 +288,7 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                 )
             }
 
-            // Grader Cookie 连接面板
+            // Grader 统一身份认证 / Cookie 连接面板
             if (showGraderConnect) {
                 Column(
                     modifier = Modifier
@@ -295,60 +298,118 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        "连接 Grader（严格仅提取 sessionid Cookie）",
-                        style = MaterialTheme.typography.subtitle1,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        if (controller.webLoginAvailable) {
-                            "推荐点击「一键弹窗登录」完成认证并自动抓取 sessionid；如需手动导入，请复制包含 sessionid=... 的 Cookie 粘贴到下方。"
-                        } else {
-                            "请先在浏览器登录 https://grader.hitsz.edu.cn，复制包含 sessionid=... 的 Cookie 值粘贴到下方。凭据仅保存在插件私有目录且限制权限。"
-                        },
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
-                    if (controller.webLoginAvailable) {
-                        Button(
-                            onClick = {
-                                controller.openGraderAutoLoginAsync { res ->
-                                    if (res.isSuccess) {
-                                        graderCookieInput = ""
-                                        showGraderConnect = false
-                                    }
-                                }
-                            },
-                            enabled = !uiState.graderSyncing,
-                        ) {
-                            Text(if (uiState.graderSyncing) "等待登录中…" else "一键弹窗登录 Grader")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "连接 Grader",
+                            style = MaterialTheme.typography.subtitle1,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GraderAuthMode.values().forEach { mode ->
+                            FilterChipButton(
+                                label = mode.label,
+                                selected = graderAuthMode == mode,
+                                onClick = { graderAuthMode = mode },
+                            )
                         }
                     }
-                    OutlinedTextField(
-                        value = graderCookieInput,
-                        onValueChange = { graderCookieInput = it },
-                        label = { Text("Grader Cookie（sessionid=...）") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                val cookie = graderCookieInput.trim()
-                                controller.connectGraderAsync(cookie) { res ->
-                                    if (res.isSuccess) {
-                                        graderCookieInput = ""
-                                        showGraderConnect = false
-                                    }
-                                }
-                            },
-                            enabled = graderCookieInput.isNotBlank() && !uiState.graderSyncing,
-                        ) {
-                            Text(if (uiState.graderSyncing) "验证中…" else "验证并同步")
+                    if (graderAuthMode == GraderAuthMode.SSO) {
+                        Text(
+                            "使用学校统一身份认证（ids.hit.edu.cn）学号与密码直连换取 Grader 会话，明文密码仅本次鉴权使用，绝不落盘。",
+                            style = MaterialTheme.typography.caption,
+                            color = mutedColor,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = graderUsername,
+                                onValueChange = { graderUsername = it },
+                                label = { Text("学号 / 工号") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = graderPassword,
+                                onValueChange = { graderPassword = it },
+                                label = { Text("统一身份认证密码") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                        OutlinedButton(onClick = { showGraderConnect = false }) {
-                            Text("收起")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val user = graderUsername.trim()
+                                    val pass = graderPassword
+                                    controller.loginGraderWithCasAsync(user, pass) { res ->
+                                        if (res.isSuccess) {
+                                            graderPassword = ""
+                                            graderCookieInput = ""
+                                            showGraderConnect = false
+                                        }
+                                    }
+                                },
+                                enabled = graderUsername.isNotBlank() &&
+                                    graderPassword.isNotEmpty() &&
+                                    !uiState.graderSyncing,
+                            ) {
+                                Text(if (uiState.graderSyncing) "认证中…" else "统一身份认证登录并同步")
+                            }
+                            if (controller.webLoginAvailable) {
+                                OutlinedButton(
+                                    onClick = {
+                                        controller.openGraderAutoLoginAsync { res ->
+                                            if (res.isSuccess) {
+                                                graderPassword = ""
+                                                graderCookieInput = ""
+                                                showGraderConnect = false
+                                            }
+                                        }
+                                    },
+                                    enabled = !uiState.graderSyncing,
+                                ) {
+                                    Text(if (uiState.graderSyncing) "等待登录中…" else "一键弹窗登录")
+                                }
+                            }
+                            OutlinedButton(onClick = { showGraderConnect = false }) {
+                                Text("收起")
+                            }
+                        }
+                    } else {
+                        Text(
+                            "请先在浏览器登录 https://grader.hitsz.edu.cn，复制包含 sessionid=... 的 Cookie 值粘贴到下方。凭据仅保存在插件私有目录且限制权限。",
+                            style = MaterialTheme.typography.caption,
+                            color = mutedColor,
+                        )
+                        OutlinedTextField(
+                            value = graderCookieInput,
+                            onValueChange = { graderCookieInput = it },
+                            label = { Text("Grader Cookie（sessionid=...）") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val cookie = graderCookieInput.trim()
+                                    controller.connectGraderAsync(cookie) { res ->
+                                        if (res.isSuccess) {
+                                            graderCookieInput = ""
+                                            showGraderConnect = false
+                                        }
+                                    }
+                                },
+                                enabled = graderCookieInput.isNotBlank() && !uiState.graderSyncing,
+                            ) {
+                                Text(if (uiState.graderSyncing) "验证中…" else "验证并同步")
+                            }
+                            OutlinedButton(onClick = { showGraderConnect = false }) {
+                                Text("收起")
+                            }
                         }
                     }
                 }
