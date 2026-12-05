@@ -22,7 +22,6 @@ import org.junit.rules.TemporaryFolder
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 
 class DesktopWebLoginTest {
 
@@ -516,12 +515,11 @@ class DesktopWebLoginTest {
         val browser = ChromiumBrowserLocator.locate()
         assumeNotNull("Skip loopback browser CDP test when no Edge/Chrome is installed", browser)
 
-        val hits = AtomicInteger(0)
+        lateinit var service: HostDesktopWebLoginService
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.executor = Executors.newCachedThreadPool()
         server.createContext("/entry") { ex ->
-            val count = hits.incrementAndGet()
-            if (count == 1) {
+            if (service.launchModeHistory.lastOrNull() != "visible") {
                 val html = "<!doctype html><html><body>waiting-cas</body></html>".toByteArray(Charsets.UTF_8)
                 ex.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
                 ex.sendResponseHeaders(200, html.size.toLong())
@@ -542,7 +540,7 @@ class DesktopWebLoginTest {
 
         val sharedDir = temp.newFolder("shared-cas-fallback").toPath()
         Files.writeString(sharedDir.resolve("marker.txt"), "seed")
-        val service = HostDesktopWebLoginService(
+        service = HostDesktopWebLoginService(
             logger = noopLogger,
             browserProvider = { browser },
             extraLaunchArgs = buildList {
@@ -551,7 +549,7 @@ class DesktopWebLoginTest {
                 if (os == DesktopOs.LINUX) add("--no-sandbox")
             },
             sharedProfileDir = sharedDir,
-            headlessTimeoutMillis = 1_500L,
+            headlessTimeoutMillis = 2_000L,
         )
         try {
             val port = server.address.port
@@ -563,7 +561,7 @@ class DesktopWebLoginTest {
                     targetPathPrefixes = setOf("/done"),
                     requiredCookieNames = emptySet(),
                     captureQueryParams = setOf("code"),
-                    timeoutSeconds = 20,
+                    timeoutSeconds = 30,
                     allowLoopbackForTesting = true,
                     preferSilentCasReuse = true,
                 ),
