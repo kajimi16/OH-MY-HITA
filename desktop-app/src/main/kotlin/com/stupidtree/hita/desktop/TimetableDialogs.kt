@@ -89,6 +89,7 @@ internal fun TimetableEventEditor(
     var note by remember(event?.id) { mutableStateOf(details?.note.orEmpty()) }
     var start by remember(event?.id) { mutableStateOf(formatEventTime(event?.from ?: defaultFrom)) }
     var end by remember(event?.id) { mutableStateOf(formatEventTime(event?.to ?: (defaultFrom + 60 * 60 * 1000))) }
+    val imported = event != null && details?.manual != true
     var isClass by remember(event?.id) { mutableStateOf(event?.type == "CLASS") }
     var error by remember(event?.id) { mutableStateOf<String?>(null) }
 
@@ -147,9 +148,13 @@ internal fun TimetableEventEditor(
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 4,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = isClass, onCheckedChange = { isClass = it })
-                    Text("标为课程", fontSize = 13.sp, color = palette.textPrimary)
+                if (imported) {
+                    Text("修改仅保存在本机；重新同步时可能被原来源覆盖。", fontSize = 12.sp, color = palette.textMuted)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = isClass, onCheckedChange = { isClass = it })
+                        Text("标为课程", fontSize = 13.sp, color = palette.textPrimary)
+                    }
                 }
                 error?.let { Text(it, fontSize = 12.sp, color = palette.danger) }
             }
@@ -160,8 +165,8 @@ internal fun TimetableEventEditor(
                 enabled = name.isNotBlank(),
                 onClick = {
                     val result = runCatching {
-                        val from = parseEventTime(start)
-                        val to = parseEventTime(end)
+                        val from = event?.from?.takeIf { formatEventTime(it) == start.trim() } ?: parseEventTime(start)
+                        val to = event?.to?.takeIf { formatEventTime(it) == end.trim() } ?: parseEventTime(end)
                         require(from > 0 && to > from) { "结束时间必须晚于开始时间" }
                         DesktopEventDraft(name, place, teacher, note, from, to, isClass)
                     }
@@ -178,7 +183,7 @@ internal fun TimetableEventDetail(
     details: DesktopEventDetails?,
     weekLabel: String,
     onDismiss: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
     onDelete: () -> Unit,
 ) {
     val palette = DesktopDesign.palette
@@ -202,16 +207,14 @@ internal fun TimetableEventDetail(
                 DetailLine("教师", event.teacher?.ifBlank { null } ?: "未填写")
                 DetailLine("备注", details?.note?.ifBlank { null } ?: "无")
                 if (details?.manual != true) {
-                    DesktopBadge(text = "导入的课程仅供查看", accent = swatch.accentBar)
+                    DesktopBadge(text = "导入的课程 · 可在本机编辑", accent = swatch.accentBar)
                 }
             }
         },
         dismissButton = {
-            if (details?.manual == true) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onDelete) { Text("删除", color = palette.danger) }
-                    TextButton(onClick = onEdit) { Text("编辑") }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (details?.manual == true) TextButton(onClick = onDelete) { Text("删除", color = palette.danger) }
+                if (onEdit != null) TextButton(onClick = onEdit) { Text("编辑") }
             }
         },
         confirmButton = { Button(onClick = onDismiss) { Text("关闭") } },

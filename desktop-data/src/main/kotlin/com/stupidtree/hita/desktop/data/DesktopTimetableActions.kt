@@ -3,6 +3,8 @@ package com.stupidtree.hita.desktop.data
 import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.api.dto.TimetableDto
+import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 
 data class DesktopEventDetails(val note: String = "", val manual: Boolean = false)
@@ -62,22 +64,37 @@ object DesktopTimetableActions {
         require(draft.place.trim().length <= 120 && draft.teacher.trim().length <= 120) { "地点及教师最多 120 字" }
         require(draft.note.trim().length <= 2000) { "备注最多 2000 字" }
         require(draft.from > 0L && draft.to > draft.from) { "结束时间必须晚于开始时间" }
-        val previous = editingEventId?.let { requireManualEvent(bundle, timetableId, it) }
+        val previous = editingEventId?.let { requireEvent(bundle, timetableId, it) }
+        val manual = previous == null || bundle.eventDetails[previous.id]?.manual == true
         val id = previous?.id ?: newId.also {
             require(bundle.events.none { event -> event.id == it }) { "日程 ID 已存在" }
         }
-        val event = EventDto(
-            id = id,
-            type = if (draft.isClass) "CLASS" else "OTHER",
-            name = title,
-            place = draft.place.trim().ifEmpty { null },
-            teacher = draft.teacher.trim().ifEmpty { null },
-            timetableId = timetableId,
-            from = draft.from,
-            to = draft.to,
-            createdAt = previous?.createdAt ?: now,
-            color = previous?.color ?: 0,
-        )
+        val (fromNumber, lastNumber) = if (previous == null || draft.from != previous.from || draft.to != previous.to) {
+            val zone = ZoneId.systemDefault()
+            val start = Instant.ofEpochMilli(draft.from).atZone(zone)
+            // 排除结束端点，避免相接时把下一节误记为课程的一部分。
+            val end = Instant.ofEpochMilli(draft.to - 1).atZone(zone)
+            val from = start.hour * 60 + start.minute
+            val to = if (end.toLocalDate() == start.toLocalDate()) end.hour * 60 + end.minute + 1 else 1440
+            val hits = timetable.periods.mapIndexedNotNull { index, period ->
+                index.takeIf { period.fromHour * 60 + period.fromMinute < to && period.toHour * 60 + period.toMinute > from }
+            }
+            if (hits.isEmpty()) 0 to 0 else (hits.first() + 1) to (hits.last() - hits.first() + 1)
+        } else {
+            previous.fromNumber to previous.lastNumber
+        }
+        val eventType = if (!manual) previous.type else if (draft.isClass) "CLASS" else "OTHER"
+        val event = (previous ?: EventDto(id = id, type = eventType, name = title, timetableId = timetableId, createdAt = now))
+            .copy(
+                type = eventType,
+                name = title,
+                place = draft.place.trim().ifEmpty { null },
+                teacher = draft.teacher.trim().ifEmpty { null },
+                from = draft.from,
+                to = draft.to,
+                fromNumber = fromNumber,
+                lastNumber = lastNumber,
+            )
         val newTimetable = timetable.copy(
             startTime = minOf(timetable.startTime.takeIf { it > 0L } ?: draft.from, draft.from),
             endTime = maxOf(timetable.endTime, draft.to),
@@ -87,7 +104,7 @@ object DesktopTimetableActions {
                 if (it.id == timetableId) newTimetable else it
             }),
             events = bundle.events.filterNot { it.id == id } + event,
-            eventDetails = bundle.eventDetails + (id to DesktopEventDetails(draft.note.trim(), manual = true)),
+            eventDetails = bundle.eventDetails + (id to DesktopEventDetails(draft.note.trim(), manual = manual)),
         )
     }
 
@@ -113,11 +130,12 @@ object DesktopTimetableActions {
     private fun requireTimetable(bundle: TimetableBundle, id: String): TimetableDto =
         requireNotNull(bundle.snapshot.timetables.firstOrNull { it.id == id }) { "课表已不存在" }
 
+    private fun requireEvent(bundle: TimetableBundle, timetableId: String, id: String): EventDto =
+        requireNotNull(bundle.events.firstOrNull { it.id == id && it.timetableId == timetableId }) { "日程已不存在" }
+
     private fun requireManualEvent(bundle: TimetableBundle, timetableId: String, id: String): EventDto {
-        val event = requireNotNull(bundle.events.firstOrNull { it.id == id && it.timetableId == timetableId }) {
-            "日程已不存在"
-        }
-        require(bundle.eventDetails[id]?.manual == true) { "导入的课程仅供查看" }
+        val event = requireEvent(bundle, timetableId, id)
+        require(bundle.eventDetails[id]?.manual == true) { "不可删除单条导入课程" }
         return event
     }
 }

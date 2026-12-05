@@ -2,6 +2,7 @@ package com.stupidtree.hita.desktop
 
 import com.stupidtree.hita.desktop.data.DesktopEventDraft
 import com.stupidtree.hita.desktop.data.DesktopTimetableActions
+import com.stupidtree.hita.desktop.data.IcsImporter
 import com.stupidtree.hita.desktop.data.TimetableTransferCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,7 +35,7 @@ class TimetableWorkbenchTest {
         val from = parseEventTime("2026-12-03 09:45", ZoneId.of("Asia/Shanghai"))
         bundle = DesktopTimetableActions.saveEvent(bundle, "a", DesktopEventDraft("甲日程", from = from, to = from + 1000))
         bundle = DesktopTimetableActions.saveEvent(bundle, "b",
-            DesktopEventDraft("乙日程", note = "示例备注", from = from, to = from + 1000))
+            DesktopEventDraft("乙日程", place = "教室 A, 合成", note = "示例备注", from = from, to = from + 1000))
         val json = File(temp.root, "selected.json")
         val ics = File(temp.root, "selected.ics")
         exportTimetableFile(bundle, json, "b", overwrite = false)
@@ -45,6 +46,13 @@ class TimetableWorkbenchTest {
         assertEquals("示例备注", parsed.eventDetails.values.single().note)
         assertTrue(ics.readText().contains("乙日程"))
         assertFalse(ics.readText().contains("甲日程"))
+        val fromIcs = IcsImporter().importWithDetectedMeta(ics.toPath(), "fallback").bundle
+        assertEquals("b", fromIcs.snapshot.timetables.single().id)
+        val exportedEvent = fromIcs.events.single()
+        assertEquals("乙日程", exportedEvent.name)
+        assertEquals("教室 A, 合成", exportedEvent.place)
+        assertEquals(from, exportedEvent.from)
+        assertEquals(from + 1000, exportedEvent.to)
         assertThrows(IllegalArgumentException::class.java) { exportTimetableFile(bundle, json, "a", overwrite = false) }
         assertEquals("乙日程", TimetableTransferCodec.importJson(json.readText()).events.single().name)
     }

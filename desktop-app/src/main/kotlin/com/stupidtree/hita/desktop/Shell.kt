@@ -1,9 +1,14 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -22,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.api.dto.EventDto
-import com.stupidtree.hita.api.dto.TimePeriodDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopLogger
@@ -856,7 +861,6 @@ private fun TimetablePage(
     var detailId by remember(selected?.id) { mutableStateOf<String?>(null) }
     var editId by remember(selected?.id) { mutableStateOf<String?>(null) }
     var deleteId by remember(selected?.id) { mutableStateOf<String?>(null) }
-    var overlapping by remember(selected?.id) { mutableStateOf<List<EventDto>>(emptyList()) }
     val busy = importing || saving
     val editable = storeAvailable && !busy
     val weeklyEvents = remember(bundle.events, activeWeek) {
@@ -1020,11 +1024,11 @@ private fun TimetablePage(
                             DropdownMenuItem(
                                 enabled = !busy && bundle.events.isNotEmpty() && selected != null,
                                 onClick = { overflowMenu = false; selected?.let { onExport(it.id, "ics") } },
-                            ) { Text("导出 .ics 日历文件…") }
+                            ) { Text("分享课表：导出 ICS…") }
                             DropdownMenuItem(
                                 enabled = !busy && bundle.events.isNotEmpty() && selected != null,
                                 onClick = { overflowMenu = false; selected?.let { onExport(it.id, "json") } },
-                            ) { Text("导出 .json 备份…") }
+                            ) { Text("分享课表：导出 HITA JSON…") }
                             DropdownMenuItem(
                                 onClick = { overflowMenu = false; showShortcuts = !showShortcuts },
                             ) { Text(if (showShortcuts) "隐藏快捷键提示" else "显示快捷键提示") }
@@ -1095,19 +1099,17 @@ private fun TimetablePage(
                 )
             }
         } else {
-            val cells = remember(bundle, periods, activeWeek) {
-                timetableCells(bundle.events, periods, activeWeek)
+            val layout = remember(bundle.events, periods, activeWeek) {
+                buildWeekCourseLayout(bundle.events, periods, activeWeek)
             }
             val highlight = currentHighlight(activeWeek, periods)
             TimetableGrid(
-                periods = periods,
-                week = activeWeek,
-                cells = cells,
+                layout = layout,
                 todayHighlight = highlight,
                 modifier = Modifier.fillMaxWidth().weight(1f),
-            ) { events ->
-                if (events.size == 1) detailId = events.single().id else overlapping = events
-            }
+                onSelect = { detailId = it.id },
+                onEdit = if (editable) ({ event -> editId = event.id }) else null,
+            )
         }
     }
 
@@ -1155,28 +1157,6 @@ private fun TimetablePage(
             confirmButton = { TextButton(onClick = { showWeekEventsDialog = false }) { Text("关闭") } },
         )
     }
-    if (overlapping.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = { overlapping = emptyList() },
-            title = { Text("选择要查看的日程") },
-            text = {
-                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    overlapping.forEach { event ->
-                        DesktopDialogCardRow(
-                            title = event.name,
-                            subtitle = formatEventTime(event.from),
-                        ) {
-                            DesktopGhostButton(text = "查看", onClick = {
-                                detailId = event.id
-                                overlapping = emptyList()
-                            })
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { overlapping = emptyList() }) { Text("关闭") } },
-        )
-    }
     val detail = bundle.events.firstOrNull { it.id == detailId }
     if (detail != null) {
         val number = weekRange.weekNumberFor(weekWindowFor(detail.from))
@@ -1185,7 +1165,7 @@ private fun TimetablePage(
             details = bundle.eventDetails[detail.id],
             weekLabel = if (number in 1..weekRange.totalWeeks) "第 $number 周" else "非学期周",
             onDismiss = { detailId = null },
-            onEdit = { editId = detail.id; detailId = null },
+            onEdit = if (editable) ({ editId = detail.id; detailId = null }) else null,
             onDelete = { deleteId = detail.id; detailId = null },
         )
     }
@@ -1225,7 +1205,6 @@ private fun TimetablePage(
 }
 
 private val DAY_NAMES = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
-private const val DAY_MILLIS = 24L * 60 * 60 * 1000
 
 private fun dateLabel(timestamp: Long): String =
     Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault())
@@ -1235,183 +1214,140 @@ private fun weekLabel(week: WeekWindow): String =
     "${dateLabel(week.startMillis)} – ${dateLabel(week.endMillis - 1)}"
 
 @Composable
-private fun TimetableGrid(
-    periods: List<TimePeriodDto>,
-    week: WeekWindow,
-    cells: Map<Pair<Int, Int>, List<EventDto>>,
+internal fun TimetableGrid(
+    layout: WeekCourseLayout,
     todayHighlight: TodayHighlight?,
     modifier: Modifier,
-    onEventsSelected: (List<EventDto>) -> Unit,
+    onSelect: (EventDto) -> Unit,
+    onEdit: ((EventDto) -> Unit)?,
 ) {
     val palette = DesktopDesign.palette
     val hairline = palette.border.copy(alpha = 0.75f)
     val headerBg = palette.subtleSurface
-    val todayHeaderBg = palette.primarySoft
     val todayColBg = palette.primary.copy(alpha = if (palette.isDark) 0.05f else 0.03f)
     val activePeriodBg = palette.secondarySoft.copy(alpha = 0.75f)
     val gridShape = RoundedCornerShape(12.dp)
+    val scale = 1.06f
+    val calendarHeight = ((layout.endMinute - layout.startMinute) * scale).dp
+    val headerDateFormat = remember { DateTimeFormatter.ofPattern("MM-dd") }
 
-    Column(
-        modifier = modifier
-            .clip(gridShape)
-            .background(palette.card, gridShape)
-            .border(1.dp, palette.border, gridShape)
-            .verticalScroll(rememberScrollState()),
+    BoxWithConstraints(
+        modifier = modifier.clip(gridShape).background(palette.card, gridShape).border(1.dp, palette.border, gridShape),
     ) {
-        // 星期表头行
-        Row(Modifier.fillMaxWidth().height(46.dp)) {
-            Box(
-                modifier = Modifier
-                    .width(54.dp)
-                    .fillMaxHeight()
-                    .background(headerBg)
-                    .border(0.5.dp, hairline),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("节次", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.textMuted)
-            }
-            for (day in 0..6) {
-                val isToday = todayHighlight?.dayIndex == day
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(if (isToday) todayHeaderBg else headerBg)
-                        .border(0.5.dp, hairline),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        // Narrow windows and crowded courses retain a clickable width; the whole grid scrolls horizontally.
+        val gridWidth = maxOf(maxWidth, (54 + 7 * maxOf(64, 34 * layout.maxColumns.coerceAtMost(12))).dp)
+        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+            Column(Modifier.width(gridWidth).verticalScroll(rememberScrollState())) {
+                Row(Modifier.fillMaxWidth().height(46.dp)) {
+                    Box(
+                        Modifier.width(54.dp).fillMaxHeight().background(headerBg).border(0.5.dp, hairline),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = DAY_NAMES[day],
-                            fontSize = 11.5.sp,
-                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (isToday) palette.primary else palette.textPrimary,
-                        )
-                        if (isToday) {
-                            Box(
+                        Text("节次", fontSize = 11.sp, color = palette.textMuted)
+                    }
+                    layout.days.forEachIndexed { day, date ->
+                        val active = todayHighlight?.dayIndex == day
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                .background(if (active) palette.primarySoft else headerBg).border(0.5.dp, hairline),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(DAY_NAMES[day] + if (active) " · 今" else "", fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold, color = if (active) palette.primary else palette.textPrimary)
+                            Text(date.format(headerDateFormat), fontSize = 10.sp, color = palette.textMuted)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().height(calendarHeight)) {
+                    Box(Modifier.width(54.dp).fillMaxHeight().background(headerBg).border(0.5.dp, hairline)) {
+                        layout.periods.forEach { period ->
+                            val active = todayHighlight?.periodIndex == period.index
+                            Column(
                                 modifier = Modifier
-                                    .background(palette.primary, RoundedCornerShape(999.dp))
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    .offset(y = ((period.startMinute - layout.startMinute) * scale).dp)
+                                    .fillMaxWidth().height(((period.endMinute - period.startMinute) * scale).dp)
+                                    .background(if (active) activePeriodBg else headerBg).border(0.5.dp, hairline),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                             ) {
-                                Text("今", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Text("${period.index + 1}", fontSize = 11.5.sp, color = palette.textPrimary)
+                                Text("%02d:%02d".format(period.startMinute / 60, period.startMinute % 60),
+                                    fontSize = 9.5.sp, color = palette.textMuted)
                             }
                         }
                     }
-                    Text(
-                        text = dateLabel(week.startMillis + day * DAY_MILLIS),
-                        fontSize = 10.sp,
-                        color = if (isToday) palette.primary.copy(alpha = 0.85f) else palette.textMuted,
-                    )
-                }
-            }
-        }
-
-        // 节次网格体
-        periods.forEachIndexed { index, period ->
-            val isCurrentPeriod = todayHighlight?.periodIndex == index
-            Row(Modifier.fillMaxWidth().height(52.dp)) {
-                Column(
-                    modifier = Modifier
-                        .width(54.dp)
-                        .fillMaxHeight()
-                        .background(if (isCurrentPeriod) activePeriodBg else headerBg)
-                        .border(0.5.dp, hairline),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = "${index + 1}",
-                        fontSize = 11.5.sp,
-                        fontWeight = if (isCurrentPeriod) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (isCurrentPeriod) palette.secondary else palette.textPrimary,
-                    )
-                    Text(
-                        text = "%02d:%02d".format(period.fromHour, period.fromMinute),
-                        fontSize = 9.5.sp,
-                        color = if (isCurrentPeriod) palette.secondary else palette.textMuted,
-                    )
-                }
-
-                for (day in 0..6) {
-                    val events = cells[day to index].orEmpty()
-                    val isTodayCol = todayHighlight?.dayIndex == day
-                    val isActiveNow = isTodayCol && isCurrentPeriod
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(if (isTodayCol) todayColBg else Color.Transparent)
-                            .border(0.5.dp, hairline)
-                            .padding(2.5.dp),
-                    ) {
-                        if (events.isNotEmpty()) {
-                            val primaryEvent = events.first()
-                            val swatch = courseColorFor(primaryEvent.name, palette.isDark)
-                            val blockShape = RoundedCornerShape(7.dp)
-                            val activeBorder = if (isActiveNow) palette.primary else swatch.border
-                            val activeWidth = if (isActiveNow) 1.5.dp else 0.75.dp
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(blockShape)
-                                    .background(swatch.background, blockShape)
-                                    .border(activeWidth, activeBorder, blockShape)
-                                    .clickable { onEventsSelected(events) }
-                                    .padding(horizontal = 4.dp, vertical = 3.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
+                    layout.days.forEachIndexed { day, date ->
+                        val activeDay = todayHighlight?.dayIndex == day
+                        BoxWithConstraints(
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                                .background(if (activeDay) todayColBg else Color.Transparent).border(0.5.dp, hairline),
+                        ) {
+                            layout.periods.forEach { period ->
                                 Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .fillMaxHeight()
-                                        .background(swatch.accentBar, RoundedCornerShape(999.dp)),
+                                    Modifier.offset(y = ((period.startMinute - layout.startMinute) * scale).dp)
+                                        .fillMaxWidth().height(((period.endMinute - period.startMinute) * scale).dp)
+                                        .background(if (activeDay && todayHighlight?.periodIndex == period.index)
+                                            activePeriodBg else Color.Transparent)
+                                        .border(0.5.dp, hairline),
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = primaryEvent.name,
-                                            fontSize = 10.5.sp,
-                                            lineHeight = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = swatch.title,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (events.size > 1) {
-                                            Text(
-                                                text = "+${events.size - 1}",
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = swatch.accentBar,
-                                            )
-                                        }
-                                    }
-                                    val meta = primaryEvent.place?.takeIf { it.isNotBlank() }
-                                        ?: primaryEvent.teacher?.takeIf { it.isNotBlank() }
-                                    if (!meta.isNullOrBlank()) {
-                                        Text(
-                                            text = meta,
-                                            fontSize = 9.5.sp,
-                                            lineHeight = 11.sp,
-                                            color = swatch.subtitle,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                            }
+                            for (card in layout.cardsByDay[date].orEmpty()) {
+                                val width = maxWidth / card.columnCount
+                                val height = ((card.endMinute - card.startMinute).toFloat() * scale).dp
+                                Box(
+                                    Modifier.offset(x = width * card.columnIndex,
+                                        y = ((card.startMinute - layout.startMinute).toFloat() * scale).dp)
+                                        .width(width).height(height)
+                                        .padding(horizontal = minOf(2.dp, width / 8), vertical = minOf(1.dp, height / 8)),
+                                ) {
+                                    WeekGridCourseCard(card.event, onSelect, onEdit)
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WeekGridCourseCard(
+    event: EventDto,
+    onSelect: (EventDto) -> Unit,
+    onEdit: ((EventDto) -> Unit)?,
+) {
+    val swatch = courseColorFor(event.name, DesktopDesign.palette.isDark)
+    val shape = RoundedCornerShape(7.dp)
+    ContextMenuArea(items = {
+        buildList {
+            add(ContextMenuItem("查看详情") { onSelect(event) })
+            if (onEdit != null) add(ContextMenuItem("编辑日程") { onEdit(event) })
+        }
+    }) {
+        Row(
+            modifier = Modifier.fillMaxSize().clip(shape).background(swatch.background)
+                .border(0.75.dp, swatch.border, shape)
+                .combinedClickable(
+                    onClickLabel = "查看 ${event.name}",
+                    onClick = { onSelect(event) },
+                    onDoubleClick = onEdit?.let { { it(event) } },
+                ).padding(horizontal = 3.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(swatch.accentBar, RoundedCornerShape(99.dp)))
+            BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                val showMeta = maxHeight >= 29.dp
+                val titleLines = if (maxHeight >= 46.dp) 2 else 1
+                val meta = event.place?.takeIf { it.isNotBlank() } ?: event.teacher?.takeIf { it.isNotBlank() }
+                Column {
+                    Text(event.name, fontSize = 10.5.sp, lineHeight = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                        color = swatch.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
+                    if (showMeta && meta != null) {
+                        Text(meta, fontSize = 9.5.sp, lineHeight = 11.sp, color = swatch.subtitle,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
