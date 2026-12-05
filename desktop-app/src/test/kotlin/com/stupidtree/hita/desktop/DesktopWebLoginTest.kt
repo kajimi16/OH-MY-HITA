@@ -6,12 +6,14 @@ import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.data.DesktopOs
+import com.stupidtree.hita.desktop.data.DesktopPaths
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
 import org.junit.Test
@@ -153,6 +155,11 @@ class DesktopWebLoginTest {
 
     @Test
     fun realHeadlessChromiumLoopbackCapturesHttpOnlyCookiesViaCdp() {
+        val os = DesktopPaths.detectOs()
+        assumeFalse(
+            "Skip external Chromium launch on headless Linux CI without userns",
+            os == DesktopOs.LINUX && System.getenv("CI").equals("true", ignoreCase = true),
+        )
         val browser = ChromiumBrowserLocator.locate()
         assumeNotNull("Skip loopback browser CDP test when no Edge/Chrome is installed", browser)
 
@@ -179,7 +186,13 @@ class DesktopWebLoginTest {
         val service = HostDesktopWebLoginService(
             logger = noopLogger,
             browserProvider = { browser },
-            extraLaunchArgs = listOf("--headless=new", "--disable-gpu"),
+            extraLaunchArgs = buildList {
+                add("--headless=new")
+                add("--disable-gpu")
+                if (os == DesktopOs.LINUX) {
+                    add("--no-sandbox")
+                }
+            },
         )
         try {
             val port = server.address.port
