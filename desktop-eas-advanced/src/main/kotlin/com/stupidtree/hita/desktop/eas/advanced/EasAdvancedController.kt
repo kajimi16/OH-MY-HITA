@@ -306,9 +306,25 @@ class EasAdvancedController(
         }
         loggedOutEasByUser = false
         val baseUrl = EasAdvancedPolicy.resolveWebBaseUrl(clean, state.endpointMode)
+        val fallbackBaseUrl = when (baseUrl) {
+            EasAdvancedPolicy.DIRECT_BASE_URL -> EasAdvancedPolicy.PROXY_BASE_URL
+            EasAdvancedPolicy.PROXY_BASE_URL -> EasAdvancedPolicy.DIRECT_BASE_URL
+            else -> null
+        }
         logger.info("verifying Web EAS cookie (${EasAdvancedCookieSanitizer.redactForLog(clean)})")
         runAsync("正在验证 Web 教务会话并加载学期列表…") {
-            verifyAndSaveWebSession(EasWebSession(baseUrl = baseUrl, cookies = clean))
+            try {
+                verifyAndSaveWebSession(EasWebSession(baseUrl = baseUrl, cookies = clean))
+            } catch (primaryErr: EasAdvancedException.SessionExpired) {
+                if (fallbackBaseUrl == null || closed.get() || Thread.currentThread().isInterrupted) {
+                    throw primaryErr
+                }
+                try {
+                    verifyAndSaveWebSession(EasWebSession(baseUrl = fallbackBaseUrl, cookies = clean))
+                } catch (_: Throwable) {
+                    throw primaryErr
+                }
+            }
         }
     }
 

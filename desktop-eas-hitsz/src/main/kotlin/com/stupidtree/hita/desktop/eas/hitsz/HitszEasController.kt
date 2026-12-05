@@ -228,10 +228,27 @@ class HitszEasController(
         }
         loggedOutByUser = false
         val baseUrl = HitszEasPolicy.resolveBaseUrl(cookies, state.endpointMode)
-        val candidate = HitszEasSession(baseUrl = baseUrl, cookies = cookies)
+        val fallbackBaseUrl = when (baseUrl) {
+            HitszEasPolicy.DIRECT_BASE_URL -> HitszEasPolicy.PROXY_BASE_URL
+            HitszEasPolicy.PROXY_BASE_URL -> HitszEasPolicy.DIRECT_BASE_URL
+            else -> null
+        }
         logger.info("verifying HITSZ EAS cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
 
-        runAsync("正在验证深圳教务会话并拉取学期列表…") { verifyAndLoadTerms(candidate) }
+        runAsync("正在验证深圳教务会话并拉取学期列表…") {
+            try {
+                verifyAndLoadTerms(HitszEasSession(baseUrl = baseUrl, cookies = cookies))
+            } catch (primaryErr: HitszEasException.SessionExpired) {
+                if (fallbackBaseUrl == null || closed.get() || Thread.currentThread().isInterrupted) {
+                    throw primaryErr
+                }
+                try {
+                    verifyAndLoadTerms(HitszEasSession(baseUrl = fallbackBaseUrl, cookies = cookies))
+                } catch (_: Throwable) {
+                    throw primaryErr
+                }
+            }
+        }
     }
 
     val embeddedLoginAvailable: Boolean get() = embeddedLogin.available
@@ -321,8 +338,15 @@ class HitszEasController(
         val termsError = termsResult.exceptionOrNull()
         val legacyTerms404 = !usingMobile && isLegacy404ProtocolError(termsError)
 
+        val resolvedMode = when {
+            finalSession.baseUrl.contains(HitszEasPolicy.PROXY_HOST) -> HitszEasEndpointMode.PROXY
+            finalSession.baseUrl.contains(HitszEasPolicy.DIRECT_HOST) -> HitszEasEndpointMode.DIRECT
+            else -> state.endpointMode
+        }
+
         updateState {
             it.copy(
+                endpointMode = resolvedMode,
                 loggedIn = true,
                 sessionExpired = legacyTerms404,
                 usingMobileToken = usingMobile,

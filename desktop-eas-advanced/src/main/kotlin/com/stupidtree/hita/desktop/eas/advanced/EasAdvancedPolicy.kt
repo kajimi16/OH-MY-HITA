@@ -40,12 +40,14 @@ object EasAdvancedPolicy {
     }
 
     fun resolveWebBaseUrl(cookies: Map<String, String>, preferredMode: EasEndpointMode? = null): String {
+        if (preferredMode != null) {
+            return preferredMode.baseUrl
+        }
         val hasProxySession = !cookies["SESSION"].isNullOrBlank() && cookies["JSESSIONID"].isNullOrBlank()
         val hasDirectSession = !cookies["JSESSIONID"].isNullOrBlank()
         return when {
             hasProxySession -> PROXY_BASE_URL
             hasDirectSession -> DIRECT_BASE_URL
-            preferredMode != null -> preferredMode.baseUrl
             else -> DIRECT_BASE_URL
         }
     }
