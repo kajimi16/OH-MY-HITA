@@ -1,0 +1,30 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.eas.advanced",
+  "type": "jar",
+  "name": "教务进阶与实验课表",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.eas.advanced.EasAdvancedDesktopPlugin",
+  "trustTier": "official",
+  "description": "OH-MY-HITA 桌面端教务进阶与实验课表插件：支持考试座位号查询与日程同步、学分进度审计与本研培养方案浏览、校历与全校课程/抽签检索、实验中心 LIMS 课表解析与合并导入（严格剥离隐私列），以及风险协议门控的教务快捷写操作。",
+  "author": "OH-MY-HITA",
+  "repo": "https://github.com/kajimi16/OH-MY-HITA",
+  "tags": [
+    "desktop",
+    "eas",
+    "exam",
+    "lims",
+    "curriculum",
+    "hitsz"
+  ],
+  "provides": [
+    "hita.desktop.eas.advanced"
+  ],
+  "dependencies": [],
+  "artifact": {
+    "url": "https://github.com/oh-my-hita/registry/releases/download/desktop-eas-advanced-0.1.0/desktop-eas-advanced.jar",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "size": 0
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schema": 2,
+  "id": "com.stupidtree.hita.desktop.portal",
+  "type": "jar",
+  "name": "校园门户与生活",
+  "version": "0.1.0",
+  "requiresApi": 2,
+  "entryClass": "com.stupidtree.hita.desktop.portal.PortalDesktopPlugin",
+  "provides": [
+    "hita.desktop.portal"
+  ],
+  "dependencies": []
+}
