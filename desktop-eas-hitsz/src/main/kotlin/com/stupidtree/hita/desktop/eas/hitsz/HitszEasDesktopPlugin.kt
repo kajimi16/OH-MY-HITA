@@ -65,7 +65,6 @@ class HitszEasDesktopPlugin : DesktopPlugin {
         ) {
             HitszEasPluginPanel(
                 controller = easController,
-                apiVersion = requiresApi,
             )
         }
 

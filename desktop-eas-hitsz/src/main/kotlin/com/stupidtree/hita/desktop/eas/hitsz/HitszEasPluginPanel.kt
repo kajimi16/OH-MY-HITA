@@ -48,7 +48,6 @@ import javax.swing.SwingUtilities
 @Composable
 internal fun HitszEasPluginPanel(
     controller: HitszEasController,
-    apiVersion: Int,
 ) {
     var uiState by remember(controller) { mutableStateOf(controller.currentState()) }
     var usernameInput by remember { mutableStateOf("") }
@@ -97,18 +96,11 @@ internal fun HitszEasPluginPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "深圳教务（HITSZ EAS）",
-                        style = MaterialTheme.typography.h6,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "纯 JVM 桌面插件 · Desktop API v$apiVersion · 凭据隔离保存于插件专属目录",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
-                }
+                Text(
+                    text = "深圳教务（HITSZ EAS）",
+                    style = MaterialTheme.typography.h6,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 val (badgeLabel, badgeColor) = when {
                     uiState.sessionExpired -> "会话已过期" to errorColor
                     uiState.loggedIn -> "已连接" to secondaryColor
@@ -199,12 +191,6 @@ internal fun HitszEasPluginPanel(
                         color = mutedColor,
                     )
                 }
-                Text(
-                    text = "服务通道：${if (uiState.usingMobileToken) "移动教务直连（${uiState.connectedBaseUrl ?: HitszEasPolicy.MOBILE_BASE_URL}）" else uiState.connectedBaseUrl ?: uiState.endpointMode.baseUrl}" +
-                        (uiState.verifiedAtText?.let { " · 上次校验：$it" } ?: ""),
-                    style = MaterialTheme.typography.caption,
-                    color = mutedColor,
-                )
                 if (!uiState.usingMobileToken) {
                     Text(
                         text = "当前为旧版网页 Cookie 会话；若刷新学期返回 HTTP 404，请点击下方「切换学号密码登录」使用移动教务直连接口。",

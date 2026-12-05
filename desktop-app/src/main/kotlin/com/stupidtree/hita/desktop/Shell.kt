@@ -1024,7 +1024,7 @@ private fun TimetablePage(
                             onClick = { activeWeek = weekWindowAt(System.currentTimeMillis()) },
                         )
                         DesktopBadge(
-                            text = "${weeklyEvents.size}/${bundle.events.size}",
+                            text = "${weeklyEvents.size} 节课",
                             accent = palette.textSecondary,
                         )
                     }
@@ -1375,20 +1375,49 @@ private fun WeekGridCourseCard(
                     onClickLabel = "查看 ${event.name}",
                     onClick = { onSelect(event) },
                     onDoubleClick = onEdit?.let { { it(event) } },
-                ).padding(horizontal = 3.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ).padding(horizontal = 5.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(swatch.accentBar, RoundedCornerShape(99.dp)))
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                val showMeta = maxHeight >= 29.dp
-                val titleLines = if (maxHeight >= 46.dp) 2 else 1
-                val meta = event.place?.takeIf { it.isNotBlank() } ?: event.teacher?.takeIf { it.isNotBlank() }
-                Column {
-                    Text(event.name, fontSize = 10.5.sp, lineHeight = 12.5.sp, fontWeight = FontWeight.SemiBold,
-                        color = swatch.title, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
+                val compact = maxHeight < 42.dp
+                val titleFontSize = if (compact) 11.5.sp else 13.sp
+                val titleLineHeight = if (compact) 14.sp else 17.sp
+                val metaFontSize = if (compact) 10.5.sp else 11.5.sp
+                val metaLineHeight = if (compact) 13.sp else 15.sp
+                val showMeta = maxHeight >= 34.dp
+                val titleLines = when {
+                    maxHeight >= 86.dp -> 3
+                    maxHeight >= 54.dp -> 2
+                    else -> 1
+                }
+                val metaLines = if (maxHeight >= 86.dp) 2 else 1
+                val place = event.place?.takeIf { it.isNotBlank() }
+                val teacher = event.teacher?.takeIf { it.isNotBlank() }
+                val meta = when {
+                    place != null && teacher != null && maxHeight >= 76.dp -> "$place · $teacher"
+                    place != null -> place
+                    else -> teacher
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        event.name,
+                        fontSize = titleFontSize,
+                        lineHeight = titleLineHeight,
+                        fontWeight = FontWeight.SemiBold,
+                        color = swatch.title,
+                        maxLines = titleLines,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (showMeta && meta != null) {
-                        Text(meta, fontSize = 9.5.sp, lineHeight = 11.sp, color = swatch.subtitle,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            meta,
+                            fontSize = metaFontSize,
+                            lineHeight = metaLineHeight,
+                            color = swatch.subtitle,
+                            maxLines = metaLines,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

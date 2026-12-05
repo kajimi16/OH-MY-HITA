@@ -9,6 +9,7 @@ import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaClient
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaConnection
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaSnapshot
+import com.stupidtree.hita.desktop.homework.grader.GraderCasLoginClient
 import com.stupidtree.hita.desktop.homework.grader.GraderClient
 import com.stupidtree.hita.desktop.homework.grader.GraderSessionPolicy
 import com.stupidtree.hita.desktop.homework.grader.GraderSnapshot
@@ -81,6 +82,7 @@ class HomeworkController(
     private val onAgendaChanged: () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
     private val webLogin: DesktopWebLoginService? = null,
+    private val graderCasLoginClient: GraderCasLoginClient = GraderCasLoginClient(),
 ) {
     private val stateLock = Any()
     private val shutdownFlag = AtomicBoolean(false)
@@ -176,7 +178,7 @@ class HomeworkController(
             val result = runCatching {
                 val request = DesktopWebLoginRequest(
                     title = "Grader · 一键登录",
-                    entryUrl = GraderSessionPolicy.DEFAULT_ORIGIN,
+                    entryUrl = "${GraderSessionPolicy.DEFAULT_ORIGIN}/api/login/sso?next=/",
                     targetHosts = setOf("grader.hitsz.edu.cn"),
                     blockedPathSubstrings = setOf("/login", "/accounts/login", "/auth", "authserver"),
                     cookieDomains = setOf("grader.hitsz.edu.cn"),
@@ -208,6 +210,44 @@ class HomeworkController(
                 updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
             }
             onComplete(result)
+        }
+    }
+
+    fun loginGraderWithCasAsync(
+        username: String,
+        password: String,
+        onComplete: (Result<Unit>) -> Unit = {},
+    ) {
+        if (shutdownFlag.get() || stateRef.get().graderSyncing) return
+        submitAsync {
+            val result = runCatching {
+                loginGraderWithCasSync(username, password)
+                Unit
+            }.onFailure { err ->
+                updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
+            }
+            onComplete(result)
+        }
+    }
+
+    fun loginGraderWithCasSync(username: String, password: String): GraderSnapshot {
+        updateState {
+            it.copy(
+                graderSyncing = true,
+                graderError = null,
+                bannerMessage = "正在通过统一身份认证登录 Grader…",
+            )
+        }
+        return try {
+            val sanitizedCookie = graderCasLoginClient.loginWithCas(username, password)
+            connectGraderSync(sanitizedCookie)
+        } catch (e: HomeworkException) {
+            updateState { it.copy(graderSyncing = false, graderError = e.message, bannerMessage = null) }
+            throw e
+        } catch (e: Throwable) {
+            val msg = "Grader 统一身份认证失败：${e.message ?: e.javaClass.simpleName}"
+            updateState { it.copy(graderSyncing = false, graderError = msg, bannerMessage = null) }
+            throw HomeworkException(HomeworkErrorCode.NETWORK_ERROR, msg, cause = e)
         }
     }
 
