@@ -25,6 +25,7 @@ data class HitszEasUiState(
     val endpointMode: HitszEasEndpointMode = HitszEasEndpointMode.DIRECT,
     val loggedIn: Boolean = false,
     val sessionExpired: Boolean = false,
+    val usingMobileToken: Boolean = false,
     val connectedBaseUrl: String? = null,
     val profile: HitszStudentProfile? = null,
     val verifiedAtText: String? = null,
@@ -135,6 +136,7 @@ class HitszEasController(
                 endpointMode = mode,
                 loggedIn = true,
                 sessionExpired = false,
+                usingMobileToken = !saved.accessToken.isNullOrBlank(),
                 connectedBaseUrl = saved.baseUrl,
                 profile = saved.profile ?: HitszStudentProfile(displayName = "已恢复本地会话"),
                 verifiedAtText = formatTimestamp(saved.verifiedAtMillis),
@@ -315,11 +317,15 @@ class HitszEasController(
         val defaultStartDate = selected?.let {
             (it.startDate ?: HitszEasClient.inferTermStartDate(it)).toString()
         }.orEmpty()
+        val usingMobile = !finalSession.accessToken.isNullOrBlank()
+        val termsError = termsResult.exceptionOrNull()
+        val legacyTerms404 = !usingMobile && isLegacy404ProtocolError(termsError)
 
         updateState {
             it.copy(
                 loggedIn = true,
-                sessionExpired = false,
+                sessionExpired = legacyTerms404,
+                usingMobileToken = usingMobile,
                 connectedBaseUrl = finalSession.baseUrl,
                 profile = verified.value,
                 verifiedAtText = formatTimestamp(finalSession.verifiedAtMillis),
@@ -328,12 +334,16 @@ class HitszEasController(
                 termStartDateInput = defaultStartDate,
                 preview = null,
                 lastImportResult = null,
-                infoMessage = if (terms.isNotEmpty()) {
-                    "深圳教务连接成功，已加载 ${terms.size} 个学期。"
-                } else {
-                    "深圳教务连接成功，请点击「刷新状态 / 学期」重试加载学期列表。"
+                infoMessage = when {
+                    legacyTerms404 -> null
+                    terms.isNotEmpty() -> "深圳教务连接成功，已加载 ${terms.size} 个学期。"
+                    else -> "深圳教务连接成功，请点击「刷新状态 / 学期」重试加载学期列表。"
                 },
-                errorMessage = termsResult.exceptionOrNull()?.message,
+                errorMessage = if (legacyTerms404) {
+                    LEGACY_404_MIGRATION_MESSAGE
+                } else {
+                    termsError?.message
+                },
             )
         }
         logger.info("HITSZ EAS session verified and stored (terms=${terms.size})")
@@ -342,12 +352,20 @@ class HitszEasController(
     fun refreshSessionAndTerms() {
         val session = currentSession
         if (session == null) {
-            updateState { it.copy(errorMessage = "尚未登录深圳教务，请先粘贴 Cookie 验证会话") }
+            updateState { it.copy(errorMessage = "尚未登录深圳教务，请先使用学号和密码登录") }
             return
         }
         runAsync("正在刷新深圳教务会话与学期列表…") {
-            val verified = client.verifySession(session)
-            val termsResult = client.fetchTerms(verified.session)
+            val (verified, termsResult) = try {
+                val verifiedCall = client.verifySession(session)
+                val termsCall = client.fetchTerms(verifiedCall.session)
+                verifiedCall to termsCall
+            } catch (e: HitszEasException.Protocol) {
+                if (session.accessToken.isNullOrBlank() && isLegacy404ProtocolError(e)) {
+                    throw HitszEasException.SessionExpired(LEGACY_404_MIGRATION_MESSAGE)
+                }
+                throw e
+            }
             val updatedSession = termsResult.session
             sessionStore.save(updatedSession)
             currentSession = updatedSession
@@ -366,6 +384,7 @@ class HitszEasController(
                 it.copy(
                     loggedIn = true,
                     sessionExpired = false,
+                    usingMobileToken = !updatedSession.accessToken.isNullOrBlank(),
                     connectedBaseUrl = updatedSession.baseUrl,
                     profile = verified.value,
                     verifiedAtText = formatTimestamp(updatedSession.verifiedAtMillis),
@@ -512,6 +531,22 @@ class HitszEasController(
         }
     }
 
+    fun switchToCredentialLogin() {
+        loggedOutByUser = false
+        currentSession = null
+        currentTimetable = null
+        runCatching { sessionStore.clear() }
+        runCatching { sharedSessions?.clear(DesktopSharedSessionScopes.HITSZ_EAS) }
+        updateState {
+            HitszEasUiState(
+                endpointMode = it.endpointMode,
+                importerAvailable = importerProvider() != null,
+                sharedSessionAvailable = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS) != null,
+                infoMessage = "已切换到学号与统一身份认证密码登录（移动教务直连接口）。",
+            )
+        }
+    }
+
     fun logoutAndClearCredentials() {
         loggedOutByUser = true
         currentSession = null
@@ -608,6 +643,11 @@ class HitszEasController(
 
     companion object {
         private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        private const val LEGACY_404_MIGRATION_MESSAGE =
+            "当前本地保存的是旧版网页 Cookie 会话，教务 Web 端学期接口已返回 HTTP 404；请直接在下方使用「学号 + 统一身份认证密码」登录移动教务接口。"
+
+        private fun isLegacy404ProtocolError(error: Throwable?): Boolean =
+            error is HitszEasException.Protocol && error.message?.contains("404") == true
 
         private fun defaultOpenBrowser(url: String): Result<Unit> = runCatching {
             require(Desktop.isDesktopSupported()) { "当前环境不支持 Desktop API" }

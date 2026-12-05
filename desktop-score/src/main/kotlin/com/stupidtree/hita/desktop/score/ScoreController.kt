@@ -407,34 +407,53 @@ class ScoreController(
         val targetTermKey = state.selectedTermKey
         val queryType = state.queryType
         runAsync("正在从深圳教务同步最新成绩…") {
-            val verified = client.verifySession(session)
-            val termsCall = client.fetchTerms(verified.session)
+            val (verified, termsCall) = try {
+                val v = client.verifySession(session)
+                val t = client.fetchTerms(v.session)
+                v to t
+            } catch (e: ScoreException.Protocol) {
+                if (session.accessToken.isNullOrBlank() && e.message?.contains("404") == true) {
+                    throw ScoreException.SessionExpired(
+                        "当前本地保存的是旧版网页 Cookie 会话（接口返回 HTTP 404），请点击「学号密码登录」接入移动教务接口。",
+                    )
+                }
+                throw e
+            }
             var activeSession = termsCall.session
             val terms = termsCall.value
             val updatedScores = LinkedHashMap(state.scoresByTerm)
             var latestOfficial: OfficialScoreSummary? = state.officialSummary
 
-            if (targetTermKey == ScoreAnalytics.ALL_TERMS_KEY) {
-                for (term in terms) {
-                    val resp = client.fetchTermScores(activeSession, term, queryType)
-                    activeSession = resp.session
-                    updatedScores[term.termKey] = resp.value.items
-                    if (resp.value.officialSummary?.hasContent == true) {
-                        latestOfficial = resp.value.officialSummary
+            try {
+                if (targetTermKey == ScoreAnalytics.ALL_TERMS_KEY) {
+                    for (term in terms) {
+                        val resp = client.fetchTermScores(activeSession, term, queryType)
+                        activeSession = resp.session
+                        updatedScores[term.termKey] = resp.value.items
+                        if (resp.value.officialSummary?.hasContent == true) {
+                            latestOfficial = resp.value.officialSummary
+                        }
+                    }
+                } else {
+                    val targetTerm = terms.firstOrNull { it.termKey == targetTermKey }
+                        ?: terms.firstOrNull { it.isCurrent }
+                        ?: terms.firstOrNull()
+                    if (targetTerm != null) {
+                        val resp = client.fetchTermScores(activeSession, targetTerm, queryType)
+                        activeSession = resp.session
+                        updatedScores[targetTerm.termKey] = resp.value.items
+                        if (resp.value.officialSummary?.hasContent == true) {
+                            latestOfficial = resp.value.officialSummary
+                        }
                     }
                 }
-            } else {
-                val targetTerm = terms.firstOrNull { it.termKey == targetTermKey }
-                    ?: terms.firstOrNull { it.isCurrent }
-                    ?: terms.firstOrNull()
-                if (targetTerm != null) {
-                    val resp = client.fetchTermScores(activeSession, targetTerm, queryType)
-                    activeSession = resp.session
-                    updatedScores[targetTerm.termKey] = resp.value.items
-                    if (resp.value.officialSummary?.hasContent == true) {
-                        latestOfficial = resp.value.officialSummary
-                    }
+            } catch (e: ScoreException.Protocol) {
+                if (session.accessToken.isNullOrBlank() && e.message?.contains("404") == true) {
+                    throw ScoreException.SessionExpired(
+                        "当前本地保存的是旧版网页 Cookie 会话（接口返回 HTTP 404），请点击「学号密码登录」接入移动教务接口。",
+                    )
                 }
+                throw e
             }
 
             storage.saveSession(activeSession)
