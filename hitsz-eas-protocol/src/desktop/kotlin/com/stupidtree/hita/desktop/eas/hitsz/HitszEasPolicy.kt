@@ -47,14 +47,16 @@ object HitszEasPolicy {
         return scheme == "https" && host in ALLOWED_LOGIN_HOSTS
     }
 
-    /** 根据 Cookie 形态选择直连或校外代理域名（对齐 `EASource.jwBase`）。 */
+    /** 根据偏好模式或 Cookie 形态选择直连/校外代理域名（对齐 `EASource.jwBase`）。 */
     fun resolveBaseUrl(cookies: Map<String, String>, preferredMode: HitszEasEndpointMode? = null): String {
+        if (preferredMode != null) {
+            return preferredMode.baseUrl
+        }
         val hasProxySession = !cookies["SESSION"].isNullOrBlank() && cookies["JSESSIONID"].isNullOrBlank()
         val hasDirectSession = !cookies["JSESSIONID"].isNullOrBlank()
         return when {
             hasProxySession -> PROXY_BASE_URL
             hasDirectSession -> DIRECT_BASE_URL
-            preferredMode != null -> preferredMode.baseUrl
             else -> DIRECT_BASE_URL
         }
     }

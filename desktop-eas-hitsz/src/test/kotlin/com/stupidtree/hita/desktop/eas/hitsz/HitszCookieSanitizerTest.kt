@@ -80,6 +80,14 @@ class HitszCookieSanitizerTest {
         )
         assertEquals(
             HitszEasPolicy.DIRECT_BASE_URL,
+            HitszEasPolicy.resolveBaseUrl(mapOf("SESSION" to "mock-direct-01"), HitszEasEndpointMode.DIRECT),
+        )
+        assertEquals(
+            HitszEasPolicy.PROXY_BASE_URL,
+            HitszEasPolicy.resolveBaseUrl(mapOf("JSESSIONID" to "mock-proxy-01"), HitszEasEndpointMode.PROXY),
+        )
+        assertEquals(
+            HitszEasPolicy.DIRECT_BASE_URL,
             HitszEasPolicy.resolveBaseUrl(mapOf("JSESSIONID" to "test-direct-01", "route" to "test-r1")),
         )
 

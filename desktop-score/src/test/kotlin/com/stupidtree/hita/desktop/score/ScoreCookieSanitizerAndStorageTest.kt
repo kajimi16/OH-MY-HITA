@@ -25,6 +25,8 @@ class ScoreCookieSanitizerAndStorageTest {
         val proxy = ScoreCookieSanitizer.parseAndValidate("SESSION=test-proxy-session-888")
         assertEquals("test-proxy-session-888", proxy["SESSION"])
         assertEquals(ScorePolicy.PROXY_BASE_URL, ScorePolicy.resolveBaseUrl(proxy))
+        assertEquals(ScorePolicy.DIRECT_BASE_URL, ScorePolicy.resolveBaseUrl(proxy, ScoreEndpointMode.DIRECT))
+        assertEquals(ScorePolicy.PROXY_BASE_URL, ScorePolicy.resolveBaseUrl(direct, ScoreEndpointMode.PROXY))
 
         val redacted = ScoreCookieSanitizer.redactForLog(direct)
         assertFalse(redacted.contains("test-sid-123456"))

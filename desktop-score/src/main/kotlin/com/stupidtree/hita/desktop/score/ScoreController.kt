@@ -343,7 +343,27 @@ class ScoreController(
     ) {
         val baseUrl = baseUrlOverride?.takeIf { it.isNotBlank() }
             ?: ScorePolicy.resolveBaseUrl(cookies, preferredMode)
-        verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = cookies))
+        val fallbackBaseUrl = if (baseUrlOverride == null) {
+            when (baseUrl) {
+                ScorePolicy.DIRECT_BASE_URL -> ScorePolicy.PROXY_BASE_URL
+                ScorePolicy.PROXY_BASE_URL -> ScorePolicy.DIRECT_BASE_URL
+                else -> null
+            }
+        } else {
+            null
+        }
+        try {
+            verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = cookies))
+        } catch (primaryErr: ScoreException.SessionExpired) {
+            if (fallbackBaseUrl == null || closed.get() || Thread.currentThread().isInterrupted) {
+                throw primaryErr
+            }
+            try {
+                verifyAndSyncFromSession(ScoreSession(baseUrl = fallbackBaseUrl, cookies = cookies))
+            } catch (_: Throwable) {
+                throw primaryErr
+            }
+        }
     }
 
     private fun verifyAndSyncFromSession(candidate: ScoreSession) {
@@ -377,8 +397,14 @@ class ScoreController(
         publishSharedSession(activeSession)
 
         val count = selectedTerm?.let { scoresByTerm[it.termKey]?.size ?: 0 } ?: 0
+        val resolvedMode = when {
+            activeSession.baseUrl.contains(ScorePolicy.PROXY_HOST) -> ScoreEndpointMode.PROXY
+            activeSession.baseUrl.contains(ScorePolicy.DIRECT_HOST) -> ScoreEndpointMode.DIRECT
+            else -> state.endpointMode
+        }
         updateState {
             it.copy(
+                endpointMode = resolvedMode,
                 loggedIn = true,
                 sessionExpired = false,
                 connectedBaseUrl = activeSession.baseUrl,

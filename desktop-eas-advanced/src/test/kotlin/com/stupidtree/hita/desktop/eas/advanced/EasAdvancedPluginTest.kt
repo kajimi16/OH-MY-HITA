@@ -681,6 +681,22 @@ class EasAdvancedPluginTest {
         )
     }
 
+    @Test
+    fun webPolicyRespectsExplicitDirectModeForSessionCookie() {
+        assertEquals(
+            EasAdvancedPolicy.DIRECT_BASE_URL,
+            EasAdvancedPolicy.resolveWebBaseUrl(mapOf("SESSION" to "mock-01"), EasEndpointMode.DIRECT),
+        )
+        assertEquals(
+            EasAdvancedPolicy.PROXY_BASE_URL,
+            EasAdvancedPolicy.resolveWebBaseUrl(mapOf("SESSION" to "mock-01"), EasEndpointMode.PROXY),
+        )
+        assertEquals(
+            EasAdvancedPolicy.PROXY_BASE_URL,
+            EasAdvancedPolicy.resolveWebBaseUrl(mapOf("SESSION" to "mock-01"), preferredMode = null),
+        )
+    }
+
     private fun builtPluginJar(): File {
         val path = System.getProperty("easAdvancedPluginJar")
             ?: error("easAdvancedPluginJar system property is not set")

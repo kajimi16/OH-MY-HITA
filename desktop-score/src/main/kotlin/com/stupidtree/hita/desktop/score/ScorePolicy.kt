@@ -42,14 +42,16 @@ object ScorePolicy {
         return scheme == "https" && host in ALLOWED_LOGIN_HOSTS
     }
 
-    /** 按 Cookie 形态自动选择直连或校外代理域名。 */
+    /** 按偏好模式或 Cookie 形态自动选择直连/校外代理域名。 */
     fun resolveBaseUrl(cookies: Map<String, String>, preferredMode: ScoreEndpointMode? = null): String {
+        if (preferredMode != null) {
+            return preferredMode.baseUrl
+        }
         val hasProxySession = !cookies["SESSION"].isNullOrBlank() && cookies["JSESSIONID"].isNullOrBlank()
         val hasDirectSession = !cookies["JSESSIONID"].isNullOrBlank()
         return when {
             hasProxySession -> PROXY_BASE_URL
             hasDirectSession -> DIRECT_BASE_URL
-            preferredMode != null -> preferredMode.baseUrl
             else -> DIRECT_BASE_URL
         }
     }
