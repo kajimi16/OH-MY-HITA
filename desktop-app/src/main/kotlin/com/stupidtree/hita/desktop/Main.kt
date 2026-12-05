@@ -35,6 +35,7 @@ import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopConfigStore
 import com.stupidtree.hita.desktop.data.DesktopPaths
@@ -128,12 +129,26 @@ fun main(args: Array<String>) {
     val pluginRevision = mutableStateOf(0)
     val agendaRevision = mutableStateOf(0)
 
+    val configFile = defaultConfigFile()
+    val configStore = DesktopConfigStore(configFile.toPath())
+    val configLoad = runCatching { configStore.loadWithStatus() }
+        .onFailure { startupErrors += "配置读取失败：${it.message ?: it.javaClass.simpleName}" }
+        .getOrNull()
+    val loadedConfig = configLoad?.config ?: DesktopConfig()
+    configLoad?.recoveredFromError?.let { startupErrors += it }
+    val writeConsentVersionState = mutableStateOf(loadedConfig.writeActionsConsentVersion)
+
     val pluginsDir = resolvePluginsDir()
     val host = DesktopPluginHost(pluginsDir, hostLogger)
     val webLoginService = HostDesktopWebLoginService(hostLogger)
     val sharedSessionStore = HostDesktopSharedSessionStore()
+    val writeConsentService = HostDesktopWriteConsentService(
+        initialAcceptedVersion = loadedConfig.writeActionsConsentVersion,
+        onVersionChanged = { version -> writeConsentVersionState.value = version },
+    )
     host.provideGlobal(DesktopWebLoginService.KEY, webLoginService)
     host.provideGlobal(DesktopSharedSessionStore.KEY, sharedSessionStore)
+    host.provideGlobal(DesktopWriteConsentService.KEY, writeConsentService)
     val agendaListenerHandle = host.addAgendaChangeListener {
         agendaRevision.value++
     }
@@ -177,14 +192,6 @@ fun main(args: Array<String>) {
             exitProcess(1)
         }
     }
-
-    val configFile = defaultConfigFile()
-    val configStore = DesktopConfigStore(configFile.toPath())
-    val configLoad = runCatching { configStore.loadWithStatus() }
-        .onFailure { startupErrors += "配置读取失败：${it.message ?: it.javaClass.simpleName}" }
-        .getOrNull()
-    val loadedConfig = configLoad?.config ?: DesktopConfig()
-    configLoad?.recoveredFromError?.let { startupErrors += it }
 
     val initialTab = resolveInitialTab(tabArg, loadedConfig.lastTab)
     val initialPanelId = panelArg?.takeIf { id -> host.panelEntries().any { it.entry.id == id } }
@@ -302,6 +309,7 @@ fun main(args: Array<String>) {
             windowY = windowY,
             autostartEnabled = autostartEnabledState.value,
             customShortcuts = shortcutBindingsState.value.toConfigMap(),
+            writeActionsConsentVersion = writeConsentVersionState.value,
         ).normalized()
     }
 
@@ -552,6 +560,7 @@ fun main(args: Array<String>) {
                         windowY = windowYState.value,
                         autostartEnabled = autostartEnabledState.value,
                         customShortcuts = shortcutBindingsState.value.toConfigMap(),
+                        writeActionsConsentVersion = writeConsentVersionState.value,
                     ).normalized()
                 }
                     .distinctUntilChanged()
@@ -730,6 +739,13 @@ fun main(args: Array<String>) {
                         onShortcutRecordingChanged = { shortcutRecordingState.value = it },
                         shortcutEvent = shortcutSignal.value,
                         logger = hostLogger,
+                        hasSharedCasProfile = { webLoginService.hasSharedProfile },
+                        onClearSharedCasProfile = { webLoginService.clearSharedProfile() },
+                        writeConsentAccepted = writeConsentVersionState.value >= writeConsentService.currentVersion,
+                        writeConsentVersion = writeConsentService.currentVersion,
+                        writeConsentSummary = writeConsentService.consentSummary(),
+                        onAcceptWriteConsent = { writeConsentService.accept() },
+                        onRevokeWriteConsent = { writeConsentService.revoke() },
                         modifier = Modifier.padding(innerPadding),
                     )
                 }

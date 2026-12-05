@@ -64,6 +64,7 @@ import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.data.DesktopReminderSilence
 import com.stupidtree.hita.desktop.data.DesktopThemeMode
@@ -150,6 +151,13 @@ internal fun Shell(
     onShortcutRecordingChanged: (Boolean) -> Unit = {},
     shortcutEvent: Pair<Int, TimetableShortcutAction>? = null,
     logger: DesktopLogger? = null,
+    hasSharedCasProfile: () -> Boolean = { false },
+    onClearSharedCasProfile: () -> Unit = {},
+    writeConsentAccepted: Boolean = false,
+    writeConsentVersion: Int = DesktopWriteConsentService.DEFAULT_CONSENT_VERSION,
+    writeConsentSummary: String = DesktopWriteConsentService.RISK_DISCLAIMER_ZH,
+    onAcceptWriteConsent: () -> Unit = {},
+    onRevokeWriteConsent: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = DesktopDesign.palette
@@ -498,6 +506,7 @@ internal fun Shell(
     }
 
     if (showSettings) {
+        var sharedCasProfilePresent by remember(showSettings) { mutableStateOf(hasSharedCasProfile()) }
         DesktopReminderSettings(
             trayAvailable = trayAvailable,
             closeToTray = closeToTray,
@@ -520,6 +529,18 @@ internal fun Shell(
             onShortcutRecordingChanged = onShortcutRecordingChanged,
             initialSection = settingsSection,
             pluginsDirPath = pluginsDir.absolutePath,
+            hasSharedCasProfile = sharedCasProfilePresent,
+            onClearSharedCasProfile = {
+                scope.launch {
+                    withContext(Dispatchers.IO) { onClearSharedCasProfile() }
+                    sharedCasProfilePresent = hasSharedCasProfile()
+                }
+            },
+            writeConsentAccepted = writeConsentAccepted,
+            writeConsentVersion = writeConsentVersion,
+            writeConsentSummary = writeConsentSummary,
+            onAcceptWriteConsent = onAcceptWriteConsent,
+            onRevokeWriteConsent = onRevokeWriteConsent,
             onDismiss = {
                 onShortcutRecordingChanged(false)
                 showSettings = false

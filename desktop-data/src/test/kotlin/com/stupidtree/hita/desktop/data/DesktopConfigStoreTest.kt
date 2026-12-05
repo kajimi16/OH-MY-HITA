@@ -380,4 +380,23 @@ class DesktopConfigStoreTest {
             executor.shutdownNow()
         }
     }
+
+    @Test
+    fun writeActionsConsentVersionDefaultsToZeroAndRoundTripsSafely() {
+        val legacyPath = temp.root.toPath().resolve("legacy-consent.json")
+        Files.writeString(legacyPath, """{"themeMode":"light"}""")
+        val legacyLoaded = DesktopConfigStore(legacyPath).load()
+        assertEquals(0, legacyLoaded.writeActionsConsentVersion)
+
+        val negativePath = temp.root.toPath().resolve("negative-consent.json")
+        Files.writeString(negativePath, """{"writeActionsConsentVersion":-3}""")
+        assertEquals(0, DesktopConfigStore(negativePath).load().writeActionsConsentVersion)
+
+        val consentPath = temp.root.toPath().resolve("consent.json")
+        DesktopConfigStore(consentPath).save(DesktopConfig(writeActionsConsentVersion = 1))
+        assertEquals(1, DesktopConfigStore(consentPath).load().writeActionsConsentVersion)
+
+        DesktopConfigStore(consentPath).save(DesktopConfig(writeActionsConsentVersion = 0))
+        assertEquals(0, DesktopConfigStore(consentPath).load().writeActionsConsentVersion)
+    }
 }

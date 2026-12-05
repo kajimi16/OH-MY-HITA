@@ -29,6 +29,9 @@ data class DesktopWebLoginRequest(
     val allowLoopbackForTesting: Boolean = false,
     val requiredCookieAnyOf: List<Set<String>> = emptyList(),
     val allowHttpTargetLanding: Boolean = false,
+    val preferSilentCasReuse: Boolean = true,
+    val captureLocalStorageKeys: Set<String> = emptySet(),
+    val captureQueryParams: Set<String> = emptySet(),
 )
 
 /** 宿主独立浏览器登录弹窗结果。 */
@@ -36,9 +39,11 @@ sealed interface DesktopWebLoginResult {
     class Completed(
         val cookies: Map<String, String>,
         val finalUrl: String,
+        val localStorage: Map<String, String> = emptyMap(),
+        val queryParams: Map<String, String> = emptyMap(),
     ) : DesktopWebLoginResult {
         override fun toString(): String =
-            "Completed(cookieKeys=${cookies.keys.sorted()}, finalUrlHost=${safeHost(finalUrl)})"
+            "Completed(cookieKeys=${cookies.keys.sorted()}, localStorageKeys=${localStorage.keys.sorted()}, queryParamKeys=${queryParams.keys.sorted()}, finalUrlHost=${safeHost(finalUrl)})"
     }
 
     data object Cancelled : DesktopWebLoginResult
@@ -61,9 +66,13 @@ interface DesktopWebLoginService : Closeable {
 
     val browserName: String? get() = null
 
+    val hasSharedProfile: Boolean get() = false
+
     fun login(request: DesktopWebLoginRequest): DesktopWebLoginResult
 
     fun cancelActive() {}
+
+    fun clearSharedProfile() {}
 
     override fun close() = cancelActive()
 
