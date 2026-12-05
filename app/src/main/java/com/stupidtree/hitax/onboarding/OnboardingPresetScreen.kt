@@ -44,10 +44,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,7 +69,8 @@ fun OnboardingPresetScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(onBack)
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            // 底部按钮始终单独参与布局，滚动内容和卡片阴影都限制在剩余空间。
+            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                 when {
                     state.loading -> LoadingBody()
                     state.error != null -> ErrorBody(state.error, onRetry)
@@ -118,17 +122,21 @@ private fun ScreenHeader(onBack: () -> Unit) {
 private fun PresetList(state: OnboardingUiState, onSelect: (String) -> Unit) {
     val listState = rememberLazyListState()
     val groups = state.presets.groupBy { it.family }.values.toList()
-    LaunchedEffect(state.selectedId, state.presets) {
-        val family = state.presets.firstOrNull { it.id == state.selectedId }?.family
-        val index = groups.indexOfFirst { it.first().family == family }
-        if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+    val families = groups.map { it.first().family }
+    val selectedFamily = state.presets.firstOrNull { it.id == state.selectedId }?.family
+    LaunchedEffect(selectedFamily, families) {
+        val index = families.indexOf(selectedFamily)
+        if (index < 0) return@LaunchedEffect
+        val layout = snapshotFlow { listState.layoutInfo }.first { it.totalItemsCount == families.size }
+        val item = layout.visibleItemsInfo.firstOrNull { it.index == index }
+        if (presetNeedsScroll(item?.offset, item?.size, layout.viewportStartOffset, layout.viewportEndOffset)) {
             listState.scrollToItem(index)
         }
     }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(groups, key = { it.first().family }) { versions ->
