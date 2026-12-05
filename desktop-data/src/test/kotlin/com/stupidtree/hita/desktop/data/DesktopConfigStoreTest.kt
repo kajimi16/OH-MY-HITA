@@ -10,6 +10,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.LocalTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -49,6 +50,22 @@ class DesktopConfigStoreTest {
     }
 
     @Test
+    fun oldConfigsAndInvalidQuietHoursRemainSafe() {
+        val path = temp.root.toPath().resolve("desktop-config.json")
+        val store = DesktopConfigStore(path)
+        Files.writeString(path, """{"reminderEnabled":true,"reminderLeadMinutes":5}""")
+        assertEquals(DesktopReminderSilence(), store.load().reminderSilence)
+        assertTrue(store.load().reminderEnabled)
+        for ((start, end) in listOf("24:00" to "07:30", "22:30" to "", "07:30" to "07:30", "7:30" to "08:00")) {
+            Files.writeString(
+                path,
+                """{"reminderQuietStart":"$start","reminderQuietEnd":"$end","reminderMuteWeekends":true}""",
+            )
+            assertEquals(DesktopReminderSilence(muteWeekends = true), store.load().reminderSilence)
+        }
+    }
+
+    @Test
     fun saveAndReloadPersistsAppearanceWindowAndReminderSettings() {
         val path = temp.root.toPath().resolve("config/oh-my-hita/desktop-config.json")
         val expected = DesktopConfig(
@@ -59,6 +76,7 @@ class DesktopConfigStoreTest {
             closeToTray = true,
             reminderEnabled = true,
             reminderLeadMinutes = 5,
+            reminderSilence = DesktopReminderSilence(LocalTime.of(22, 30), LocalTime.of(7, 30), muteWeekends = true),
         )
 
         DesktopConfigStore(path).save(expected)

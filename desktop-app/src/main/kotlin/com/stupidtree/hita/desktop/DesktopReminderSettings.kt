@@ -19,6 +19,7 @@ import androidx.compose.material.AlertDialog
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Switch
 import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
@@ -51,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.data.DesktopConfig
+import com.stupidtree.hita.desktop.data.DesktopReminderSilence
+import java.time.LocalTime
 
 internal enum class DesktopSettingsSection(val title: String) {
     GENERAL("常规与自启"),
@@ -67,6 +70,8 @@ internal fun DesktopReminderSettings(
     onCloseToTrayChanged: (Boolean) -> Unit,
     onReminderEnabledChanged: (Boolean) -> Unit,
     onReminderLeadChanged: (Int) -> Unit,
+    reminderSilence: DesktopReminderSilence = DesktopReminderSilence(),
+    onReminderSilenceChanged: (DesktopReminderSilence) -> Unit = {},
     alwaysOnTop: Boolean = false,
     onAlwaysOnTopChanged: (Boolean) -> Unit = {},
     autostartSupported: Boolean = false,
@@ -99,6 +104,8 @@ internal fun DesktopReminderSettings(
                 onCloseToTrayChanged = onCloseToTrayChanged,
                 onReminderEnabledChanged = onReminderEnabledChanged,
                 onReminderLeadChanged = onReminderLeadChanged,
+                reminderSilence = reminderSilence,
+                onReminderSilenceChanged = onReminderSilenceChanged,
                 alwaysOnTop = alwaysOnTop,
                 onAlwaysOnTopChanged = onAlwaysOnTopChanged,
                 autostartSupported = autostartSupported,
@@ -135,6 +142,8 @@ internal fun DesktopSettingsContent(
     onCloseToTrayChanged: (Boolean) -> Unit,
     onReminderEnabledChanged: (Boolean) -> Unit,
     onReminderLeadChanged: (Int) -> Unit,
+    reminderSilence: DesktopReminderSilence = DesktopReminderSilence(),
+    onReminderSilenceChanged: (DesktopReminderSilence) -> Unit = {},
     alwaysOnTop: Boolean = false,
     onAlwaysOnTopChanged: (Boolean) -> Unit = {},
     autostartSupported: Boolean = false,
@@ -268,6 +277,11 @@ internal fun DesktopSettingsContent(
                             }
                         }
                     }
+                    DesktopQuietHoursSettings(
+                        silence = reminderSilence,
+                        onChange = onReminderSilenceChanged,
+                        switchColors = switchColors,
+                    )
                 }
             }
 
@@ -465,6 +479,89 @@ private fun DiagnosticRow(label: String, value: String) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+
+@Composable
+private fun DesktopQuietHoursSettings(
+    silence: DesktopReminderSilence,
+    onChange: (DesktopReminderSilence) -> Unit,
+    switchColors: androidx.compose.material.SwitchColors,
+) {
+    var startText by remember(silence.start) {
+        mutableStateOf(silence.start?.let(DesktopReminderSilence::formatTime) ?: "22:30")
+    }
+    var endText by remember(silence.end) {
+        mutableStateOf(silence.end?.let(DesktopReminderSilence::formatTime) ?: "07:30")
+    }
+    val start = DesktopReminderSilence.parseTime(startText)
+    val end = DesktopReminderSilence.parseTime(endText)
+    val valid = start != null && end != null && start != end
+    val edited = start != silence.start || end != silence.end
+
+    DesktopDialogCardRow(title = "免打扰时段", subtitle = "按本地时间静音，支持跨午夜，不影响托盘倒计时") {
+        Switch(
+            checked = silence.hasQuietHours,
+            onCheckedChange = { enable ->
+                val range = if (valid) start to end else LocalTime.of(22, 30) to LocalTime.of(7, 30)
+                onChange(silence.copy(start = if (enable) range.first else null, end = if (enable) range.second else null))
+            },
+            colors = switchColors,
+            modifier = Modifier.semantics { contentDescription = "免打扰时段" },
+        )
+    }
+    if (silence.hasQuietHours) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = startText,
+                onValueChange = { startText = it.take(5) },
+                label = { Text("开始 (HH:mm)") },
+                singleLine = true,
+                isError = start == null || start == end,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = endText,
+                onValueChange = { endText = it.take(5) },
+                label = { Text("结束 (HH:mm)") },
+                singleLine = true,
+                isError = end == null || start == end,
+                modifier = Modifier.weight(1f),
+            )
+            DesktopSecondaryButton(
+                text = "应用",
+                enabled = valid && edited,
+                onClick = { if (valid) onChange(silence.copy(start = start, end = end)) },
+            )
+        }
+        if (!valid) {
+            Text(
+                text = "请输入不同的开始和结束时间，例如 22:30 到 07:30",
+                color = MaterialTheme.colors.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        } else if (edited) {
+            Text(
+                text = "点击「应用」保存时段",
+                color = DesktopDesign.palette.textSecondary,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
+    }
+    DesktopDialogCardRow(title = "周末静音", subtitle = "周六和周日不弹出上课提醒") {
+        Switch(
+            checked = silence.muteWeekends,
+            onCheckedChange = { onChange(silence.copy(muteWeekends = it)) },
+            colors = switchColors,
+            modifier = Modifier.semantics { contentDescription = "周末静音" },
         )
     }
 }

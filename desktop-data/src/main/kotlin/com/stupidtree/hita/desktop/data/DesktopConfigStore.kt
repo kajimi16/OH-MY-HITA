@@ -6,6 +6,8 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /** 桌面端外观主题模式。 */
 enum class DesktopThemeMode(val wireName: String) {
@@ -22,6 +24,29 @@ enum class DesktopThemeMode(val wireName: String) {
             "light" -> LIGHT
             else -> LIGHT
         }
+    }
+}
+
+/** 本地时间；未设置完整且非空的时段时，只应用周末静音。 */
+data class DesktopReminderSilence(
+    val start: LocalTime? = null,
+    val end: LocalTime? = null,
+    val muteWeekends: Boolean = false,
+) {
+    val hasQuietHours: Boolean get() = start != null && end != null && start != end
+
+    fun normalized(): DesktopReminderSilence {
+        val normalized = copy(start = start?.withSecond(0)?.withNano(0), end = end?.withSecond(0)?.withNano(0))
+        return if (normalized.hasQuietHours) normalized else normalized.copy(start = null, end = null)
+    }
+
+    companion object {
+        private val hhmm = Regex("[0-9]{2}:[0-9]{2}")
+        private val formatter = DateTimeFormatter.ofPattern("HH:mm")
+        fun parseTime(value: String?): LocalTime? = value?.trim()?.takeIf(hhmm::matches)?.let {
+            runCatching { LocalTime.parse(it) }.getOrNull()
+        }
+        fun formatTime(value: LocalTime): String = value.format(formatter)
     }
 }
 
@@ -45,6 +70,7 @@ data class DesktopConfig(
     val windowY: Int? = null,
     val autostartEnabled: Boolean = false,
     val customShortcuts: Map<String, String> = emptyMap(),
+    val reminderSilence: DesktopReminderSilence = DesktopReminderSilence(),
 ) {
     /** 将宽高、窗口坐标、Tab、提醒提前量、市场索引地址与快捷键绑定约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
     fun normalized(): DesktopConfig {
@@ -69,6 +95,7 @@ data class DesktopConfig(
             windowX = if (hasValidCoords) windowX!!.coerceIn(MIN_WINDOW_COORD, MAX_WINDOW_COORD) else null,
             windowY = if (hasValidCoords) windowY!!.coerceIn(MIN_WINDOW_COORD, MAX_WINDOW_COORD) else null,
             customShortcuts = normalizeCustomShortcuts(customShortcuts),
+            reminderSilence = reminderSilence.normalized(),
         )
     }
 
@@ -198,6 +225,11 @@ class DesktopConfigStore(private val configPath: Path) {
             windowY = parsed.windowY,
             autostartEnabled = parsed.autostartEnabled ?: false,
             customShortcuts = DesktopConfig.normalizeCustomShortcuts(parsed.customShortcuts),
+            reminderSilence = DesktopReminderSilence(
+                start = DesktopReminderSilence.parseTime(parsed.reminderQuietStart),
+                end = DesktopReminderSilence.parseTime(parsed.reminderQuietEnd),
+                muteWeekends = parsed.reminderMuteWeekends ?: false,
+            ),
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -226,6 +258,9 @@ class DesktopConfigStore(private val configPath: Path) {
                 windowY = normalized.windowY,
                 autostartEnabled = normalized.autostartEnabled,
                 customShortcuts = normalized.customShortcuts.takeIf { it.isNotEmpty() },
+                reminderQuietStart = normalized.reminderSilence.start?.let(DesktopReminderSilence::formatTime),
+                reminderQuietEnd = normalized.reminderSilence.end?.let(DesktopReminderSilence::formatTime),
+                reminderMuteWeekends = normalized.reminderSilence.muteWeekends,
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -270,5 +305,8 @@ class DesktopConfigStore(private val configPath: Path) {
         val windowY: Int? = null,
         val autostartEnabled: Boolean? = null,
         val customShortcuts: Map<String, String?>? = null,
+        val reminderQuietStart: String? = null,
+        val reminderQuietEnd: String? = null,
+        val reminderMuteWeekends: Boolean? = null,
     )
 }
