@@ -209,6 +209,144 @@ class HomeworkControllerAndCredentialStoreTest {
         }
     }
 
+    @Test
+    fun controllerLoadsCourseDocsSearchesDownloadsAssetAndClearsOnDisconnect() {
+        val pdfBytes = "PDF-COURSE-HANDOUT".toByteArray(StandardCharsets.UTF_8)
+        val gtaServer = startMockServer { s ->
+            s.createContext("/api/v1/auth/login") { ex ->
+                ex.responseHeaders.add(
+                    "Set-Cookie",
+                    "gta_prod_session_sess-doc=test-cookie-doc; Path=/; HttpOnly; Max-Age=3600",
+                )
+                respondJson(
+                    ex,
+                    200,
+                    """{"data":{"session":{"id":"sess-doc","expires_at":"2099-01-01T00:00:00+08:00"},"user":{"role":"student","public_id":"stu-doc","display_name":"李资料"}}}""",
+                )
+            }
+            s.createContext("/api/v1/auth/me") { ex ->
+                respondJson(ex, 200, """{"data":{"role":"student","public_id":"stu-doc","display_name":"李资料"}}""")
+            }
+            s.createContext("/api/v1/courses") { ex ->
+                when (ex.requestURI.path) {
+                    "/api/v1/courses" -> respondJson(
+                        ex,
+                        200,
+                        """
+                        {
+                          "data": [
+                            {"current_user_role":"student","public_id":"crs_ds","name":"数据结构","current_user_section_id":null},
+                            {"current_user_role":"student","public_id":"crs_empty_hw","name":"机器学习导论（无作业仅有讲义）","current_user_section_id":null}
+                          ]
+                        }
+                        """.trimIndent(),
+                    )
+                    "/api/v1/courses/crs_ds/assignments",
+                    "/api/v1/courses/crs_empty_hw/assignments" -> respondJson(ex, 200, """{"data":[]}""")
+                    "/api/v1/courses/crs_empty_hw/docs/reader-navigation" -> respondJson(
+                        ex,
+                        200,
+                        """
+                        {
+                          "data": {
+                            "navigation_version": 1,
+                            "items": [
+                              {"id": "node-1", "kind": "doc", "doc_id": "doc_ml_1", "title": "第一章 决策树讲义", "children": []}
+                            ]
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                    "/api/v1/courses/crs_empty_hw/docs/published/doc_ml_1" -> respondJson(
+                        ex,
+                        200,
+                        """
+                        {
+                          "data": {
+                            "id": "doc_ml_1",
+                            "title": "第一章 决策树讲义",
+                            "revision_number": 2,
+                            "assets": [
+                              {
+                                "asset_id": "ast_0123456789abcdefghij77",
+                                "role": "attachment",
+                                "position": 0,
+                                "filename": "slides-ch1.pdf",
+                                "mime_type": "application/pdf",
+                                "size_bytes": 18,
+                                "content_url": "/files/ast_0123456789abcdefghij77/content"
+                              }
+                            ],
+                            "content_json": {
+                              "type": "doc",
+                              "content": [
+                                {"type": "paragraph", "content": [{"type": "text", "text": "信息增益与基尼指数"}]}
+                              ]
+                            }
+                          }
+                        }
+                        """.trimIndent(),
+                    )
+                    "/api/v1/courses/crs_empty_hw/docs/search" -> respondJson(
+                        ex,
+                        200,
+                        """{"data":{"total_documents":1,"total_matches":1,"items":[{"doc_id":"doc_ml_1","title":"第一章 决策树讲义","path":[],"snippets":[{"text":"信息增益","match_index":0}]}],"next_offset":null}}""",
+                    )
+                    else -> respondJson(ex, 404, """{"error":{"message":"not found"}}""")
+                }
+            }
+            s.createContext("/api/v1/files/ast_0123456789abcdefghij77/content") { ex ->
+                ex.sendResponseHeaders(200, pdfBytes.size.toLong())
+                ex.responseBody.use { it.write(pdfBytes) }
+            }
+        }
+
+        val now = OffsetDateTime.parse("2026-06-05T12:00:00+08:00").toInstant().toEpochMilli()
+        val store = HomeworkCredentialStore(temp.newFolder("ctrl-docs"))
+        val controller = HomeworkController(
+            credentialStore = store,
+            geniusTaClient = GeniusTaClient(baseOrigin = serverOrigin(gtaServer), requireSecureCookie = false),
+            clock = { now },
+        )
+
+        try {
+            controller.loginGeniusTaSync("demo_docs_user", "demo_pass")
+            assertEquals(listOf("crs_ds", "crs_empty_hw"), controller.currentState().geniusTaCourses.map { it.id })
+
+            val nav = controller.loadCourseDocsNavigationSync("crs_empty_hw")
+            assertEquals("doc_ml_1", nav.firstDocId())
+            assertEquals(nav, controller.currentState().courseDocNavs["crs_empty_hw"])
+
+            val detail = controller.loadCourseDocDetailSync("crs_empty_hw", "doc_ml_1")
+            assertEquals("机器学习导论（无作业仅有讲义）", detail.courseTitle)
+            assertEquals("信息增益与基尼指数", detail.plainText)
+            val cacheKey = HomeworkController.docCacheKey("crs_empty_hw", "doc_ml_1")
+            assertEquals(detail, controller.currentState().courseDocDetails[cacheKey])
+
+            val hits = controller.searchCourseDocsSync("crs_empty_hw", "信息增益")
+            assertEquals(1, hits.size)
+            assertEquals("doc_ml_1", controller.currentState().courseDocSearchResults["crs_empty_hw"]?.single()?.docId)
+
+            val outDir = temp.newFolder("doc-downloads")
+            val downloaded = controller.downloadCourseDocAssetSync("crs_empty_hw", "doc_ml_1", detail.attachments.single(), outDir)
+            assertEquals("slides-ch1.pdf", downloaded.name)
+            assertEquals("PDF-COURSE-HANDOUT", downloaded.readText(StandardCharsets.UTF_8))
+
+            val dlKey = HomeworkController.docDownloadKey("crs_empty_hw", "doc_ml_1", detail.attachments.single())
+            assertTrue(controller.currentState().downloadStates[dlKey] is AttachmentDownloadState.Saved)
+
+            controller.disconnectGeniusTa()
+            val afterDisconnect = controller.currentState()
+            assertTrue(afterDisconnect.geniusTaCourses.isEmpty())
+            assertTrue(afterDisconnect.courseDocNavs.isEmpty())
+            assertTrue(afterDisconnect.courseDocDetails.isEmpty())
+            assertTrue(afterDisconnect.courseDocSearchResults.isEmpty())
+        } finally {
+            controller.shutdown()
+            gtaServer.stop(0)
+        }
+    }
+
     private fun startMockServer(configure: (HttpServer) -> Unit): HttpServer {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         configure(server)
