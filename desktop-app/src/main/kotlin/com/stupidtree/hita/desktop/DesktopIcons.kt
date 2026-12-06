@@ -402,4 +402,176 @@ internal object DesktopIcons {
             }
         }
     }
+
+    val Zap: ImageVector by lazy {
+        strokeIcon("Zap") {
+            strokePath {
+                moveTo(13f, 2.5f)
+                lineTo(4.5f, 13.5f)
+                horizontalLineTo(12f)
+                lineTo(11f, 21.5f)
+                lineTo(19.5f, 10.5f)
+                horizontalLineTo(12f)
+                close()
+            }
+        }
+    }
+
+    val Command: ImageVector by lazy {
+        strokeIcon("Command") {
+            strokePath {
+                moveTo(15f, 6f)
+                verticalLineTo(18f)
+                arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 17.5f, 15.5f)
+                horizontalLineTo(6.5f)
+                arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 9f, 18f)
+                verticalLineTo(6f)
+                arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 6.5f, 8.5f)
+                horizontalLineTo(17.5f)
+                arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = true, isPositiveArc = false, 15f, 6f)
+                close()
+            }
+        }
+    }
+
+    val Star: ImageVector by lazy {
+        strokeIcon("Star") {
+            strokePath {
+                moveTo(12f, 3.2f)
+                lineTo(14.7f, 8.7f)
+                lineTo(20.8f, 9.6f)
+                lineTo(16.4f, 13.9f)
+                lineTo(17.4f, 20f)
+                lineTo(12f, 17.1f)
+                lineTo(6.6f, 20f)
+                lineTo(7.6f, 13.9f)
+                lineTo(3.2f, 9.6f)
+                lineTo(9.3f, 8.7f)
+                close()
+            }
+        }
+    }
+
+    val BookOpen: ImageVector by lazy {
+        strokeIcon("BookOpen") {
+            strokePath {
+                moveTo(2.5f, 4.5f)
+                horizontalLineTo(8.5f)
+                arcTo(3.5f, 3.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 12f, 8f)
+                verticalLineTo(19.5f)
+                arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 9.5f, 17f)
+                horizontalLineTo(2.5f)
+                close()
+                moveTo(21.5f, 4.5f)
+                horizontalLineTo(15.5f)
+                arcTo(3.5f, 3.5f, 0f, isMoreThanHalf = false, isPositiveArc = false, 12f, 8f)
+                verticalLineTo(19.5f)
+                arcTo(2.5f, 2.5f, 0f, isMoreThanHalf = false, isPositiveArc = true, 14.5f, 17f)
+                horizontalLineTo(21.5f)
+                close()
+            }
+        }
+    }
+
+    val FileText: ImageVector by lazy {
+        strokeIcon("FileText") {
+            strokePath {
+                moveTo(6f, 3.5f)
+                horizontalLineTo(14f)
+                lineTo(18.5f, 8f)
+                verticalLineTo(20.5f)
+                horizontalLineTo(6f)
+                close()
+                moveTo(14f, 3.5f)
+                verticalLineTo(8f)
+                horizontalLineTo(18.5f)
+                moveTo(9f, 12.5f)
+                horizontalLineTo(15f)
+                moveTo(9f, 16f)
+                horizontalLineTo(13.5f)
+            }
+        }
+    }
+
+    val Folder: ImageVector by lazy {
+        strokeIcon("Folder") {
+            strokePath {
+                moveTo(3.5f, 6f)
+                horizontalLineTo(9.5f)
+                lineTo(11.5f, 8.5f)
+                horizontalLineTo(20.5f)
+                verticalLineTo(19f)
+                horizontalLineTo(3.5f)
+                close()
+            }
+        }
+    }
+
+    val Copy: ImageVector by lazy {
+        strokeIcon("Copy") {
+            strokePath {
+                moveTo(9f, 9f)
+                horizontalLineTo(19.5f)
+                verticalLineTo(19.5f)
+                horizontalLineTo(9f)
+                close()
+                moveTo(15f, 9f)
+                verticalLineTo(4.5f)
+                horizontalLineTo(4.5f)
+                verticalLineTo(15f)
+                horizontalLineTo(9f)
+            }
+        }
+    }
+
+    val Check: ImageVector by lazy {
+        strokeIcon("Check") {
+            strokePath {
+                moveTo(5f, 12.5f)
+                lineTo(9.8f, 17.2f)
+                lineTo(19f, 7f)
+            }
+        }
+    }
+
+    val ChevronUp: ImageVector by lazy {
+        strokeIcon("ChevronUp") {
+            strokePath {
+                moveTo(6f, 15f)
+                lineTo(12f, 9f)
+                lineTo(18f, 15f)
+            }
+        }
+    }
+
+    val Sliders: ImageVector by lazy {
+        strokeIcon("Sliders") {
+            strokePath {
+                moveTo(4f, 7f)
+                horizontalLineTo(20f)
+                moveTo(4f, 12f)
+                horizontalLineTo(20f)
+                moveTo(4f, 17f)
+                horizontalLineTo(20f)
+                moveTo(8f, 5f)
+                verticalLineTo(9f)
+                moveTo(15f, 10f)
+                verticalLineTo(14f)
+                moveTo(10f, 15f)
+                verticalLineTo(19f)
+            }
+        }
+    }
+
+    val ArrowLeft: ImageVector by lazy {
+        strokeIcon("ArrowLeft") {
+            strokePath {
+                moveTo(19f, 12f)
+                horizontalLineTo(5f)
+                moveTo(11f, 6f)
+                lineTo(5f, 12f)
+                lineTo(11f, 18f)
+            }
+        }
+    }
 }

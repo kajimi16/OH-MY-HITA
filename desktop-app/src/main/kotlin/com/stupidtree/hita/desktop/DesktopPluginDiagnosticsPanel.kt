@@ -1,13 +1,18 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.Text
@@ -19,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
@@ -81,16 +85,29 @@ internal fun DesktopPluginDiagnosticsPanel(
                 }
             }
             if (expanded) {
-                Text("最近 80 条日志只显示时间、级别和事件类型；来源标识、路径及任意异常文本不显示。",
-                    color = palette.textMuted, fontSize = 11.sp)
-                status?.let { Text(it, color = palette.textSecondary, fontSize = 12.sp) }
                 Text(
-                    report?.plainText() ?: "正在读取诊断…",
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(rememberScrollState()),
-                    color = palette.textPrimary,
+                    text = "最近 80 条日志只显示时间、级别和事件类型；来源标识、路径及任意异常文本不显示。",
+                    color = palette.textMuted,
                     fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace,
                 )
+                status?.let { Text(it, color = palette.textSecondary, fontSize = 12.sp) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 190.dp)
+                        .background(palette.subtleSurface, RoundedCornerShape(8.dp))
+                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                        .padding(10.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = report?.plainText() ?: "正在读取诊断…",
+                        color = palette.textPrimary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp,
+                        style = TabularNumeralStyle,
+                    )
+                }
             }
         }
     }

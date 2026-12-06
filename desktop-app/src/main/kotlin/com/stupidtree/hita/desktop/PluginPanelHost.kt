@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Composer
@@ -112,8 +111,7 @@ internal fun PluginPanelFallbackCard(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val errorColor = MaterialTheme.colors.error
-    val mutedColor = MaterialTheme.colors.onSurface.copy(alpha = 0.7f)
+    val palette = DesktopDesign.palette
     val detail = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
 
     Box(
@@ -123,8 +121,8 @@ internal fun PluginPanelFallbackCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(errorColor.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                .border(1.dp, errorColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                .background(palette.dangerBg, RoundedCornerShape(10.dp))
+                .border(1.dp, palette.dangerText.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -132,37 +130,38 @@ internal fun PluginPanelFallbackCard(
                 "插件面板渲染异常（已由错误边界隔离）",
                 style = MaterialTheme.typography.h6,
                 fontWeight = FontWeight.SemiBold,
-                color = errorColor,
+                color = palette.dangerText,
             )
             Text(
                 "插件：${panel.pluginName}（${panel.pluginId}）",
                 style = MaterialTheme.typography.body2,
-                color = MaterialTheme.colors.onSurface,
+                color = palette.textPrimary,
             )
             Text(
                 "面板：${panel.entry.title}（${panel.entry.id}）",
                 style = MaterialTheme.typography.caption,
-                color = mutedColor,
+                color = palette.textSecondary,
             )
             Text(
                 "错误信息：${error.javaClass.simpleName}: $detail",
                 style = MaterialTheme.typography.body2,
-                color = errorColor,
+                color = palette.dangerText,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(onClick = onRetry) {
-                    Text("重试渲染")
-                }
+                DesktopSecondaryButton(
+                    text = "重试渲染",
+                    onClick = onRetry,
+                )
                 Text(
-                    "宿主和其他页面未受影响，你也可以在「插件」页卸载该插件。",
+                    "宿主和其他页面未受影响，你也可以在「插件中心」卸载该插件。",
                     style = MaterialTheme.typography.caption,
-                    color = mutedColor,
+                    color = palette.textSecondary,
                 )
             }
         }

@@ -18,23 +18,25 @@ import javax.imageio.ImageIO
 data class CjkFontFiles(
     val regular: File,
     val bold: File? = null,
+    val semibold: File? = null,
 )
 
 private data class FontCandidate(
     val regularName: String,
     val boldName: String? = null,
+    val semiboldName: String? = null,
 )
 
 private val WINDOWS_FONT_CANDIDATES = listOf(
-    FontCandidate("msyh.ttc", "msyhbd.ttc"),
-    FontCandidate("msyh.ttf", "msyhbd.ttf"),
+    FontCandidate("msyh.ttc", "msyhbd.ttc", "msyhsb.ttc"),
+    FontCandidate("msyh.ttf", "msyhbd.ttf", "msyhsb.ttf"),
     FontCandidate("Deng.ttf", "Dengb.ttf"),
     FontCandidate("simhei.ttf", null),
     FontCandidate("simsun.ttc", null),
 )
 
 private val MACOS_FONT_CANDIDATES = listOf(
-    FontCandidate("PingFangSC-Regular.otf", "PingFangSC-Semibold.otf"),
+    FontCandidate("PingFangSC-Regular.otf", "PingFangSC-Semibold.otf", "PingFangSC-Medium.otf"),
     FontCandidate("PingFang.ttc"),
     FontCandidate("Hiragino Sans GB.ttc"),
     FontCandidate("STHeiti Light.ttc", "STHeiti Medium.ttc"),
@@ -43,8 +45,8 @@ private val MACOS_FONT_CANDIDATES = listOf(
 )
 
 private val LINUX_FONT_CANDIDATES = listOf(
-    FontCandidate("NotoSansCJK-Regular.ttc", "NotoSansCJK-Bold.ttc"),
-    FontCandidate("NotoSansCJKSC-Regular.otf", "NotoSansCJKSC-Bold.otf"),
+    FontCandidate("NotoSansCJK-Regular.ttc", "NotoSansCJK-Bold.ttc", "NotoSansCJK-Medium.ttc"),
+    FontCandidate("NotoSansCJKSC-Regular.otf", "NotoSansCJKSC-Bold.otf", "NotoSansCJKSC-Medium.otf"),
     FontCandidate("wqy-zenhei.ttc", null),
 )
 
@@ -103,7 +105,8 @@ fun resolveCjkFontFiles(
         val regular = File(dir, candidate.regularName)
         if (!regular.isFile || !regular.canRead()) return null
         val bold = candidate.boldName?.let { File(dir, it) }?.takeIf { it.isFile && it.canRead() }
-        return CjkFontFiles(regular = regular, bold = bold)
+        val semibold = candidate.semiboldName?.let { File(dir, it) }?.takeIf { it.isFile && it.canRead() }
+        return CjkFontFiles(regular = regular, bold = bold, semibold = semibold)
     }
     if (os == DesktopOs.MACOS) {
         // 中文优先级按字体而非安装目录决定。
@@ -125,10 +128,27 @@ fun resolveDesktopFontFamily(
     return runCatching {
         val fonts = buildList {
             add(Font(file = fontFiles.regular, weight = FontWeight.Normal))
+            val semiboldFile = fontFiles.semibold
             val boldFile = fontFiles.bold
-            if (boldFile != null) {
-                add(Font(file = boldFile, weight = FontWeight.Bold))
-                add(Font(file = boldFile, weight = FontWeight.SemiBold))
+            if (semiboldFile != null) {
+                add(Font(file = semiboldFile, weight = FontWeight.Medium))
+                val semiBoldTarget = if (
+                    semiboldFile.name.contains("Medium", ignoreCase = true) &&
+                    boldFile != null &&
+                    boldFile.name.contains("Semibold", ignoreCase = true)
+                ) {
+                    boldFile
+                } else {
+                    semiboldFile
+                }
+                add(Font(file = semiBoldTarget, weight = FontWeight.SemiBold))
+                add(Font(file = boldFile ?: semiboldFile, weight = FontWeight.Bold))
+            } else {
+                add(Font(file = fontFiles.regular, weight = FontWeight.Medium))
+                if (boldFile != null) {
+                    add(Font(file = boldFile, weight = FontWeight.SemiBold))
+                    add(Font(file = boldFile, weight = FontWeight.Bold))
+                }
             }
         }
         FontFamily(fonts)

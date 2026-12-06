@@ -130,6 +130,10 @@ class TodayAgendaAndV2HostTest {
             listOf(DesktopAgendaStatus.DONE, DesktopAgendaStatus.OVERDUE, DesktopAgendaStatus.PENDING),
             snapshot.agendaEntries.map { it.effectiveStatus },
         )
+
+        // 主视图优先级排序：已逾期 -> 24h 内紧急 -> 进行中 -> 待完成 -> 已完成。
+        val fullViewOrder = prioritizeAgendaForFullView(snapshot.agendaEntries, now)
+        assertEquals(listOf("ddl-1", "ddl-2", "ddl-3"), fullViewOrder.map { it.item.id })
     }
 
     @Test

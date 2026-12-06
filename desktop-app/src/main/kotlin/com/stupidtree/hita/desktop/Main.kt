@@ -208,6 +208,14 @@ fun main(args: Array<String>) {
     val selectedPanelIdState = mutableStateOf(
         if (pinState.value.compactPinMode) null else initialPanelId,
     )
+    val pinnedPanelIdsState = mutableStateOf(loadedConfig.pinnedPanelIds)
+    val recentPanelIdsState = mutableStateOf(
+        if (initialPanelId != null) {
+            recordRecentPanelId(loadedConfig.recentPanelIds, initialPanelId)
+        } else {
+            loadedConfig.recentPanelIds
+        },
+    )
     val persistedTabState = mutableStateOf(loadedConfig.lastTab)
     val themeModeState = mutableStateOf(loadedConfig.themeMode)
     val closeToTrayState = mutableStateOf(loadedConfig.closeToTray)
@@ -310,6 +318,8 @@ fun main(args: Array<String>) {
             autostartEnabled = autostartEnabledState.value,
             customShortcuts = shortcutBindingsState.value.toConfigMap(),
             writeActionsConsentVersion = writeConsentVersionState.value,
+            pinnedPanelIds = pinnedPanelIdsState.value,
+            recentPanelIds = recentPanelIdsState.value,
         ).normalized()
     }
 
@@ -561,6 +571,8 @@ fun main(args: Array<String>) {
                         autostartEnabled = autostartEnabledState.value,
                         customShortcuts = shortcutBindingsState.value.toConfigMap(),
                         writeActionsConsentVersion = writeConsentVersionState.value,
+                        pinnedPanelIds = pinnedPanelIdsState.value,
+                        recentPanelIds = recentPanelIdsState.value,
                     ).normalized()
                 }
                     .distinctUntilChanged()
@@ -623,6 +635,27 @@ fun main(args: Array<String>) {
                             toggleCompactPin()
                             true
                         }
+                        TimetableShortcutAction.SWITCH_RECENT_PANEL -> {
+                            val panels = host.panelEntries()
+                            val targetPanelId = recentPanelIdsState.value.firstOrNull { id ->
+                                panels.any { it.entry.id == id }
+                            } ?: panels.firstOrNull()?.entry?.id
+                            if (targetPanelId != null) {
+                                if (pinState.value.compactPinMode) {
+                                    applyPinState(
+                                        next = pinState.value.exitCompactPin(),
+                                        exitTabOverride = pinState.value.normalTab,
+                                        exitPanelOverride = targetPanelId,
+                                    )
+                                } else {
+                                    selectedPanelIdState.value = targetPanelId
+                                }
+                                recentPanelIdsState.value = recordRecentPanelId(recentPanelIdsState.value, targetPanelId)
+                            } else {
+                                selectTabFromUser(DesktopConfig.TAB_PLUGINS)
+                            }
+                            true
+                        }
                         null -> false
                         else -> {
                             shortcutSeq += 1
@@ -677,6 +710,9 @@ fun main(args: Array<String>) {
                         themeMode = themeModeState.value,
                         onTabSelected = { newTab -> selectTabFromUser(newTab) },
                         onPanelSelected = { panelId ->
+                            if (panelId != null) {
+                                recentPanelIdsState.value = recordRecentPanelId(recentPanelIdsState.value, panelId)
+                            }
                             if (pinState.value.compactPinMode && panelId != null) {
                                 applyPinState(
                                     next = pinState.value.exitCompactPin(),
@@ -686,6 +722,20 @@ fun main(args: Array<String>) {
                             } else {
                                 selectedPanelIdState.value = panelId
                             }
+                        },
+                        pinnedPanelIds = pinnedPanelIdsState.value,
+                        recentPanelIds = recentPanelIdsState.value,
+                        onPinnedPanelIdsChanged = { ids ->
+                            pinnedPanelIdsState.value = DesktopConfig.normalizePanelIds(
+                                ids,
+                                DesktopConfig.MAX_PINNED_PANEL_IDS,
+                            )
+                        },
+                        onRecentPanelIdsChanged = { ids ->
+                            recentPanelIdsState.value = DesktopConfig.normalizePanelIds(
+                                ids,
+                                DesktopConfig.MAX_RECENT_PANEL_IDS,
+                            )
                         },
                         onThemeModeChanged = { newMode ->
                             themeModeState.value = newMode
@@ -1063,6 +1113,12 @@ internal fun resolveInitialTab(tabArg: String?, savedTab: Int): Int = when (tabA
     "timetable" -> DesktopConfig.TAB_TIMETABLE
     else -> savedTab.takeIf { it in DesktopConfig.VALID_TAB_RANGE } ?: DesktopConfig.DEFAULT_TAB
 }
+
+internal fun recordRecentPanelId(current: List<String>, panelId: String): List<String> =
+    DesktopConfig.normalizePanelIds(
+        listOf(panelId) + current.filterNot { it == panelId },
+        DesktopConfig.MAX_RECENT_PANEL_IDS,
+    )
 
 private fun captureScreenshot(frame: java.awt.Frame, path: String) {
     val image = Robot().createScreenCapture(Rectangle(frame.bounds))

@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,14 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
-import androidx.compose.material.Button
 import androidx.compose.material.Icon
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.SnackbarHostState
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -312,15 +310,16 @@ internal fun DesktopMarketContent(
                 if (showSourceConfig || state.error != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
+                        DesktopTextField(
                             value = state.urlInput,
                             onValueChange = onUrlInputChanged,
-                            label = { Text("插件索引 URL（https:// 或 file://）", fontSize = 12.sp) },
-                            singleLine = true,
+                            label = "插件索引 URL（https:// 或 file://）",
+                            placeholder = "输入插件市场索引地址…",
                             enabled = !busy,
+                            height = 34.dp,
                             modifier = Modifier.weight(1f),
                         )
                         DesktopSecondaryButton(
@@ -340,27 +339,28 @@ internal fun DesktopMarketContent(
                         )
                     }
                 }
+                DesktopAsyncProgressLine(busy = busy)
             }
         }
 
-        if (state.loading || state.installProgress != null) {
-            DesktopCard(
-                backgroundColor = palette.primarySoft,
-                borderColor = palette.primaryBorder,
-                padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        if (state.installProgress != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.infoBg, RoundedCornerShape(8.dp))
+                    .border(1.dp, palette.primaryBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = state.installProgress ?: "正在拉取并解析插件索引…",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = palette.primary,
-                    )
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = palette.primary,
-                    )
-                }
+                Text(
+                    text = state.installProgress,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.infoText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
@@ -486,7 +486,7 @@ internal fun DesktopMarketContent(
                                 val rows = filteredPreviews.chunked(2)
                                 for (rowItems in rows) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         for (preview in rowItems) {
@@ -496,7 +496,7 @@ internal fun DesktopMarketContent(
                                                 installingThis = state.installingPluginId == preview.plugin.id,
                                                 anyBusy = busy,
                                                 onInstallClick = { onRequestInstall(preview) },
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
                                             )
                                         }
                                         if (rowItems.size == 1) {
@@ -557,7 +557,7 @@ private fun MarketPluginCard(
         modifier = modifier,
         padding = PaddingValues(16.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -571,14 +571,18 @@ private fun MarketPluginCard(
                     ) {
                         Text(
                             text = plugin.name,
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        DesktopBadge(text = "v${plugin.version}", accent = palette.textSecondary)
+                        DesktopBadge(
+                            text = "v${plugin.version}",
+                            accent = palette.textSecondary,
+                            backgroundColor = palette.subtleSurface,
+                        )
                     }
                     Text(
                         text = plugin.id,
@@ -610,6 +614,7 @@ private fun MarketPluginCard(
                 Text(
                     text = plugin.description,
                     fontSize = 13.sp,
+                    lineHeight = 19.sp,
                     color = palette.textSecondary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
@@ -622,22 +627,25 @@ private fun MarketPluginCard(
             ) {
                 DesktopBadge(text = plugin.trustTier.label, accent = trustColor)
                 if (isCustomSource) {
-                    DesktopBadge(text = "自定义源", accent = palette.warning)
+                    DesktopBadge(text = "自定义源", accent = palette.warningText, backgroundColor = palette.warningBg)
                 }
                 DesktopBadge(
-                    text = if (preview.hostCompatible) "API v${plugin.requiresApi} 兼容" else "需 API v${plugin.requiresApi}",
-                    accent = if (preview.hostCompatible) palette.secondary else palette.danger,
+                    text = if (preview.hostCompatible) "兼容桌面端" else "需要更高版本宿主",
+                    accent = if (preview.hostCompatible) palette.successText else palette.dangerText,
+                    backgroundColor = if (preview.hostCompatible) palette.successBg else palette.dangerBg,
                 )
                 when (preview.installStatus) {
                     MarketInstallStatus.INSTALLED_SAME ->
-                        DesktopBadge(text = "已安装 v${preview.installedVersion}", accent = palette.primary)
+                        DesktopBadge(text = "已安装 v${preview.installedVersion}", accent = palette.infoText, backgroundColor = palette.infoBg)
                     MarketInstallStatus.UPGRADE_AVAILABLE ->
-                        DesktopBadge(text = "可升级 ${preview.installedVersion} → ${plugin.version}", accent = palette.primary)
+                        DesktopBadge(text = "可升级 ${preview.installedVersion} → ${plugin.version}", accent = palette.infoText, backgroundColor = palette.infoBg)
                     MarketInstallStatus.INSTALLED_NEWER ->
-                        DesktopBadge(text = "本地更高 v${preview.installedVersion}", accent = palette.textMuted)
+                        DesktopBadge(text = "本地更高 v${preview.installedVersion}", accent = palette.textMuted, backgroundColor = palette.subtleSurface)
                     MarketInstallStatus.NOT_INSTALLED -> Unit
                 }
             }
+
+            Spacer(Modifier.weight(1f, fill = true))
 
             val metaParts = buildList {
                 plugin.author?.let { add(it) }
@@ -649,6 +657,7 @@ private fun MarketPluginCard(
                     Text(
                         text = metaParts.joinToString(" · "),
                         fontSize = 11.5.sp,
+                        style = TabularNumeralStyle,
                         color = palette.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -658,14 +667,14 @@ private fun MarketPluginCard(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(palette.dangerSoft, RoundedCornerShape(8.dp))
-                            .border(0.75.dp, palette.danger.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .background(palette.dangerBg, RoundedCornerShape(8.dp))
+                            .border(0.75.dp, palette.dangerText.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Text(
                             text = "无法安装：$errorText",
                             fontSize = 11.5.sp,
-                            color = palette.danger,
+                            color = palette.dangerText,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -736,10 +745,10 @@ private fun MarketInstallConfirmDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            DesktopGhostButton(text = "取消", onClick = onDismiss)
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text("确认安装") }
+            DesktopPrimaryButton(text = "确认安装", onClick = onConfirm)
         },
     )
 }

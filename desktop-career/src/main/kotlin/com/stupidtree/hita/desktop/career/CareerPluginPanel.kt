@@ -12,12 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
 import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,12 +22,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import javax.swing.SwingUtilities
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun CareerPluginPanel(
     controller: CareerController,
@@ -51,117 +49,144 @@ internal fun CareerPluginPanel(
         onDispose { unsubscribe() }
     }
 
-    val isLight = MaterialTheme.colors.isLight
-    val surface = MaterialTheme.colors.surface
-    val onSurface = MaterialTheme.colors.onSurface
-    val border = onSurface.copy(alpha = if (isLight) 0.14f else 0.22f)
-    val muted = onSurface.copy(alpha = 0.66f)
-    val subtleBg = onSurface.copy(alpha = if (isLight) 0.04f else 0.08f)
-    val primary = MaterialTheme.colors.primary
-    val error = MaterialTheme.colors.error
-    val okColor = if (isLight) Color(0xFF15803D) else Color(0xFF4ADE80)
+    val t = pluginUiTokens()
     val keyword = uiState.searchKeyword.trim().lowercase()
+    val tabItems = remember {
+        CareerTab.entries.map { tab -> SegmentedTabItem(key = tab, label = tab.label) }
+    }
+    val jobTypeTabs = remember {
+        listOf(
+            SegmentedTabItem(key = "0", label = "校园招聘"),
+            SegmentedTabItem(key = "1", label = "实习 / 社招"),
+        )
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // 1. 固定顶部控制区（分段标签 + 过滤输入 + 2.dp 非抖动进度条）
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(surface, RoundedCornerShape(10.dp))
-                .border(1.dp, border, RoundedCornerShape(10.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "就业宣讲与学术讲座",
-                        style = MaterialTheme.typography.h6,
-                        fontWeight = FontWeight.Bold,
+                Row(
+                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PluginSegmentedTabs(
+                        items = tabItems,
+                        selected = uiState.activeTab,
+                        onSelect = { controller.selectTab(it) },
+                        enabled = !uiState.busy,
                     )
-                    Text(
-                        text = "纯 JVM 桌面插件 · Desktop API v$apiVersion · 近期宣讲会自动接入「今日日程」",
-                        style = MaterialTheme.typography.caption,
-                        color = muted,
+                    PluginBadge(
+                        text = "已同步 ${uiState.agendaSyncedCount} 场至日程",
+                        bg = t.infoBg,
+                        fg = t.infoText,
+                        dotColor = if (uiState.agendaSyncedCount > 0) t.successDot else null,
+                        tabularNums = true,
                     )
                 }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { controller.refreshActiveTab() }, enabled = !uiState.busy) {
-                        Text("刷新当前")
-                    }
-                    OutlinedButton(onClick = { controller.openJobPortal() }) {
-                        Text("就业网官网")
-                    }
+                    PluginButton(
+                        text = "就业网官网",
+                        onClick = { controller.openJobPortal() },
+                        variant = PluginButtonVariant.OUTLINE,
+                    )
+                    PluginButton(
+                        text = "刷新当前",
+                        onClick = { controller.refreshActiveTab() },
+                        variant = PluginButtonVariant.PRIMARY,
+                        enabled = !uiState.busy,
+                    )
                 }
             }
 
-            if (uiState.busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                uiState.busyMessage?.let { Text(it, style = MaterialTheme.typography.caption, color = primary) }
-            }
-
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                CareerTab.entries.forEach { tab ->
-                    if (uiState.activeTab == tab) {
-                        Button(onClick = { controller.selectTab(tab) }, enabled = !uiState.busy) {
-                            Text(tab.label)
-                        }
-                    } else {
-                        OutlinedButton(onClick = { controller.selectTab(tab) }, enabled = !uiState.busy) {
-                            Text(tab.label)
-                        }
-                    }
-                }
-            }
-
-            OutlinedTextField(
+            PluginTextField(
                 value = uiState.searchKeyword,
                 onValueChange = { controller.updateSearchKeyword(it) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("按企业、标题、城市或地点过滤") },
+                placeholder = "按企业、标题、城市或地点过滤",
+                allowClear = true,
+                height = 34.dp,
             )
 
-            uiState.infoMessage?.let { Text(it, style = MaterialTheme.typography.body2, color = okColor) }
-            uiState.errorMessage?.let { Text(it, style = MaterialTheme.typography.body2, color = error) }
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Divider(color = t.border, thickness = 1.dp)
+                PluginAsyncProgressLine(busy = uiState.busy)
+            }
         }
 
-        when (uiState.activeTab) {
-            CareerTab.TALKS -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(surface, RoundedCornerShape(10.dp))
-                        .border(1.dp, border, RoundedCornerShape(10.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+        val bannerText = when {
+            !uiState.errorMessage.isNullOrBlank() -> uiState.errorMessage
+            uiState.busy && !uiState.busyMessage.isNullOrBlank() -> uiState.busyMessage
+            !uiState.infoMessage.isNullOrBlank() -> uiState.infoMessage
+            else -> null
+        }
+        if (!bannerText.isNullOrBlank()) {
+            PluginBanner(
+                message = bannerText,
+                isError = !uiState.errorMessage.isNullOrBlank(),
+            )
+        }
+
+        // 2. 可滚动主体内容区（无多余外层嵌套边框卡片）
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            when (uiState.activeTab) {
+                CareerTab.TALKS -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(onClick = { controller.shiftMonth(-1) }, enabled = !uiState.busy) { Text("上月") }
-                            Text(uiState.yearMonth, fontWeight = FontWeight.Bold)
-                            OutlinedButton(onClick = { controller.shiftMonth(1) }, enabled = !uiState.busy) { Text("下月") }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PluginButton(
+                                text = "上月",
+                                onClick = { controller.shiftMonth(-1) },
+                                variant = PluginButtonVariant.OUTLINE,
+                                enabled = !uiState.busy,
+                            )
+                            Text(
+                                text = uiState.yearMonth,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = t.textPrimary,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                            PluginButton(
+                                text = "下月",
+                                onClick = { controller.shiftMonth(1) },
+                                variant = PluginButtonVariant.OUTLINE,
+                                enabled = !uiState.busy,
+                            )
+                        }
+                        val filteredCount = uiState.talks.count { talk ->
+                            keyword.isEmpty() ||
+                                talk.title.lowercase().contains(keyword) ||
+                                talk.company.lowercase().contains(keyword) ||
+                                (talk.venue?.lowercase()?.contains(keyword) == true)
                         }
                         Text(
-                            text = "已同步 ${uiState.agendaSyncedCount} 场至「今日日程」",
-                            style = MaterialTheme.typography.caption,
-                            color = primary,
+                            text = "本月 $filteredCount 场 · 未来 14 天内自动同步到今日日程",
+                            fontSize = 12.sp,
+                            color = t.textMuted,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
 
@@ -172,24 +197,45 @@ internal fun CareerPluginPanel(
                             (talk.venue?.lowercase()?.contains(keyword) == true)
                     }
                     if (filtered.isEmpty()) {
-                        Text("本月暂无匹配的专场宣讲会，可点击「刷新当前」或切换月份。", style = MaterialTheme.typography.body2, color = muted)
+                        EmptyStateCard("本月暂无匹配的专场宣讲会，可点击「刷新当前」或切换月份。")
                     } else {
                         filtered.forEach { talk ->
+                            val shape = RoundedCornerShape(10.dp)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(subtleBg, RoundedCornerShape(8.dp))
-                                    .border(1.dp, border, RoundedCornerShape(8.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    .clip(shape)
+                                    .background(t.card, shape)
+                                    .border(1.dp, t.border, shape)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(talk.title, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = talk.title,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = t.textPrimary,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    talk.format?.takeIf { it.isNotBlank() }?.let { fmt ->
+                                        PluginBadge(
+                                            text = fmt,
+                                            bg = t.subtleSurface,
+                                            fg = t.textSecondary,
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "${talk.date} ${talk.timeRangeText}" +
-                                        (talk.venue?.let { " · 场地：$it" } ?: "") +
-                                        (talk.format?.let { " · $it" } ?: ""),
-                                    style = MaterialTheme.typography.body2,
-                                    color = primary,
+                                        (talk.venue?.let { " · 场地：$it" } ?: ""),
+                                    fontSize = 13.sp,
+                                    color = t.primary,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
                                 )
                                 val meta = listOfNotNull(
                                     talk.company.takeIf { it.isNotBlank() },
@@ -198,31 +244,30 @@ internal fun CareerPluginPanel(
                                     talk.capacity?.let { "容纳 $it 人" },
                                 ).joinToString(" · ")
                                 if (meta.isNotBlank()) {
-                                    Text(meta, style = MaterialTheme.typography.caption, color = muted)
+                                    Text(
+                                        text = meta,
+                                        fontSize = 12.sp,
+                                        color = t.textSecondary,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            CareerTab.RECRUITMENTS -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(surface, RoundedCornerShape(10.dp))
-                        .border(1.dp, border, RoundedCornerShape(10.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("0" to "校园招聘", "1" to "实习 / 社招").forEach { (code, label) ->
-                            if (uiState.jobType == code) {
-                                Button(onClick = { controller.refreshRecruitments(code) }, enabled = !uiState.busy) { Text(label) }
-                            } else {
-                                OutlinedButton(onClick = { controller.refreshRecruitments(code) }, enabled = !uiState.busy) { Text(label) }
-                            }
-                        }
+                CareerTab.RECRUITMENTS -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PluginSegmentedTabs(
+                            items = jobTypeTabs,
+                            selected = uiState.jobType,
+                            onSelect = { controller.refreshRecruitments(it) },
+                            enabled = !uiState.busy,
+                        )
                     }
 
                     val filtered = uiState.recruitments.filter { item ->
@@ -232,29 +277,48 @@ internal fun CareerPluginPanel(
                             (item.city?.lowercase()?.contains(keyword) == true)
                     }
                     if (filtered.isEmpty()) {
-                        Text("暂无匹配的公开招聘信息。", style = MaterialTheme.typography.body2, color = muted)
+                        EmptyStateCard("暂无匹配的公开招聘信息。")
                     } else {
                         filtered.forEach { job ->
+                            val shape = RoundedCornerShape(10.dp)
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(subtleBg, RoundedCornerShape(8.dp))
-                                    .border(1.dp, border, RoundedCornerShape(8.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    .clip(shape)
+                                    .background(t.card, shape)
+                                    .border(1.dp, t.border, shape)
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    if (job.pinned) {
+                                        PluginBadge(
+                                            text = "置顶",
+                                            bg = t.urgentBg,
+                                            fg = t.urgentText,
+                                        )
+                                    }
                                     Text(
-                                        text = (if (job.pinned) "[置顶] " else "") + job.title,
+                                        text = job.title,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
+                                        color = t.textPrimary,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    job.publishedAt?.let { Text(it, style = MaterialTheme.typography.caption, color = muted) }
+                                    job.publishedAt?.let {
+                                        Text(
+                                            text = it,
+                                            fontSize = 12.sp,
+                                            color = t.textMuted,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
                                 }
                                 val meta = listOfNotNull(
                                     job.company.takeIf { it.isNotBlank() },
@@ -263,7 +327,11 @@ internal fun CareerPluginPanel(
                                     job.degreeTags.takeIf { it.isNotEmpty() }?.joinToString("/"),
                                 ).filter { it.isNotBlank() }.joinToString(" · ")
                                 if (meta.isNotBlank()) {
-                                    Text(meta, style = MaterialTheme.typography.caption, color = primary)
+                                    Text(
+                                        text = meta,
+                                        fontSize = 12.sp,
+                                        color = t.primary,
+                                    )
                                 }
                                 val window = listOfNotNull(job.startDate, job.endDate).joinToString(" ~ ")
                                 val extra = listOfNotNull(
@@ -271,99 +339,169 @@ internal fun CareerPluginPanel(
                                     job.applyChannel?.let { "投递：$it" },
                                 ).joinToString(" · ")
                                 if (extra.isNotBlank()) {
-                                    Text(extra, style = MaterialTheme.typography.caption, color = muted)
+                                    Text(
+                                        text = extra,
+                                        fontSize = 12.sp,
+                                        color = t.textSecondary,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            CareerTab.NOTICES -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(surface, RoundedCornerShape(10.dp))
-                        .border(1.dp, border, RoundedCornerShape(10.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                CareerTab.NOTICES -> {
                     val filtered = uiState.notices.filter {
                         keyword.isEmpty() || it.title.lowercase().contains(keyword)
                     }
                     if (filtered.isEmpty()) {
-                        Text("暂无匹配的就业通知。", style = MaterialTheme.typography.body2, color = muted)
+                        EmptyStateCard("暂无匹配的就业通知。")
                     } else {
                         filtered.forEach { notice ->
+                            val shape = RoundedCornerShape(10.dp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(subtleBg, RoundedCornerShape(8.dp))
-                                    .border(1.dp, border, RoundedCornerShape(8.dp))
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .clip(shape)
+                                    .background(t.card, shape)
+                                    .border(1.dp, t.border, shape)
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text((if (notice.pinned) "[置顶] " else "") + notice.title, fontWeight = FontWeight.Medium)
-                                    notice.publishedAt?.let { Text("发布日期：$it", style = MaterialTheme.typography.caption, color = muted) }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (notice.pinned) {
+                                            PluginBadge(
+                                                text = "置顶",
+                                                bg = t.urgentBg,
+                                                fg = t.urgentText,
+                                            )
+                                        }
+                                        Text(
+                                            text = notice.title,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = t.textPrimary,
+                                        )
+                                    }
+                                    notice.publishedAt?.let {
+                                        Text(
+                                            text = "发布日期：$it",
+                                            fontSize = 12.sp,
+                                            color = t.textMuted,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
                                 }
                                 val openTarget = notice.targetUrl?.let { raw ->
                                     if (raw.startsWith("/")) "${CareerClient.JOB_BASE_URL}$raw" else raw
                                 }
                                 if (openTarget != null) {
-                                    OutlinedButton(onClick = { controller.openUrl(openTarget, "通知详情") }) { Text("查看") }
+                                    PluginButton(
+                                        text = "查看",
+                                        onClick = { controller.openUrl(openTarget, "通知详情") },
+                                        variant = PluginButtonVariant.OUTLINE,
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            CareerTab.LECTURES -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(surface, RoundedCornerShape(10.dp))
-                        .border(1.dp, border, RoundedCornerShape(10.dp))
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                CareerTab.LECTURES -> {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("校区官网公开学术讲座（www.hitsz.edu.cn/news/jzlt/list.htm）", fontWeight = FontWeight.SemiBold)
-                        OutlinedButton(onClick = { controller.openLecturesPortal() }) { Text("讲座主页") }
+                        Text(
+                            text = "校区官网公开学术讲座预告",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = t.textPrimary,
+                        )
+                        PluginButton(
+                            text = "讲座主页",
+                            onClick = { controller.openLecturesPortal() },
+                            variant = PluginButtonVariant.OUTLINE,
+                        )
                     }
-                    Divider(color = border)
                     val filtered = uiState.lectures.filter {
                         keyword.isEmpty() || it.title.lowercase().contains(keyword)
                     }
                     if (filtered.isEmpty()) {
-                        Text("暂无匹配的公开讲座，请点击「刷新当前」。", style = MaterialTheme.typography.body2, color = muted)
+                        EmptyStateCard("暂无匹配的公开讲座，请点击「刷新当前」。")
                     } else {
                         filtered.forEach { lec ->
+                            val shape = RoundedCornerShape(10.dp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(subtleBg, RoundedCornerShape(8.dp))
-                                    .border(1.dp, border, RoundedCornerShape(8.dp))
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                    .clip(shape)
+                                    .background(t.card, shape)
+                                    .border(1.dp, t.border, shape)
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(lec.title, fontWeight = FontWeight.Medium)
-                                    lec.publishDate?.let { Text("发布日期：$it", style = MaterialTheme.typography.caption, color = muted) }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = lec.title,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = t.textPrimary,
+                                    )
+                                    lec.publishDate?.let {
+                                        Text(
+                                            text = "发布日期：$it",
+                                            fontSize = 12.sp,
+                                            color = t.textMuted,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
                                 }
-                                OutlinedButton(onClick = { controller.openUrl(lec.url, "讲座详情") }) { Text("查看详情") }
+                                PluginButton(
+                                    text = "查看详情",
+                                    onClick = { controller.openUrl(lec.url, "讲座详情") },
+                                    variant = PluginButtonVariant.OUTLINE,
+                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EmptyStateCard(message: String) {
+    val t = pluginUiTokens()
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(t.subtleSurface, shape)
+            .border(1.dp, t.border, shape)
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = message,
+            fontSize = 13.sp,
+            color = t.textSecondary,
+        )
     }
 }

@@ -3,6 +3,7 @@ package com.stupidtree.hita.desktop.campusnet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,17 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,17 +27,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import javax.swing.SwingUtilities
 
 @Composable
 internal fun CampusNetPluginPanel(
     controller: CampusNetController,
-    apiVersion: Int,
+    @Suppress("UNUSED_PARAMETER") apiVersion: Int,
 ) {
     var uiState by remember(controller) { mutableStateOf(controller.currentState()) }
     var cookieInput by remember { mutableStateOf("") }
@@ -58,180 +56,288 @@ internal fun CampusNetPluginPanel(
         onDispose { unsubscribe() }
     }
 
-    val isLight = MaterialTheme.colors.isLight
-    val surface = MaterialTheme.colors.surface
-    val onSurface = MaterialTheme.colors.onSurface
-    val border = onSurface.copy(alpha = if (isLight) 0.14f else 0.22f)
-    val muted = onSurface.copy(alpha = 0.66f)
-    val subtleBg = onSurface.copy(alpha = if (isLight) 0.04f else 0.08f)
-    val primary = MaterialTheme.colors.primary
-    val error = MaterialTheme.colors.error
-    val okColor = if (isLight) Color(0xFF15803D) else Color(0xFF4ADE80)
+    val t = pluginUiTokens()
+    val loggedIn8800 = uiState.loggedIn8800 && !uiState.sessionExpired8800
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 卡片 1：深澜即时认证与流量状态
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(surface, RoundedCornerShape(10.dp))
-                .border(1.dp, border, RoundedCornerShape(10.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        // 顶部紧凑状态与主操作条（固定于滚动区上方）
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "校园网与设备管理（深澜 Srun & 8800）",
-                        style = MaterialTheme.typography.h6,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = "纯 JVM 桌面插件 · Desktop API v$apiVersion · 仅读取设备与计费摘要，不抓取敏感档案",
-                        style = MaterialTheme.typography.caption,
-                        color = muted,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { controller.refreshOnlineStatus() }, enabled = !uiState.busy) {
-                        Text("检测本机联网")
-                    }
-                    OutlinedButton(onClick = { controller.openPortal() }) {
-                        Text("深澜认证页")
-                    }
-                }
-            }
-
-            if (uiState.busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                uiState.busyMessage?.let { Text(it, style = MaterialTheme.typography.caption, color = primary) }
-            }
-
-            uiState.srunStatus?.let { srun ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "本机状态：${srun.statusText}",
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (srun.online) okColor else muted,
-                    )
-                    if (srun.online) {
-                        val line1 = listOfNotNull(
-                            srun.onlineIp?.let { "IP: $it" },
-                            srun.userMac?.let { "MAC: $it" },
-                        ).joinToString(" · ")
-                        if (line1.isNotBlank()) {
-                            Text(line1, style = MaterialTheme.typography.caption, fontFamily = FontFamily.Monospace)
-                        }
-                        Text(
-                            text = "已用流量：${srun.usedTrafficText} / ${srun.totalTrafficText} · 在线时长：${srun.durationText}",
-                            style = MaterialTheme.typography.body2,
-                        )
-                        val money = listOfNotNull(
-                            srun.userBalance?.let { "账户余额：￥$it" },
-                            srun.productName?.let { "套餐：$it" },
-                        ).joinToString(" · ")
-                        if (money.isNotBlank()) {
-                            Text(money, style = MaterialTheme.typography.caption, color = primary)
-                        }
+                    val srunOnline = uiState.srunStatus?.online == true
+                    val dotColor = if (srunOnline) t.successDot else t.textMuted
+                    Box(modifier = Modifier.size(7.dp).background(dotColor, CircleShape))
+                    val statusCopy = when {
+                        uiState.busy && !uiState.busyMessage.isNullOrBlank() -> uiState.busyMessage!!
+                        uiState.srunStatus != null -> "本机状态：${uiState.srunStatus!!.statusText}"
+                        else -> "尚未检测本机校园网状态"
                     }
+                    Text(
+                        text = statusCopy,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TnumTextStyle,
+                        color = t.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    PluginBadge(
+                        text = when {
+                            uiState.sessionExpired8800 -> "8800 已失效"
+                            loggedIn8800 -> "8800 已连接"
+                            else -> "8800 未登录"
+                        },
+                        tone = when {
+                            uiState.sessionExpired8800 -> PluginBadgeTone.DANGER
+                            loggedIn8800 -> PluginBadgeTone.SUCCESS
+                            else -> PluginBadgeTone.NEUTRAL
+                        },
+                        showDot = true,
+                    )
                 }
-            } ?: run {
-                Text("点击右上角「检测本机联网」可读取当前校园网流量、时长与余额（需位于校内网络或 VPN 环境）。", style = MaterialTheme.typography.body2, color = muted)
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PluginButton(
+                        text = "检测本机联网",
+                        onClick = { controller.refreshOnlineStatus() },
+                        variant = PluginButtonVariant.PRIMARY,
+                        enabled = !uiState.busy,
+                        height = 28.dp,
+                    )
+                    PluginButton(
+                        text = "深澜认证页",
+                        onClick = { controller.openPortal() },
+                        variant = PluginButtonVariant.OUTLINE,
+                        height = 28.dp,
+                    )
+                }
             }
 
-            uiState.infoMessage?.let { Text(it, style = MaterialTheme.typography.body2, color = okColor) }
-            uiState.errorMessage?.let { Text(it, style = MaterialTheme.typography.body2, color = error) }
+            uiState.infoMessage?.let { PluginStatusBanner(message = it, tone = PluginBadgeTone.SUCCESS) }
+            uiState.errorMessage?.let { PluginStatusBanner(message = it, tone = PluginBadgeTone.DANGER) }
+
+            PluginAsyncProgressLine(busy = uiState.busy)
         }
 
-        // 卡片 2：8800 自助服务在线设备与踢下线
+        // 主体滚动区
         Column(
             modifier = Modifier
+                .weight(1f)
                 .fillMaxWidth()
-                .background(surface, RoundedCornerShape(10.dp))
-                .border(1.dp, border, RoundedCornerShape(10.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = if (uiState.loggedIn8800 && !uiState.sessionExpired8800) {
-                    "8800 自助服务台 · 在线设备与套餐"
-                } else {
-                    "8800 自助服务台登录（net.hitsz.edu.cn:8800）"
+            // 区块 1：本机深澜联网与流量摘要
+            PluginSectionCard(
+                title = "本机联网与流量摘要",
+                trailing = {
+                    uiState.srunStatus?.let { srun ->
+                        PluginBadge(
+                            text = srun.statusText,
+                            tone = if (srun.online) PluginBadgeTone.SUCCESS else PluginBadgeTone.NEUTRAL,
+                            showDot = true,
+                        )
+                    }
                 },
-                style = MaterialTheme.typography.subtitle1,
-                fontWeight = FontWeight.SemiBold,
-            )
-
-            if (uiState.loggedIn8800 && !uiState.sessionExpired8800) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { controller.refresh8800Dashboard() }, enabled = !uiState.busy) {
-                        Text("刷新设备与套餐")
+            ) {
+                val srun = uiState.srunStatus
+                if (srun == null) {
+                    Text(
+                        text = "点击右上角「检测本机联网」可读取当前校园网流量、时长与余额（需位于校内网络或 VPN 环境）。",
+                        fontSize = 12.sp,
+                        color = t.textMuted,
+                    )
+                } else if (!srun.online) {
+                    Text(
+                        text = "当前未处于校园网在线状态，可点击「深澜认证页」进行认证。",
+                        fontSize = 12.sp,
+                        color = t.textSecondary,
+                    )
+                } else {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KpiMetricCell(
+                            label = "已用 / 总流量",
+                            value = "${srun.usedTrafficText} / ${srun.totalTrafficText}",
+                            modifier = Modifier.weight(1f),
+                        )
+                        KpiMetricCell(
+                            label = "在线时长",
+                            value = srun.durationText,
+                            modifier = Modifier.weight(1f),
+                        )
+                        KpiMetricCell(
+                            label = "账户余额",
+                            value = srun.userBalance?.let { "￥$it" } ?: "--",
+                            modifier = Modifier.weight(1f),
+                            highlight = true,
+                        )
                     }
-                    OutlinedButton(onClick = { controller.open8800Portal() }) {
-                        Text("打开 8800 网页")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            cookieInput = ""
-                            controller.logout8800()
-                        },
-                        enabled = !uiState.busy,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
+                    val networkAddr = listOfNotNull(
+                        srun.onlineIp?.let { "IP $it" },
+                        srun.userMac?.let { "MAC $it" },
+                    ).joinToString("  ·  ")
+                    val metaParts = listOfNotNull(
+                        srun.productName?.let { "套餐：$it" },
+                        srun.billingName?.let { "计费：$it" },
+                    ).joinToString(" · ")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("退出 8800")
+                        if (networkAddr.isNotBlank()) {
+                            Text(
+                                text = networkAddr,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                style = TnumTextStyle,
+                                color = t.textPrimary,
+                            )
+                        }
+                        if (metaParts.isNotBlank()) {
+                            Text(
+                                text = metaParts,
+                                fontSize = 12.sp,
+                                style = TnumTextStyle,
+                                color = t.textSecondary,
+                            )
+                        }
                     }
                 }
+            }
 
-                uiState.verifiedAtText?.let {
-                    Text("上次同步：$it", style = MaterialTheme.typography.caption, color = muted)
+            // 区块 2：8800 自助服务台在线设备与套餐
+            if (loggedIn8800) {
+                // 已连接时折叠为单行 38.dp 状态条
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp)
+                        .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(modifier = Modifier.size(7.dp).background(t.successDot, CircleShape))
+                        val authDesc = buildString {
+                            append("8800 自助服务台 · 已连接")
+                            uiState.verifiedAtText?.let { append(" · 同步于 ").append(it) }
+                        }
+                        Text(
+                            text = authDesc,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TnumTextStyle,
+                            color = t.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PluginButton(
+                            text = "刷新设备与套餐",
+                            onClick = { controller.refresh8800Dashboard() },
+                            variant = PluginButtonVariant.OUTLINE,
+                            enabled = !uiState.busy,
+                            height = 28.dp,
+                        )
+                        PluginButton(
+                            text = "8800 网页",
+                            onClick = { controller.open8800Portal() },
+                            variant = PluginButtonVariant.GHOST,
+                            height = 28.dp,
+                        )
+                        PluginButton(
+                            text = "退出",
+                            onClick = {
+                                cookieInput = ""
+                                controller.logout8800()
+                            },
+                            variant = PluginButtonVariant.DANGER_OUTLINE,
+                            enabled = !uiState.busy,
+                            height = 28.dp,
+                        )
+                    }
                 }
 
                 uiState.snapshot8800?.let { snap ->
-                    Divider(color = border)
-                    Text("在线设备（${snap.devices.size}）", fontWeight = FontWeight.SemiBold)
-                    if (snap.devices.isEmpty()) {
-                        Text("当前无在线设备记录。", style = MaterialTheme.typography.body2, color = muted)
-                    } else {
-                        snap.devices.forEach { dev ->
-                            Row(
+                    PluginSectionCard(title = "在线设备（${snap.devices.size}）") {
+                        if (snap.devices.isEmpty()) {
+                            Text("当前无在线设备记录。", fontSize = 12.sp, color = t.textMuted)
+                        } else {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(subtleBg, RoundedCornerShape(8.dp))
-                                    .border(1.dp, border, RoundedCornerShape(8.dp))
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text("${dev.ip} · ${dev.mac}", fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace)
-                                    Text(
-                                        text = "${dev.productName} · 上线 ${dev.loginTime} · 已用 ${dev.duration}",
-                                        style = MaterialTheme.typography.caption,
-                                        color = muted,
-                                    )
-                                }
-                                if (!dev.onlineId.isNullOrBlank()) {
-                                    OutlinedButton(
-                                        onClick = { pendingKickDevice = dev },
-                                        enabled = !uiState.busy,
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
+                                snap.devices.forEachIndexed { idx, dev ->
+                                    if (idx > 0) Divider(color = t.border)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text("下线")
+                                        Column(
+                                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "${dev.ip}  ·  ${dev.mac}",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = FontFamily.Monospace,
+                                                style = TnumTextStyle,
+                                                color = t.textPrimary,
+                                            )
+                                            Text(
+                                                text = "${dev.productName} · 上线 ${dev.loginTime} · 已用 ${dev.duration}",
+                                                fontSize = 11.sp,
+                                                style = TnumTextStyle,
+                                                color = t.textMuted,
+                                            )
+                                        }
+                                        if (!dev.onlineId.isNullOrBlank()) {
+                                            PluginButton(
+                                                text = "下线",
+                                                onClick = { pendingKickDevice = dev },
+                                                variant = PluginButtonVariant.DANGER_OUTLINE,
+                                                enabled = !uiState.busy,
+                                                height = 28.dp,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -239,85 +345,178 @@ internal fun CampusNetPluginPanel(
                     }
 
                     if (snap.products.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("计费套餐（${snap.products.size}）", fontWeight = FontWeight.SemiBold)
-                        snap.products.forEach { prod ->
+                        PluginSectionCard(title = "计费套餐（${snap.products.size}）") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(subtleBg, RoundedCornerShape(8.dp))
-                                    .border(1.dp, border, RoundedCornerShape(8.dp))
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
                             ) {
-                                Text("${prod.productName}（余额：${prod.balance}）", fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = "策略：${prod.billingStrategy} · 已用流量 ${prod.usedTraffic} · 时长 ${prod.usedDuration} · 消费 ${prod.consumption} · 结算日 ${prod.checkoutDate}",
-                                    style = MaterialTheme.typography.caption,
-                                    color = muted,
-                                )
+                                snap.products.forEachIndexed { idx, prod ->
+                                    if (idx > 0) Divider(color = t.border)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = prod.productName,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = t.textPrimary,
+                                            )
+                                            Text(
+                                                text = "余额 ${prod.balance}",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                style = TnumTextStyle,
+                                                color = t.successText,
+                                            )
+                                        }
+                                        Text(
+                                            text = "策略：${prod.billingStrategy} · 已用流量 ${prod.usedTraffic} · 时长 ${prod.usedDuration} · 消费 ${prod.consumption} · 结算日 ${prod.checkoutDate}",
+                                            fontSize = 11.sp,
+                                            style = TnumTextStyle,
+                                            color = t.textMuted,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
             } else {
-                Text(
-                    text = "通过 CAS 单点登录 8800 自助服务后，可查看当前认证在线的多台设备并将旧设备一键踢下线。",
-                    style = MaterialTheme.typography.body2,
-                    color = muted,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (controller.webLoginAvailable) {
-                        Button(onClick = { controller.openAutoLogin() }, enabled = !uiState.busy) {
-                            Text("一键弹窗登录 8800（${controller.webLoginBrowserName ?: "内置"}）")
+                PluginSectionCard(
+                    title = "8800 自助服务台登录",
+                    subtitle = if (uiState.sessionExpired8800) {
+                        "会话已失效，请重新登录以管理在线设备与计费套餐"
+                    } else {
+                        "通过 CAS 单点登录后，可查看在线的多台设备并将旧设备一键踢下线"
+                    },
+                    trailing = {
+                        if (controller.webLoginAvailable) {
+                            PluginButton(
+                                text = "弹窗登录 8800（${controller.webLoginBrowserName ?: "内置"}）",
+                                onClick = { controller.openAutoLogin() },
+                                variant = PluginButtonVariant.PRIMARY,
+                                enabled = !uiState.busy,
+                            )
                         }
-                    }
-                    OutlinedButton(onClick = { showManualCookie = !showManualCookie }) {
-                        Text(if (showManualCookie) "收起手动 Cookie" else "手动粘贴 Cookie")
-                    }
-                }
-                if (showManualCookie || !controller.webLoginAvailable) {
-                    OutlinedTextField(
-                        value = cookieInput,
-                        onValueChange = { cookieInput = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        enabled = !uiState.busy,
-                        label = { Text("粘贴 PHPSESSID_8800 或完整 Cookie") },
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                    Button(
-                        onClick = {
-                            val raw = cookieInput
-                            cookieInput = ""
-                            controller.submitCookie(raw)
-                        },
-                        enabled = !uiState.busy && cookieInput.isNotBlank(),
-                    ) {
-                        Text("验证并连接 8800")
+                        PluginButton(
+                            text = if (showManualCookie) "收起 Cookie" else "手动粘贴 Cookie",
+                            onClick = { showManualCookie = !showManualCookie },
+                            variant = PluginButtonVariant.OUTLINE,
+                        )
+                    },
+                ) {
+                    if (showManualCookie || !controller.webLoginAvailable || uiState.sessionExpired8800) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Bottom,
+                        ) {
+                            PluginTextField(
+                                value = cookieInput,
+                                onValueChange = { cookieInput = it },
+                                label = "8800 会话 Cookie",
+                                placeholder = "粘贴 PHPSESSID_8800 或完整 Cookie…",
+                                modifier = Modifier.weight(1f),
+                                enabled = !uiState.busy,
+                                height = 36.dp,
+                                visualTransformation = PasswordVisualTransformation(),
+                                allowClear = true,
+                            )
+                            PluginButton(
+                                text = "验证并连接",
+                                onClick = {
+                                    val raw = cookieInput
+                                    cookieInput = ""
+                                    controller.submitCookie(raw)
+                                },
+                                variant = PluginButtonVariant.PRIMARY,
+                                enabled = !uiState.busy && cookieInput.isNotBlank(),
+                                height = 36.dp,
+                            )
+                        }
                     }
                 }
             }
+            Spacer(Modifier.height(4.dp))
         }
     }
 
     pendingKickDevice?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingKickDevice = null },
-            title = { Text("确认下线该设备？") },
-            text = { Text("将向 8800 自助服务发送踢出请求：\nIP：${target.ip}\nMAC：${target.mac}") },
-            dismissButton = { OutlinedButton(onClick = { pendingKickDevice = null }) { Text("取消") } },
+            title = {
+                Text(
+                    "确认下线该设备？",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = t.textPrimary,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("将向 8800 自助服务发送踢出请求：", fontSize = 13.sp, color = t.textSecondary)
+                    Text(
+                        text = "IP: ${target.ip}  |  MAC: ${target.mac}",
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                        style = TnumTextStyle,
+                        color = t.textPrimary,
+                    )
+                }
+            },
+            dismissButton = {
+                PluginButton(
+                    text = "取消",
+                    onClick = { pendingKickDevice = null },
+                    variant = PluginButtonVariant.OUTLINE,
+                )
+            },
             confirmButton = {
-                Button(
+                PluginButton(
+                    text = "确认下线",
                     onClick = {
                         pendingKickDevice = null
                         controller.kickDevice(target)
                     },
-                    colors = ButtonDefaults.buttonColors(backgroundColor = error, contentColor = Color.White),
-                ) {
-                    Text("确认下线")
-                }
+                    variant = PluginButtonVariant.DANGER_OUTLINE,
+                )
             },
+        )
+    }
+}
+
+@Composable
+private fun KpiMetricCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    highlight: Boolean = false,
+) {
+    val t = pluginUiTokens()
+    Column(
+        modifier = modifier
+            .background(t.subtleSurface, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, fontSize = 11.sp, color = t.textMuted)
+        Text(
+            text = value,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            style = TnumTextStyle,
+            color = if (highlight) t.primary else t.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

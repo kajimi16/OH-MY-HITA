@@ -72,6 +72,8 @@ data class DesktopConfig(
     val customShortcuts: Map<String, String> = emptyMap(),
     val reminderSilence: DesktopReminderSilence = DesktopReminderSilence(),
     val writeActionsConsentVersion: Int = 0,
+    val pinnedPanelIds: List<String> = emptyList(),
+    val recentPanelIds: List<String> = emptyList(),
 ) {
     /** 将宽高、窗口坐标、Tab、提醒提前量、市场索引地址与快捷键绑定约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
     fun normalized(): DesktopConfig {
@@ -98,6 +100,8 @@ data class DesktopConfig(
             customShortcuts = normalizeCustomShortcuts(customShortcuts),
             reminderSilence = reminderSilence.normalized(),
             writeActionsConsentVersion = writeActionsConsentVersion.coerceAtLeast(0),
+            pinnedPanelIds = normalizePanelIds(pinnedPanelIds, MAX_PINNED_PANEL_IDS),
+            recentPanelIds = normalizePanelIds(recentPanelIds, MAX_RECENT_PANEL_IDS),
         )
     }
 
@@ -112,6 +116,9 @@ data class DesktopConfig(
         const val MAX_WINDOW_COORD = 32768
         const val MAX_SHORTCUT_KEY_LENGTH = 64
         const val MAX_SHORTCUT_VALUE_LENGTH = 64
+        const val MAX_PANEL_ID_LENGTH = 128
+        const val MAX_PINNED_PANEL_IDS = 8
+        const val MAX_RECENT_PANEL_IDS = 5
 
         const val DEFAULT_REMINDER_LEAD_MINUTES = 10
         val REMINDER_LEAD_OPTIONS = listOf(1, 5, 10, 15, 20, 30)
@@ -149,6 +156,22 @@ data class DesktopConfig(
                     continue
                 }
                 result[normalizedKey] = normalizedValue
+            }
+            return result
+        }
+
+        fun normalizePanelIds(raw: List<String?>?, maxCount: Int): List<String> {
+            if (raw.isNullOrEmpty() || maxCount <= 0) return emptyList()
+            val result = ArrayList<String>(minOf(raw.size, maxCount))
+            val seen = HashSet<String>()
+            for (item in raw) {
+                val trimmed = item?.trim().orEmpty()
+                if (trimmed.isEmpty() || trimmed.length > MAX_PANEL_ID_LENGTH) continue
+                if (trimmed.any { it.isISOControl() }) continue
+                if (seen.add(trimmed)) {
+                    result.add(trimmed)
+                    if (result.size >= maxCount) break
+                }
             }
             return result
         }
@@ -233,6 +256,8 @@ class DesktopConfigStore(private val configPath: Path) {
                 muteWeekends = parsed.reminderMuteWeekends ?: false,
             ),
             writeActionsConsentVersion = parsed.writeActionsConsentVersion ?: 0,
+            pinnedPanelIds = DesktopConfig.normalizePanelIds(parsed.pinnedPanelIds, DesktopConfig.MAX_PINNED_PANEL_IDS),
+            recentPanelIds = DesktopConfig.normalizePanelIds(parsed.recentPanelIds, DesktopConfig.MAX_RECENT_PANEL_IDS),
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -265,6 +290,8 @@ class DesktopConfigStore(private val configPath: Path) {
                 reminderQuietEnd = normalized.reminderSilence.end?.let(DesktopReminderSilence::formatTime),
                 reminderMuteWeekends = normalized.reminderSilence.muteWeekends,
                 writeActionsConsentVersion = normalized.writeActionsConsentVersion,
+                pinnedPanelIds = normalized.pinnedPanelIds.takeIf { it.isNotEmpty() },
+                recentPanelIds = normalized.recentPanelIds.takeIf { it.isNotEmpty() },
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -313,5 +340,7 @@ class DesktopConfigStore(private val configPath: Path) {
         val reminderQuietEnd: String? = null,
         val reminderMuteWeekends: Boolean? = null,
         val writeActionsConsentVersion: Int? = null,
+        val pinnedPanelIds: List<String?>? = null,
+        val recentPanelIds: List<String?>? = null,
     )
 }

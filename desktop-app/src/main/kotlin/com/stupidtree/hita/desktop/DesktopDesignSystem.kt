@@ -15,15 +15,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.Icon
+import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -93,20 +98,30 @@ internal fun DesktopBadge(
     accent: Color,
     backgroundColor: Color = accent.copy(alpha = if (DesktopDesign.palette.isDark) 0.18f else 0.11f),
     modifier: Modifier = Modifier,
+    dotColor: Color? = null,
 ) {
     val shape = RoundedCornerShape(999.dp)
-    Box(
+    Row(
         modifier = modifier
+            .heightIn(min = 22.dp)
             .background(backgroundColor, shape)
-            .border(0.75.dp, accent.copy(alpha = 0.28f), shape)
-            .padding(horizontal = 9.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        if (dotColor != null) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(dotColor, CircleShape),
+            )
+        }
         Text(
             text = text,
             color = accent,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
+            style = TabularNumeralStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -122,9 +137,10 @@ internal fun <T> DesktopSegmentedControl(
 ) {
     val palette = DesktopDesign.palette
     val trackShape = RoundedCornerShape(10.dp)
-    val itemShape = RoundedCornerShape(8.dp)
+    val itemShape = RoundedCornerShape(7.dp)
     Row(
         modifier = modifier
+            .height(34.dp)
             .clip(trackShape)
             .background(palette.subtleSurface, trackShape)
             .border(1.dp, palette.border, trackShape)
@@ -138,22 +154,23 @@ internal fun <T> DesktopSegmentedControl(
             val hovered by interaction.collectIsHoveredAsState()
             val bg = when {
                 active -> palette.card
-                hovered -> palette.hoverSurface.copy(alpha = 0.65f)
+                hovered -> palette.hoverSurface.copy(alpha = 0.7f)
                 else -> Color.Transparent
             }
             Box(
                 modifier = Modifier
+                    .height(28.dp)
                     .clip(itemShape)
                     .background(bg, itemShape)
                     .then(if (active) Modifier.border(0.75.dp, palette.border, itemShape) else Modifier)
                     .hoverable(interaction)
                     .clickable(interactionSource = interaction, indication = null) { onSelect(key) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = label,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = if (active) palette.textPrimary else palette.textSecondary,
                     maxLines = 1,
@@ -171,22 +188,24 @@ internal fun DesktopPrimaryButton(
     enabled: Boolean = true,
     icon: ImageVector? = null,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
 ) {
     val palette = DesktopDesign.palette
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(8.dp)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val bg = when {
-        !enabled -> palette.primary.copy(alpha = 0.45f)
-        hovered -> palette.primary.copy(alpha = 0.90f)
+        !enabled -> palette.subtleSurface
+        hovered -> palette.primaryHover
         else -> palette.primary
     }
+    val fg = if (!enabled) palette.textMuted else palette.onPrimary
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 34.dp)
+            .defaultMinSize(minHeight = 32.dp)
             .clip(shape)
             .background(bg, shape)
+            .then(if (!enabled) Modifier.border(1.dp, palette.border, shape) else Modifier)
             .then(
                 if (enabled) {
                     Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -198,14 +217,13 @@ internal fun DesktopPrimaryButton(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
-        val fg = MaterialTheme.colors.onPrimary
         if (icon != null) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
         }
         Text(
             text = text,
             color = fg,
-            fontSize = 12.5.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -221,15 +239,15 @@ internal fun DesktopSecondaryButton(
     icon: ImageVector? = null,
     accent: Color? = null,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
 ) {
     val palette = DesktopDesign.palette
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(8.dp)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val bg = when {
         !enabled -> palette.subtleSurface
-        hovered -> palette.hoverSurface
+        hovered -> palette.subtleSurface
         else -> palette.card
     }
     val fg = when {
@@ -239,11 +257,10 @@ internal fun DesktopSecondaryButton(
     }
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 34.dp)
+            .defaultMinSize(minHeight = 32.dp)
             .clip(shape)
             .background(bg, shape)
             .border(1.dp, if (hovered && enabled) palette.borderStrong else palette.border, shape)
-            .alpha(if (enabled) 1f else 0.7f)
             .then(
                 if (enabled) {
                     Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -261,7 +278,7 @@ internal fun DesktopSecondaryButton(
         Text(
             text = text,
             color = fg,
-            fontSize = 12.5.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -275,20 +292,20 @@ internal fun DesktopGhostButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    color: Color = DesktopDesign.palette.primary,
+    color: Color = DesktopDesign.palette.textSecondary,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
 ) {
     val palette = DesktopDesign.palette
     val shape = RoundedCornerShape(8.dp)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val effectiveColor = if (enabled) color else palette.textMuted
     Row(
         modifier = modifier
             .defaultMinSize(minHeight = 30.dp)
             .clip(shape)
             .background(if (hovered && enabled) palette.hoverSurface else Color.Transparent, shape)
-            .alpha(if (enabled) 1f else 0.5f)
             .then(
                 if (enabled) {
                     Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -301,12 +318,12 @@ internal fun DesktopGhostButton(
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(15.dp))
+            Icon(icon, contentDescription = null, tint = effectiveColor, modifier = Modifier.size(15.dp))
         }
         Text(
             text = text,
-            color = color,
-            fontSize = 12.5.sp,
+            color = effectiveColor,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -381,7 +398,7 @@ internal fun DesktopMonogramBadge(
     val palette = DesktopDesign.palette
     val accent = courseColorFor(seed, palette.isDark).accentBar
     val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "P"
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(if (size <= 24.dp) 6.dp else 10.dp)
     Box(
         modifier = modifier
             .size(size)
@@ -499,7 +516,7 @@ internal fun DesktopSearchField(
 ) {
     val palette = DesktopDesign.palette
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(8.dp)
     val borderColor = if (focused) palette.primary else palette.border
 
     Row(
@@ -522,7 +539,7 @@ internal fun DesktopSearchField(
             if (value.isEmpty()) {
                 Text(
                     text = placeholder,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     color = palette.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -533,8 +550,9 @@ internal fun DesktopSearchField(
                 onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = TextStyle(
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     color = palette.textPrimary,
+                    fontFamily = MaterialTheme.typography.body1.fontFamily,
                 ),
                 cursorBrush = SolidColor(palette.primary),
                 modifier = Modifier
@@ -548,6 +566,101 @@ internal fun DesktopSearchField(
                 fontSize = 11.sp,
                 color = palette.textMuted,
                 modifier = Modifier.clickable { onValueChange("") },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DesktopTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    height: Dp = 36.dp,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else 4,
+    textStyleExtra: TextStyle = TextStyle.Default,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val palette = DesktopDesign.palette
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    val stroke = when {
+        !enabled -> palette.border.copy(alpha = 0.6f)
+        isError -> palette.danger
+        focused -> palette.primary
+        else -> palette.border
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!label.isNullOrBlank()) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isError) palette.danger else palette.textSecondary,
+            )
+        }
+        val boxModifier = if (singleLine) {
+            Modifier.fillMaxWidth().height(height)
+        } else {
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = height)
+        }
+        Box(
+            modifier = boxModifier
+                .clip(shape)
+                .background(if (enabled) palette.subtleSurface else palette.subtleSurface.copy(alpha = 0.5f), shape)
+                .border(1.dp, stroke, shape)
+                .padding(horizontal = 10.dp, vertical = if (singleLine) 0.dp else 8.dp),
+            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    fontSize = 13.sp,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = singleLine,
+                maxLines = maxLines,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                textStyle = TextStyle(
+                    fontSize = 13.sp,
+                    color = if (enabled) palette.textPrimary else palette.textMuted,
+                    fontFamily = MaterialTheme.typography.body1.fontFamily,
+                ).merge(textStyleExtra),
+                cursorBrush = SolidColor(palette.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DesktopAsyncProgressLine(
+    busy: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val palette = DesktopDesign.palette
+    Box(modifier = modifier.fillMaxWidth().height(2.dp)) {
+        if (busy) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxSize(),
+                color = palette.primary,
+                backgroundColor = palette.primary.copy(alpha = 0.12f),
             )
         }
     }

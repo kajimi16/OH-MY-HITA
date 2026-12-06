@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,25 +19,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Divider
 import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Switch
+import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,15 +43,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.ai.AiAssistantController
 import com.stupidtree.hita.desktop.ai.model.AiEndpointConfig
+import com.stupidtree.hita.desktop.ai.model.AiProviderPreset
 import com.stupidtree.hita.desktop.ai.model.CampusContextSnapshot
 import com.stupidtree.hita.desktop.ai.model.ChatMessage
 import com.stupidtree.hita.desktop.ai.model.ChatRole
@@ -74,7 +78,7 @@ import java.time.format.DateTimeFormatter
 private val MSG_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
- * 桌面端 AI 助手 Compose 交互面板（自适应浅色与深色主题）。
+ * 桌面端 AI 助手 Compose 交互面板（自适应 Porcelain 2.0 / Carbon Slate 2.0 主题）。
  *
  * 独立放在 ui 包中，确保纯宿主 JAR 校验或无 Compose Material 环境下不会提前链接 UI 类。
  */
@@ -103,92 +107,77 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
         }
     }
 
-    val colors = MaterialTheme.colors
-    val isLight = colors.isLight
-    val borderColor = colors.onSurface.copy(alpha = if (isLight) 0.14f else 0.18f)
-    val mutedColor = colors.onSurface.copy(alpha = 0.66f)
-    val subtleSurface = if (isLight) Color(0xFFF3F6FA) else Color(0xFF232833)
+    val t = pluginUiTokens()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(8.dp),
+            modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. 顶部栏：标题、模型与上下文状态徽章、快捷操作
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surface, RoundedCornerShape(10.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // 1. 顶部轻量控制条（与 Shell 单层工作台衔接，不重复大标题卡片）
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "AI 助手",
-                            style = MaterialTheme.typography.h6,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.onSurface,
-                        )
-                        StatusBadge(
+                        PluginBadge(
                             text = uiState.config.model,
-                            bg = colors.primary.copy(alpha = if (isLight) 0.11f else 0.22f),
-                            fg = colors.primary,
+                            bg = t.infoBg,
+                            fg = t.infoText,
                         )
-                        StatusBadge(
-                            text = if (uiState.config.includeCampusContext) "已附带本地课表/日程" else "仅对话（未附带日程）",
-                            bg = if (uiState.config.includeCampusContext) {
-                                colors.secondary.copy(alpha = if (isLight) 0.12f else 0.22f)
-                            } else {
-                                colors.onSurface.copy(alpha = 0.08f)
-                            },
-                            fg = if (uiState.config.includeCampusContext) colors.secondary else mutedColor,
+                        PluginBadge(
+                            text = if (uiState.config.includeCampusContext) "已附带课表与日程" else "仅对话模式",
+                            bg = if (uiState.config.includeCampusContext) t.successBg else t.subtleSurface,
+                            fg = if (uiState.config.includeCampusContext) t.successText else t.textSecondary,
+                            dotColor = if (uiState.config.includeCampusContext) t.successDot else null,
+                        )
+                        Text(
+                            text = "凭据：${AiSecretRedactor.maskForDisplay(uiState.config.credential)}",
+                            fontSize = 12.sp,
+                            color = t.textMuted,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = "OpenAI 兼容接口 · 凭据状态：${AiSecretRedactor.maskForDisplay(uiState.config.credential)}",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+
+                    PluginButton(
+                        text = "预览上下文",
+                        onClick = {
+                            controller.refreshContextPreview()
+                            showContextPreview = true
+                        },
+                        variant = PluginButtonVariant.OUTLINE,
                     )
-                }
 
-                OutlinedButton(
-                    onClick = {
-                        controller.refreshContextPreview()
-                        showContextPreview = true
-                    },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Text("预览上下文", fontSize = 12.sp)
-                }
+                    PluginButton(
+                        text = if (configExpanded) "收起配置" else "配置端点",
+                        onClick = { configExpanded = !configExpanded },
+                        variant = PluginButtonVariant.OUTLINE,
+                    )
 
-                OutlinedButton(
-                    onClick = { configExpanded = !configExpanded },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Text(if (configExpanded) "收起配置" else "配置端点", fontSize = 12.sp)
-                }
-
-                if (uiState.messages.isNotEmpty()) {
-                    TextButton(
-                        onClick = { controller.clearHistory() },
-                        enabled = !uiState.isStreaming,
-                    ) {
-                        Text("新对话", fontSize = 12.sp)
+                    if (uiState.messages.isNotEmpty()) {
+                        PluginButton(
+                            text = "新对话",
+                            onClick = { controller.clearHistory() },
+                            variant = PluginButtonVariant.GHOST,
+                            enabled = !uiState.isStreaming,
+                        )
                     }
                 }
+                Divider(color = t.border, thickness = 1.dp)
+                PluginAsyncProgressLine(busy = uiState.isStreaming)
             }
 
-            // 2. 可折叠配置栏
+            // 2. 可折叠端点配置面板
             if (configExpanded) {
                 ConfigPanelCard(
                     baseUrl = baseUrlInput,
@@ -202,9 +191,6 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                     includeCampusContext = uiState.config.includeCampusContext,
                     onToggleCampusContext = { enabled -> controller.setIncludeCampusContext(enabled) },
                     hasSavedCredential = uiState.config.hasCredential,
-                    borderColor = borderColor,
-                    mutedColor = mutedColor,
-                    subtleSurface = subtleSurface,
                     onApplyPreset = { preset ->
                         baseUrlInput = preset.baseUrl
                         modelInput = preset.defaultModel
@@ -238,52 +224,28 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                 )
             }
 
-            // 3. 提示 / 错误横幅
+            // 3. 状态提示横幅
             val banner = uiState.bannerMessage
             if (!banner.isNullOrBlank()) {
-                val bannerBg = if (uiState.bannerIsError) {
-                    colors.error.copy(alpha = if (isLight) 0.10f else 0.18f)
-                } else {
-                    colors.primary.copy(alpha = if (isLight) 0.08f else 0.16f)
-                }
-                val bannerBorder = if (uiState.bannerIsError) {
-                    colors.error.copy(alpha = 0.40f)
-                } else {
-                    colors.primary.copy(alpha = 0.30f)
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(bannerBg, RoundedCornerShape(8.dp))
-                        .border(1.dp, bannerBorder, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = banner,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.body2,
-                        color = if (uiState.bannerIsError) colors.error else colors.onSurface,
-                    )
-                    TextButton(onClick = { controller.dismissBanner() }) {
-                        Text("关闭", fontSize = 12.sp)
-                    }
-                }
+                PluginBanner(
+                    message = banner,
+                    isError = uiState.bannerIsError,
+                    onDismiss = { controller.dismissBanner() },
+                )
             }
 
-            // 4. 多轮对话主体区域
+            // 4. 嵌入式对话画布
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(subtleSurface, RoundedCornerShape(10.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(t.subtleSurface, RoundedCornerShape(12.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(12.dp)),
             ) {
                 if (uiState.messages.isEmpty()) {
                     EmptyChatWelcome(
                         includeCampusContext = uiState.config.includeCampusContext,
-                        mutedColor = mutedColor,
-                        borderColor = borderColor,
                         onSelectPrompt = { prompt ->
                             draftPrompt = ""
                             controller.sendMessage(prompt)
@@ -298,7 +260,7 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(14.dp),
+                        contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         itemsIndexed(
@@ -312,8 +274,6 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                                 isLastAssistant = isLastAssistant,
                                 isStreamingGlobal = uiState.isStreaming,
                                 isCopied = copiedMessageId == message.id,
-                                borderColor = borderColor,
-                                mutedColor = mutedColor,
                                 onCopy = {
                                     if (copyToClipboard(message.content)) {
                                         copiedMessageId = message.id
@@ -326,32 +286,29 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                 }
             }
 
-            // 5. 快捷提问条 + 底部输入框与发送/停止按钮
+            // 5. 快捷提问条 + 圆角输入区
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.surface, RoundedCornerShape(10.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                    .padding(10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "快捷提问：",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
+                        text = "快捷提问",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = t.textMuted,
                     )
                     for (prompt in AiAssistantController.QUICK_STARTER_PROMPTS) {
-                        QuickPromptChip(
+                        PluginChip(
                             label = prompt,
+                            selected = false,
                             enabled = !uiState.isStreaming,
-                            borderColor = borderColor,
                             onClick = {
                                 draftPrompt = ""
                                 controller.sendMessage(prompt)
@@ -360,83 +317,121 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(
-                        value = draftPrompt,
-                        onValueChange = { draftPrompt = it },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp, max = 120.dp)
-                            .onPreviewKeyEvent { event ->
-                                if (
-                                    event.type == KeyEventType.KeyDown &&
-                                    event.key == Key.Enter &&
-                                    (event.isCtrlPressed || event.isMetaPressed) &&
-                                    !uiState.isStreaming &&
-                                    draftPrompt.isNotBlank()
-                                ) {
-                                    val toSend = draftPrompt
-                                    draftPrompt = ""
-                                    controller.sendMessage(toSend)
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                        placeholder = {
-                            Text(
-                                text = "输入问题，按 Ctrl+Enter 发送（例：今天下午几点在哪上课？）",
-                                style = MaterialTheme.typography.body2,
-                            )
-                        },
-                        maxLines = 4,
-                    )
-
-                    if (uiState.isStreaming) {
-                        Button(
-                            onClick = { controller.stopGeneration() },
-                            colors = ButtonDefaults.buttonColors(
-                                backgroundColor = colors.error,
-                                contentColor = colors.onError,
-                            ),
-                            modifier = Modifier.height(52.dp),
-                        ) {
-                            Text("停止生成")
+                AiChatComposer(
+                    value = draftPrompt,
+                    onValueChange = { draftPrompt = it },
+                    placeholder = "输入问题，按 Enter 或 Ctrl+Enter 发送（Shift+Enter 换行）",
+                    isStreaming = uiState.isStreaming,
+                    onSend = {
+                        val toSend = draftPrompt.trim()
+                        if (toSend.isNotEmpty() && !uiState.isStreaming) {
+                            draftPrompt = ""
+                            controller.sendMessage(toSend)
                         }
-                    } else {
-                        Button(
-                            onClick = {
-                                val toSend = draftPrompt.trim()
-                                if (toSend.isNotEmpty()) {
-                                    draftPrompt = ""
-                                    controller.sendMessage(toSend)
-                                }
-                            },
-                            enabled = draftPrompt.isNotBlank(),
-                            modifier = Modifier.height(52.dp),
-                        ) {
-                            Text("发送")
-                        }
-                    }
-                }
+                    },
+                    onStop = { controller.stopGeneration() },
+                )
             }
         }
 
-        // 6. 上下文预览弹窗（面板内模态层，确保离屏渲染与桌面窗口一致稳定）
+        // 6. 上下文预览弹窗
         val previewSnapshot = uiState.contextPreview
         if (showContextPreview && previewSnapshot != null) {
             ContextPreviewOverlay(
                 snapshot = previewSnapshot,
                 includeCampusContext = uiState.config.includeCampusContext,
-                borderColor = borderColor,
-                mutedColor = mutedColor,
                 onToggleContext = { enabled -> controller.setIncludeCampusContext(enabled) },
                 onRefresh = { controller.refreshContextPreview() },
                 onClose = { showContextPreview = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiChatComposer(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    isStreaming: Boolean,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val t = pluginUiTokens()
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val stroke = if (focused) t.primary else t.border
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(t.card, shape)
+            .border(1.dp, stroke, shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 34.dp, max = 108.dp)
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    fontSize = 13.sp,
+                    color = t.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                textStyle = TextStyle(
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = t.textPrimary,
+                    fontFamily = MaterialTheme.typography.body1.fontFamily,
+                ),
+                cursorBrush = SolidColor(t.primary),
+                maxLines = 4,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused }
+                    .onPreviewKeyEvent { event ->
+                        val isEnterSubmit = event.type == KeyEventType.KeyDown &&
+                            event.key == Key.Enter &&
+                            ((event.isCtrlPressed || event.isMetaPressed) || !event.isShiftPressed)
+                        if (isEnterSubmit) {
+                            if (!isStreaming && value.isNotBlank()) {
+                                onSend()
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    },
+            )
+        }
+
+        if (isStreaming) {
+            PluginButton(
+                text = "停止生成",
+                onClick = onStop,
+                variant = PluginButtonVariant.DANGER_OUTLINE,
+                height = 34.dp,
+            )
+        } else {
+            PluginButton(
+                text = "发送",
+                onClick = onSend,
+                variant = PluginButtonVariant.PRIMARY,
+                enabled = value.isNotBlank(),
+                height = 34.dp,
             )
         }
     }
@@ -455,56 +450,38 @@ private fun ConfigPanelCard(
     includeCampusContext: Boolean,
     onToggleCampusContext: (Boolean) -> Unit,
     hasSavedCredential: Boolean,
-    borderColor: Color,
-    mutedColor: Color,
-    subtleSurface: Color,
-    onApplyPreset: (com.stupidtree.hita.desktop.ai.model.AiProviderPreset) -> Unit,
+    onApplyPreset: (AiProviderPreset) -> Unit,
     onSave: () -> Unit,
     onPreviewContext: () -> Unit,
     onClearCredential: () -> Unit,
     onClearAll: () -> Unit,
 ) {
-    val colors = MaterialTheme.colors
+    val t = pluginUiTokens()
+    val shape = RoundedCornerShape(10.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surface, RoundedCornerShape(10.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clip(shape)
+            .background(t.card, shape)
+            .border(1.dp, t.border, shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 预设快捷切换
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("服务预设：", style = MaterialTheme.typography.caption, color = mutedColor)
+            Text("服务预设：", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = t.textSecondary)
             for (preset in AiEndpointConfig.PRESETS) {
                 val active = baseUrl.trim().trimEnd('/').equals(preset.baseUrl, ignoreCase = true)
-                Box(
-                    modifier = Modifier
-                        .background(
-                            if (active) colors.primary.copy(alpha = 0.14f) else subtleSurface,
-                            RoundedCornerShape(6.dp),
-                        )
-                        .border(
-                            1.dp,
-                            if (active) colors.primary.copy(alpha = 0.55f) else borderColor,
-                            RoundedCornerShape(6.dp),
-                        )
-                        .clickable { onApplyPreset(preset) }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = preset.label,
-                        style = MaterialTheme.typography.caption,
-                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (active) colors.primary else colors.onSurface,
-                    )
-                }
+                PluginChip(
+                    label = preset.label,
+                    selected = active,
+                    onClick = { onApplyPreset(preset) },
+                )
             }
         }
 
@@ -512,50 +489,59 @@ private fun ConfigPanelCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OutlinedTextField(
+            PluginTextField(
                 value = baseUrl,
                 onValueChange = onBaseUrlChange,
-                label = { Text("Base URL（兼容 /chat/completions）") },
-                singleLine = true,
+                placeholder = "https://api.openai.com/v1",
+                label = "服务地址（兼容 /chat/completions）",
                 modifier = Modifier.weight(1.4f),
+                height = 36.dp,
             )
-            OutlinedTextField(
+            PluginTextField(
                 value = model,
                 onValueChange = onModelChange,
-                label = { Text("模型名称") },
-                singleLine = true,
+                placeholder = "gpt-4o-mini",
+                label = "模型名称",
                 modifier = Modifier.weight(1f),
+                height = 36.dp,
             )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            PluginTextField(
                 value = credential,
                 onValueChange = onCredentialChange,
-                label = { Text("API 凭据（仅保存在插件受限目录，本地 Ollama 可留空）") },
-                singleLine = true,
+                placeholder = "本地 Ollama 可留空",
+                label = "API 凭据（仅保存在本地插件目录）",
                 visualTransformation = if (credentialVisible) {
                     VisualTransformation.None
                 } else {
                     PasswordVisualTransformation()
                 },
                 modifier = Modifier.weight(1f),
+                height = 36.dp,
             )
-            TextButton(onClick = onToggleCredentialVisible) {
-                Text(if (credentialVisible) "隐藏" else "显示", fontSize = 12.sp)
-            }
+            PluginButton(
+                text = if (credentialVisible) "隐藏" else "显示",
+                onClick = onToggleCredentialVisible,
+                variant = PluginButtonVariant.OUTLINE,
+                height = 36.dp,
+            )
             if (hasSavedCredential || credential.isNotBlank()) {
-                TextButton(onClick = onClearCredential) {
-                    Text("清除凭据", fontSize = 12.sp, color = colors.error)
-                }
+                PluginButton(
+                    text = "清除凭据",
+                    onClick = onClearCredential,
+                    variant = PluginButtonVariant.DANGER_OUTLINE,
+                    height = 36.dp,
+                )
             }
         }
 
-        Divider(color = borderColor)
+        Divider(color = t.border, thickness = 1.dp)
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -565,22 +551,29 @@ private fun ConfigPanelCard(
             Switch(
                 checked = includeCampusContext,
                 onCheckedChange = onToggleCampusContext,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = t.primary,
+                    checkedTrackColor = t.primary.copy(alpha = 0.4f),
+                ),
             )
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "附带本地课表与今日日程 / DDL 上下文",
-                    style = MaterialTheme.typography.body2,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
+                    color = t.textPrimary,
                 )
                 Text(
-                    text = "开启后仅发送今日/本周课程与插件 DDL 摘要，可随时预览发送内容",
-                    style = MaterialTheme.typography.caption,
-                    color = mutedColor,
+                    text = "开启后仅发送今日/本周课程与待办摘要，发送前可随时预览内容",
+                    fontSize = 12.sp,
+                    color = t.textMuted,
                 )
             }
-            TextButton(onClick = onPreviewContext) {
-                Text("查看预览", fontSize = 12.sp)
-            }
+            PluginButton(
+                text = "查看预览",
+                onClick = onPreviewContext,
+                variant = PluginButtonVariant.GHOST,
+            )
         }
 
         Row(
@@ -588,16 +581,17 @@ private fun ConfigPanelCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(onClick = onSave) {
-                Text("保存配置")
-            }
+            PluginButton(
+                text = "保存配置",
+                onClick = onSave,
+                variant = PluginButtonVariant.PRIMARY,
+            )
             Spacer(modifier = Modifier.weight(1f))
-            OutlinedButton(
+            PluginButton(
+                text = "清除配置与历史",
                 onClick = onClearAll,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
-            ) {
-                Text("清除配置与历史", fontSize = 12.sp)
-            }
+                variant = PluginButtonVariant.DANGER_OUTLINE,
+            )
         }
     }
 }
@@ -605,12 +599,10 @@ private fun ConfigPanelCard(
 @Composable
 private fun EmptyChatWelcome(
     includeCampusContext: Boolean,
-    mutedColor: Color,
-    borderColor: Color,
     onSelectPrompt: (String) -> Unit,
     onEnableContextAndPreview: () -> Unit,
 ) {
-    val colors = MaterialTheme.colors
+    val t = pluginUiTokens()
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -620,23 +612,26 @@ private fun EmptyChatWelcome(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            text = "OH-MY-HITA 桌面 AI 助手",
-            style = MaterialTheme.typography.h6,
+            text = "开始你的学习与日程对话",
+            fontSize = 17.sp,
             fontWeight = FontWeight.SemiBold,
-            color = colors.onSurface,
+            color = t.textPrimary,
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "支持 OpenAI / DeepSeek / Moonshot / Ollama 本地兼容接口，按需结合本地课表与今日日程回答学习规划问题。",
-            style = MaterialTheme.typography.body2,
-            color = mutedColor,
+            text = "支持 OpenAI / DeepSeek / Moonshot / 本地 Ollama 接口，可按需结合本地课表与日程回答规划问题。",
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            color = t.textSecondary,
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (!includeCampusContext) {
-            OutlinedButton(onClick = onEnableContextAndPreview) {
-                Text("开启课表与日程上下文并预览")
-            }
+            PluginButton(
+                text = "开启课表与日程上下文并预览",
+                onClick = onEnableContextAndPreview,
+                variant = PluginButtonVariant.OUTLINE,
+            )
             Spacer(modifier = Modifier.height(14.dp))
         }
 
@@ -646,30 +641,40 @@ private fun EmptyChatWelcome(
         ) {
             Text(
                 text = "试试这样问：",
-                style = MaterialTheme.typography.caption,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = mutedColor,
+                color = t.textMuted,
             )
             for (prompt in AiAssistantController.QUICK_STARTER_PROMPTS) {
+                val interaction = remember(prompt) { MutableInteractionSource() }
+                val hovered by interaction.collectIsHoveredAsState()
+                val shape = RoundedCornerShape(10.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.surface, RoundedCornerShape(8.dp))
-                        .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                        .clickable { onSelectPrompt(prompt) }
+                        .clip(shape)
+                        .background(if (hovered) t.hoverSurface else t.card, shape)
+                        .border(1.dp, if (hovered) t.borderStrong else t.border, shape)
+                        .hoverable(interaction)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = { onSelectPrompt(prompt) },
+                        )
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = prompt,
-                        style = MaterialTheme.typography.body2,
-                        color = colors.onSurface,
+                        fontSize = 13.sp,
+                        color = t.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "发送 →",
-                        style = MaterialTheme.typography.caption,
-                        color = colors.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = t.primary,
                     )
                 }
             }
@@ -683,28 +688,26 @@ private fun ChatMessageBubble(
     isLastAssistant: Boolean,
     isStreamingGlobal: Boolean,
     isCopied: Boolean,
-    borderColor: Color,
-    mutedColor: Color,
     onCopy: () -> Unit,
     onRegenerate: () -> Unit,
 ) {
-    val colors = MaterialTheme.colors
-    val isLight = colors.isLight
+    val t = pluginUiTokens()
     val isUser = message.role == ChatRole.USER
 
     val bubbleBg = when {
-        message.isError -> colors.error.copy(alpha = if (isLight) 0.10f else 0.18f)
-        isUser -> colors.primary.copy(alpha = if (isLight) 0.12f else 0.24f)
-        else -> colors.surface
+        message.isError -> t.dangerBg
+        isUser -> t.selectedSurface
+        else -> t.card
     }
     val bubbleBorder = when {
-        message.isError -> colors.error.copy(alpha = 0.42f)
-        isUser -> colors.primary.copy(alpha = 0.32f)
-        else -> borderColor
+        message.isError -> t.dangerText.copy(alpha = 0.35f)
+        isUser -> t.primaryBorder
+        else -> t.border
     }
     val timeLabel = remember(message.createdAtMillis) {
         MSG_TIME_FMT.format(Instant.ofEpochMilli(message.createdAtMillis).atZone(ZoneId.systemDefault()))
     }
+    val bubbleShape = RoundedCornerShape(12.dp)
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -712,10 +715,11 @@ private fun ChatMessageBubble(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(min = 180.dp, max = if (isUser) 620.dp else 720.dp)
-                .background(bubbleBg, RoundedCornerShape(10.dp))
-                .border(1.dp, bubbleBorder, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .widthIn(min = 160.dp, max = if (isUser) 600.dp else 720.dp)
+                .clip(bubbleShape)
+                .background(bubbleBg, bubbleShape)
+                .border(1.dp, bubbleBorder, bubbleShape)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -724,44 +728,53 @@ private fun ChatMessageBubble(
             ) {
                 Text(
                     text = if (isUser) "你" else "AI 助手",
-                    style = MaterialTheme.typography.caption,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isUser) colors.primary else colors.onSurface,
+                    color = if (isUser) t.primary else t.textPrimary,
                 )
                 Text(
                     text = timeLabel,
-                    style = MaterialTheme.typography.caption,
-                    color = mutedColor,
+                    fontSize = 11.sp,
+                    color = t.textMuted,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                 )
                 if (isUser && message.contextAttached) {
-                    StatusBadge(
+                    PluginBadge(
                         text = "含日程上下文",
-                        bg = colors.secondary.copy(alpha = if (isLight) 0.12f else 0.22f),
-                        fg = colors.secondary,
+                        bg = t.successBg,
+                        fg = t.successText,
                     )
                 }
                 if (message.isStreaming) {
-                    StatusBadge(
+                    PluginBadge(
                         text = "生成中…",
-                        bg = colors.primary.copy(alpha = if (isLight) 0.12f else 0.22f),
-                        fg = colors.primary,
+                        bg = t.infoBg,
+                        fg = t.infoText,
                     )
                 }
             }
 
             if (message.isStreaming && message.content.isBlank()) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = t.primary,
+                    backgroundColor = t.primary.copy(alpha = 0.12f),
+                )
             } else {
                 SelectionContainer {
                     Text(
                         text = message.content,
-                        style = MaterialTheme.typography.body2,
-                        color = if (message.isError) colors.error else colors.onSurface,
-                        lineHeight = 20.sp,
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
+                        color = if (message.isError) t.dangerText else t.textPrimary,
                     )
                 }
                 if (message.isStreaming) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(2.dp))
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.dp),
+                        color = t.primary,
+                        backgroundColor = t.primary.copy(alpha = 0.12f),
+                    )
                 }
             }
 
@@ -770,19 +783,19 @@ private fun ChatMessageBubble(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
+                    PluginButton(
+                        text = if (isCopied) "已复制" else "复制",
                         onClick = onCopy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(if (isCopied) "已复制" else "复制", fontSize = 11.sp)
-                    }
+                        variant = PluginButtonVariant.GHOST,
+                        height = 26.dp,
+                    )
                     if (isLastAssistant && !isStreamingGlobal) {
-                        TextButton(
+                        PluginButton(
+                            text = "重新生成",
                             onClick = onRegenerate,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text("重新生成", fontSize = 11.sp)
-                        }
+                            variant = PluginButtonVariant.GHOST,
+                            height = 26.dp,
+                        )
                     }
                 }
             }
@@ -794,13 +807,12 @@ private fun ChatMessageBubble(
 private fun ContextPreviewOverlay(
     snapshot: CampusContextSnapshot,
     includeCampusContext: Boolean,
-    borderColor: Color,
-    mutedColor: Color,
     onToggleContext: (Boolean) -> Unit,
     onRefresh: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = MaterialTheme.colors
+    val t = pluginUiTokens()
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -814,8 +826,9 @@ private fun ContextPreviewOverlay(
                 .widthIn(max = 680.dp)
                 .fillMaxWidth()
                 .fillMaxHeight(0.82f)
-                .background(colors.surface, RoundedCornerShape(12.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                .clip(shape)
+                .background(t.elevated, shape)
+                .border(1.dp, t.border, shape)
                 .clickable(enabled = false) {}
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -824,24 +837,28 @@ private fun ContextPreviewOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "将发送的本地上下文预览",
-                        style = MaterialTheme.typography.h6,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = t.textPrimary,
                     )
                     Text(
                         text = "${snapshot.sourceNote} · 今日课程 ${snapshot.todayCourses.size} 节 · 未来课程 ${snapshot.upcomingWeekCourses.size} 节 · 待办 DDL ${snapshot.activeAgendaCount} 条",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
+                        fontSize = 12.sp,
+                        color = t.textMuted,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
-                TextButton(onClick = onClose) {
-                    Text("关闭")
-                }
+                PluginButton(
+                    text = "关闭",
+                    onClick = onClose,
+                    variant = PluginButtonVariant.GHOST,
+                )
             }
 
-            Divider(color = borderColor)
+            Divider(color = t.border, thickness = 1.dp)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -851,92 +868,52 @@ private fun ContextPreviewOverlay(
                 Switch(
                     checked = includeCampusContext,
                     onCheckedChange = onToggleContext,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = t.primary,
+                        checkedTrackColor = t.primary.copy(alpha = 0.4f),
+                    ),
                 )
                 Text(
                     text = if (includeCampusContext) "当前状态：发送消息时自动附带以下摘要" else "当前状态：已关闭（不会发送以下内容）",
-                    style = MaterialTheme.typography.body2,
+                    fontSize = 13.sp,
+                    color = t.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(
+                PluginButton(
+                    text = "刷新快照",
                     onClick = onRefresh,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text("刷新快照", fontSize = 12.sp)
-                }
+                    variant = PluginButtonVariant.OUTLINE,
+                )
             }
 
+            val previewShape = RoundedCornerShape(8.dp)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .background(colors.onSurface.copy(alpha = 0.04f), RoundedCornerShape(8.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+                    .clip(previewShape)
+                    .background(t.subtleSurface, previewShape)
+                    .border(1.dp, t.border, previewShape)
                     .verticalScroll(rememberScrollState())
                     .padding(12.dp),
             ) {
                 SelectionContainer {
                     Text(
                         text = snapshot.renderedPromptBlock,
-                        style = MaterialTheme.typography.body2.copy(fontFamily = FontFamily.Monospace),
                         fontSize = 12.sp,
-                        lineHeight = 18.sp,
-                        color = colors.onSurface,
+                        lineHeight = 19.sp,
+                        color = t.textPrimary,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
             }
 
             Text(
                 text = "隐私承诺：仅附带上述可见文本，不包含你的账号密码、Cookie 或 API 凭据。",
-                style = MaterialTheme.typography.caption,
-                color = mutedColor,
+                fontSize = 12.sp,
+                color = t.textMuted,
             )
         }
-    }
-}
-
-@Composable
-private fun QuickPromptChip(
-    label: String,
-    enabled: Boolean,
-    borderColor: Color,
-    onClick: () -> Unit,
-) {
-    val colors = MaterialTheme.colors
-    Box(
-        modifier = Modifier
-            .background(colors.primary.copy(alpha = if (enabled) 0.08f else 0.04f), RoundedCornerShape(14.dp))
-            .border(1.dp, if (enabled) colors.primary.copy(alpha = 0.30f) else borderColor, RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.caption,
-            color = if (enabled) colors.primary else colors.onSurface.copy(alpha = 0.45f),
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun StatusBadge(
-    text: String,
-    bg: Color,
-    fg: Color,
-) {
-    Box(
-        modifier = Modifier
-            .background(bg, RoundedCornerShape(6.dp))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.caption,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-        )
     }
 }
 

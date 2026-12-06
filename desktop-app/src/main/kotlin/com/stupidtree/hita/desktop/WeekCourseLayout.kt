@@ -104,3 +104,115 @@ private fun packColumns(cards: List<WeekCourseCard>): List<WeekCourseCard> {
     finishGroup()
     return output
 }
+
+internal data class TimetableBreakBand(
+    val startMinute: Int,
+    val endMinute: Int,
+    val topDp: Float,
+    val heightDp: Float,
+    val label: String,
+)
+
+internal class TimetableDisplayAxis(
+    val startMinute: Int,
+    val endMinute: Int,
+    val scale: Float,
+    val totalHeightDp: Float,
+    val breakBands: List<TimetableBreakBand>,
+    private val segments: List<AxisSegment>,
+) {
+    internal data class AxisSegment(
+        val startMinute: Double,
+        val endMinute: Double,
+        val startDp: Float,
+        val endDp: Float,
+    )
+
+    fun minuteToDp(minute: Double): Float {
+        val clamped = minute.coerceIn(startMinute.toDouble(), endMinute.toDouble())
+        for (seg in segments) {
+            if (clamped <= seg.endMinute || seg === segments.last()) {
+                val spanMin = (seg.endMinute - seg.startMinute).coerceAtLeast(1e-6)
+                val frac = ((clamped - seg.startMinute) / spanMin).toFloat().coerceIn(0f, 1f)
+                return seg.startDp + frac * (seg.endDp - seg.startDp)
+            }
+        }
+        return ((clamped - startMinute) * scale).toFloat()
+    }
+
+    fun rangeHeightDp(fromMinute: Double, toMinute: Double): Float =
+        (minuteToDp(toMinute) - minuteToDp(fromMinute)).coerceAtLeast(0f)
+}
+
+/**
+ * 构建课表垂直展示轴：仅对超过 [minGapMinutes] 且无课程卡片重叠的空隙（如午休、晚饭时段）
+ * 压缩为 [breakHeightDp] 高度的分隔条，使 1–12 节完整课表可在桌面窗口中一屏紧凑呈现。
+ */
+internal fun buildTimetableDisplayAxis(
+    layout: WeekCourseLayout,
+    scale: Float = 1.12f,
+    minGapMinutes: Int = 35,
+    breakHeightDp: Float = 22f,
+): TimetableDisplayAxis {
+    val sortedPeriods = layout.periods.sortedBy { it.startMinute }
+    val allCards = layout.cardsByDay.values.flatten()
+    val compressedGaps = buildList {
+        for (i in 0 until sortedPeriods.size - 1) {
+            val prevEnd = sortedPeriods[i].endMinute
+            val nextStart = sortedPeriods[i + 1].startMinute
+            if (nextStart - prevEnd > minGapMinutes &&
+                prevEnd >= layout.startMinute &&
+                nextStart <= layout.endMinute &&
+                allCards.none { card -> card.startMinute < nextStart && card.endMinute > prevEnd }
+            ) {
+                add(prevEnd to nextStart)
+            }
+        }
+    }
+
+    val segments = mutableListOf<TimetableDisplayAxis.AxisSegment>()
+    val breakBands = mutableListOf<TimetableBreakBand>()
+    var cursorMin = layout.startMinute.toDouble()
+    var cursorDp = 0f
+
+    for ((gapStart, gapEnd) in compressedGaps) {
+        if (gapStart > cursorMin) {
+            val endDp = cursorDp + ((gapStart - cursorMin) * scale).toFloat()
+            segments += TimetableDisplayAxis.AxisSegment(cursorMin, gapStart.toDouble(), cursorDp, endDp)
+            cursorDp = endDp
+        }
+        val label = when {
+            gapStart in 660..870 -> "午休"
+            gapStart >= 990 -> "晚间"
+            else -> "休息"
+        }
+        val bandEndDp = cursorDp + breakHeightDp
+        segments += TimetableDisplayAxis.AxisSegment(gapStart.toDouble(), gapEnd.toDouble(), cursorDp, bandEndDp)
+        breakBands += TimetableBreakBand(gapStart, gapEnd, cursorDp, breakHeightDp, label)
+        cursorMin = gapEnd.toDouble()
+        cursorDp = bandEndDp
+    }
+
+    if (layout.endMinute > cursorMin) {
+        val endDp = cursorDp + ((layout.endMinute - cursorMin) * scale).toFloat()
+        segments += TimetableDisplayAxis.AxisSegment(cursorMin, layout.endMinute.toDouble(), cursorDp, endDp)
+        cursorDp = endDp
+    }
+    if (segments.isEmpty()) {
+        segments += TimetableDisplayAxis.AxisSegment(
+            layout.startMinute.toDouble(),
+            layout.startMinute.toDouble(),
+            0f,
+            0f,
+        )
+    }
+
+    return TimetableDisplayAxis(
+        startMinute = layout.startMinute,
+        endMinute = layout.endMinute,
+        scale = scale,
+        totalHeightDp = cursorDp.coerceAtLeast(1f),
+        breakBands = breakBands,
+        segments = segments,
+    )
+}

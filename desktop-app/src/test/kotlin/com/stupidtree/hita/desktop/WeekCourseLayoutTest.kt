@@ -116,5 +116,44 @@ class WeekCourseLayoutTest {
         }
     }
 
+    @Test fun displayAxisCompressesOnlyUnoccupiedGapsOver35Minutes() {
+        val linearLayout = layout(listOf(event("a", time(0, 8), time(0, 8, 50))))
+        val linearAxis = buildTimetableDisplayAxis(linearLayout, scale = 1.12f)
+        assertTrue(linearAxis.breakBands.isEmpty())
+        assertEquals(60f * 1.12f, linearAxis.minuteToDp(540.0), 0.01f)
+
+        val hitszPeriods = listOf(
+            TimePeriodDto(8, 0, 8, 50),
+            TimePeriodDto(8, 55, 9, 45),
+            TimePeriodDto(10, 5, 10, 55),
+            TimePeriodDto(11, 0, 11, 50),
+            TimePeriodDto(14, 0, 14, 50),
+            TimePeriodDto(14, 55, 15, 45),
+            TimePeriodDto(16, 0, 16, 50),
+            TimePeriodDto(18, 45, 19, 35),
+        )
+        val week = weekWindowAt(time(0, 8), zone)
+        val freeBreakLayout = buildWeekCourseLayout(
+            listOf(event("morning", time(0, 8), time(0, 9, 45))),
+            hitszPeriods,
+            week,
+            zone,
+        )
+        val compressedAxis = buildTimetableDisplayAxis(freeBreakLayout, scale = 1.12f)
+        assertEquals(listOf("午休", "晚间"), compressedAxis.breakBands.map { it.label })
+        assertEquals(22f, compressedAxis.rangeHeightDp(710.0, 840.0), 0.01f)
+        assertEquals(22f, compressedAxis.rangeHeightDp(1010.0, 1125.0), 0.01f)
+
+        // 若有日程跨越午休时段，午休不被压缩，仅压缩无遮挡的晚间休息。
+        val noonBusyLayout = buildWeekCourseLayout(
+            listOf(event("noon-meeting", time(1, 12, 0), time(1, 13, 30))),
+            hitszPeriods,
+            week,
+            zone,
+        )
+        val noonBusyAxis = buildTimetableDisplayAxis(noonBusyLayout, scale = 1.12f)
+        assertEquals(listOf("晚间"), noonBusyAxis.breakBands.map { it.label })
+    }
+
     private fun recentlyEnded() = event("outside", time(-1, 8), time(-1, 9))
 }

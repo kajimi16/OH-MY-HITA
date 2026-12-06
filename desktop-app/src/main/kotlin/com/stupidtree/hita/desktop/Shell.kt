@@ -33,17 +33,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.Icon
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.SnackbarHostState
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,16 +53,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.api.dto.EventDto
 import com.stupidtree.hita.api.dto.TimetableDefaults
-import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 import com.stupidtree.hita.desktop.data.DesktopConfig
@@ -158,13 +163,19 @@ internal fun Shell(
     writeConsentSummary: String = DesktopWriteConsentService.RISK_DISCLAIMER_ZH,
     onAcceptWriteConsent: () -> Unit = {},
     onRevokeWriteConsent: () -> Unit = {},
+    pinnedPanelIds: List<String> = emptyList(),
+    recentPanelIds: List<String> = emptyList(),
+    onPinnedPanelIdsChanged: (List<String>) -> Unit = {},
+    onRecentPanelIdsChanged: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = DesktopDesign.palette
     val tab = selectedTab.takeIf { it in DesktopConfig.VALID_TAB_RANGE } ?: DesktopConfig.DEFAULT_TAB
     var showSettings by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf(DesktopSettingsSection.GENERAL) }
+    var showQuickJump by remember { mutableStateOf(false) }
     var sidebarCollapsedManual by remember { mutableStateOf(false) }
+    var previousNavTarget by remember { mutableStateOf<ShellNavTarget>(ShellNavTarget.Plugins) }
     var installing by remember { mutableStateOf(false) }
     var reloadingId by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
@@ -189,11 +200,42 @@ internal fun Shell(
         }
     }
 
+    LaunchedEffect(shortcutEvent) {
+        when (shortcutEvent?.second) {
+            TimetableShortcutAction.QUICK_JUMP -> showQuickJump = true
+            TimetableShortcutAction.TOGGLE_SIDEBAR -> sidebarCollapsedManual = !sidebarCollapsedManual
+            else -> Unit
+        }
+    }
+
     val activeTarget: ShellNavTarget = when {
         activePanel != null -> ShellNavTarget.PluginPanel(activePanel)
         tab == DesktopConfig.TAB_TODAY -> ShellNavTarget.Today
         tab == DesktopConfig.TAB_TIMETABLE -> ShellNavTarget.Timetable
         else -> ShellNavTarget.Plugins
+    }
+
+    LaunchedEffect(activeTarget) {
+        if (activeTarget !is ShellNavTarget.PluginPanel) {
+            previousNavTarget = activeTarget
+        }
+    }
+
+    fun openPanel(panelId: String, source: ShellNavTarget = activeTarget) {
+        if (source !is ShellNavTarget.PluginPanel) {
+            previousNavTarget = source
+        }
+        onRecentPanelIdsChanged(recordRecentPanelId(recentPanelIds, panelId))
+        onPanelSelected(panelId)
+    }
+
+    fun togglePinPanel(panelId: String) {
+        val next = if (panelId in pinnedPanelIds) {
+            pinnedPanelIds.filterNot { it == panelId }
+        } else {
+            (listOf(panelId) + pinnedPanelIds).take(DesktopConfig.MAX_PINNED_PANEL_IDS)
+        }
+        onPinnedPanelIdsChanged(next)
     }
 
     fun installFrom(file: File) {
@@ -282,28 +324,41 @@ internal fun Shell(
                 compactPinMode = true,
                 onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
                 onToggleCompactPin = onToggleCompactPin,
+                onOpenPlugin = { pluginId ->
+                    val targetPanelId = pluginPanels.firstOrNull { it.pluginId == pluginId }?.entry?.id
+                    if (targetPanelId != null) {
+                        openPanel(targetPanelId, source = ShellNavTarget.Today)
+                    } else {
+                        onTabSelected(DesktopConfig.TAB_PLUGINS)
+                    }
+                },
             )
         }
         return
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(palette.canvas)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(palette.sidebar)) {
         val narrowWindow = maxWidth < 760.dp
         val railOnly = narrowWindow || sidebarCollapsedManual
-        val sidebarWidth = if (railOnly) 66.dp else 218.dp
-        val contentPadding = if (narrowWindow) 14.dp else 22.dp
+        val sidebarWidth = if (railOnly) 56.dp else 224.dp
+        val contentPadding = if (narrowWindow) 14.dp else 20.dp
+        val sheetShape = RoundedCornerShape(12.dp)
 
         Row(modifier = Modifier.fillMaxSize()) {
-            // 左侧导航栏
+            // 左侧导航栏（外框同色，衬托右侧单一内嵌工作区画布）
             DesktopSidebar(
                 width = sidebarWidth,
                 collapsed = railOnly,
                 activeTarget = activeTarget,
                 installedCount = installed.size,
                 pluginPanels = pluginPanels,
+                pinnedPanelIds = pinnedPanelIds,
+                recentPanelIds = recentPanelIds,
                 themeMode = themeMode,
                 alwaysOnTop = alwaysOnTop,
+                shortcutBindings = shortcutBindings,
                 onToggleCollapse = { sidebarCollapsedManual = !sidebarCollapsedManual },
+                onOpenQuickJump = { showQuickJump = true },
                 onSelectToday = {
                     onPanelSelected(null)
                     onTabSelected(DesktopConfig.TAB_TODAY)
@@ -316,7 +371,8 @@ internal fun Shell(
                     onPanelSelected(null)
                     onTabSelected(DesktopConfig.TAB_PLUGINS)
                 },
-                onSelectPanel = { panelId -> onPanelSelected(panelId) },
+                onSelectPanel = { panelId -> openPanel(panelId) },
+                onTogglePinPanel = { panelId -> togglePinPanel(panelId) },
                 onToggleTheme = {
                     onThemeModeChanged(if (themeMode.isDark) DesktopThemeMode.LIGHT else DesktopThemeMode.DARK)
                 },
@@ -327,182 +383,313 @@ internal fun Shell(
                 },
             )
 
-            // 右侧主画布与底栏状态条
-            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            // 右侧单一内嵌圆角工作区画布 + 26.dp 极细状态条
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
+                    .clip(sheetShape)
+                    .background(palette.canvas, sheetShape)
+                    .border(1.dp, palette.border, sheetShape),
+            ) {
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = contentPadding, vertical = 18.dp),
+                        .fillMaxWidth(),
                 ) {
                     when {
-                        activePanel != null -> Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                DesktopMonogramBadge(
-                                    label = activePanel.entry.title,
-                                    seed = activePanel.pluginId,
-                                    size = 34.dp,
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
+                        activePanel != null -> {
+                            val backLabel: String
+                            val backTab: Int
+                            when (previousNavTarget) {
+                                is ShellNavTarget.Today -> {
+                                    backLabel = "返回今日日程"
+                                    backTab = DesktopConfig.TAB_TODAY
+                                }
+                                is ShellNavTarget.Timetable -> {
+                                    backLabel = "返回学期课表"
+                                    backTab = DesktopConfig.TAB_TIMETABLE
+                                }
+                                else -> {
+                                    backLabel = "返回插件中心"
+                                    backTab = DesktopConfig.TAB_PLUGINS
+                                }
+                            }
+                            val isPinned = activePanel.entry.id in pinnedPanelIds
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                // 单一 46.dp 上下文中控面包屑栏，无嵌套外框
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(46.dp)
+                                        .padding(horizontal = 18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    DesktopIconButton(
+                                        icon = DesktopIcons.ArrowLeft,
+                                        contentDescription = backLabel,
+                                        size = 28.dp,
+                                        onClick = {
+                                            onPanelSelected(null)
+                                            onTabSelected(backTab)
+                                        },
+                                    )
+                                    Text(
+                                        text = "扩展面板",
+                                        fontSize = 13.sp,
+                                        color = palette.textMuted,
+                                    )
+                                    Text(
+                                        text = "/",
+                                        fontSize = 13.sp,
+                                        color = palette.textMuted,
+                                    )
+                                    DesktopMonogramBadge(
+                                        label = activePanel.entry.title,
+                                        seed = activePanel.pluginId,
+                                        size = 22.dp,
+                                    )
                                     Text(
                                         text = activePanel.entry.title,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
-                                    Text(
-                                        text = "${activePanel.pluginName} · ${activePanel.pluginId}",
-                                        fontSize = 12.sp,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                    DesktopIconButton(
+                                        icon = DesktopIcons.Star,
+                                        contentDescription = if (isPinned) "取消置顶到侧边栏" else "置顶到侧边栏",
+                                        active = isPinned,
+                                        size = 28.dp,
+                                        onClick = { togglePinPanel(activePanel.entry.id) },
+                                    )
+                                    DesktopGhostButton(
+                                        text = backLabel,
+                                        onClick = {
+                                            onPanelSelected(null)
+                                            onTabSelected(backTab)
+                                        },
                                     )
                                 }
-                                DesktopSecondaryButton(
-                                    text = "返回插件中心",
-                                    icon = DesktopIcons.ChevronLeft,
-                                    onClick = {
-                                        onPanelSelected(null)
-                                        onTabSelected(DesktopConfig.TAB_PLUGINS)
-                                    },
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(palette.border),
                                 )
-                            }
-                            DesktopCard(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                padding = PaddingValues(14.dp),
-                            ) {
                                 PluginPanelErrorBoundary(
                                     panel = activePanel,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f)
+                                        .padding(horizontal = 18.dp, vertical = 14.dp),
                                 )
                             }
                         }
-                        tab == DesktopConfig.TAB_TODAY -> TodayAgendaPage(
-                            all = timetable,
-                            preferredTimetableId = activeTimetableId,
-                            contributedAgenda = contributedAgenda,
-                            nowMillis = clockMillis,
-                            onJumpToTimetable = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
-                            onJumpToPlugins = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
-                            alwaysOnTop = alwaysOnTop,
-                            compactPinMode = false,
-                            onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
-                            onToggleCompactPin = onToggleCompactPin,
-                        )
-                        tab == DesktopConfig.TAB_TIMETABLE -> TimetablePage(
-                            all = timetable,
-                            preferredId = activeTimetableId,
-                            storeAvailable = store != null,
-                            importing = importing,
-                            saving = savingTimetable,
-                            onSelect = { onActiveTimetableIdChanged(it) },
-                            onUpdate = ::updateTimetable,
-                            onExport = ::exportTimetable,
-                            shortcutBindings = shortcutBindings,
-                            shortcutEvent = shortcutEvent,
-                            onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
-                        )
-                        else -> PluginsPage(
-                            host = host,
-                            installed = installed,
-                            panels = pluginPanels,
-                            pluginsDir = pluginsDir,
-                            startupErrors = startupErrors,
-                            installing = installing,
-                            marketIndexUrl = marketIndexUrl,
-                            onMarketIndexUrlChanged = onMarketIndexUrlChanged,
-                            onPluginsChanged = onPluginsChanged,
-                            snackbar = snackbar,
-                            logger = logger,
-                            onInstallClick = {
-                                pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
-                            },
-                            onOpenPanel = { panelId -> onPanelSelected(panelId) },
-                            reloadingId = reloadingId,
-                            diagnosticsRevision = revision,
-                            onReload = { id ->
-                                if (reloadingId == null && !installing) {
-                                    reloadingId = id
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching { reloadLocalJar(host, pluginsDir, id) }
-                                        }
-                                        reloadingId = null
-                                        onPluginsChanged()
-                                        snackbar.showSnackbar(when {
-                                            result.isSuccess -> "已重载本地 JAR"
-                                            host.isInstalled(id) -> "未能重载，旧版本仍可用。请检查原 JAR 文件或查看开发者诊断。"
-                                            else -> "重载失败且旧版未恢复运行，重启会尝试恢复。"
-                                        })
-                                    }
-                                }
-                            },
-                            onUninstall = { id ->
-                                scope.launch {
-                                    val removed = runCatching { host.uninstall(id) }.getOrDefault(false)
-                                    if (removed) {
-                                        onPluginsChanged()
-                                        snackbar.showSnackbar("已卸载 $id")
+                        tab == DesktopConfig.TAB_TODAY -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = contentPadding, vertical = 16.dp),
+                        ) {
+                            TodayAgendaPage(
+                                all = timetable,
+                                preferredTimetableId = activeTimetableId,
+                                contributedAgenda = contributedAgenda,
+                                nowMillis = clockMillis,
+                                onJumpToTimetable = { onTabSelected(DesktopConfig.TAB_TIMETABLE) },
+                                onJumpToPlugins = { onTabSelected(DesktopConfig.TAB_PLUGINS) },
+                                alwaysOnTop = alwaysOnTop,
+                                compactPinMode = false,
+                                onToggleAlwaysOnTop = { onAlwaysOnTopChanged(!alwaysOnTop) },
+                                onToggleCompactPin = onToggleCompactPin,
+                                onOpenPlugin = { pluginId ->
+                                    val targetPanelId = pluginPanels.firstOrNull { it.pluginId == pluginId }?.entry?.id
+                                    if (targetPanelId != null) {
+                                        openPanel(targetPanelId, source = ShellNavTarget.Today)
                                     } else {
-                                        snackbar.showSnackbar("卸载失败：$id 未安装或已移除")
+                                        onPanelSelected(null)
+                                        onTabSelected(DesktopConfig.TAB_PLUGINS)
                                     }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
+                        tab == DesktopConfig.TAB_TIMETABLE -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = contentPadding, vertical = 16.dp),
+                        ) {
+                            TimetablePage(
+                                all = timetable,
+                                preferredId = activeTimetableId,
+                                storeAvailable = store != null,
+                                importing = importing,
+                                saving = savingTimetable,
+                                onSelect = { onActiveTimetableIdChanged(it) },
+                                onUpdate = ::updateTimetable,
+                                onExport = ::exportTimetable,
+                                shortcutBindings = shortcutBindings,
+                                shortcutEvent = shortcutEvent,
+                                onImportClick = { pickFile("选择课表文件", ".ics", ".json")?.let { importIcs(it) } },
+                            )
+                        }
+                        else -> Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = contentPadding, vertical = 16.dp),
+                        ) {
+                            PluginsPage(
+                                host = host,
+                                installed = installed,
+                                panels = pluginPanels,
+                                pluginsDir = pluginsDir,
+                                startupErrors = startupErrors,
+                                installing = installing,
+                                marketIndexUrl = marketIndexUrl,
+                                onMarketIndexUrlChanged = onMarketIndexUrlChanged,
+                                onPluginsChanged = onPluginsChanged,
+                                snackbar = snackbar,
+                                logger = logger,
+                                onInstallClick = {
+                                    pickFile("选择插件 JAR", ".jar")?.let { installFrom(it) }
+                                },
+                                onOpenPanel = { panelId -> openPanel(panelId, source = ShellNavTarget.Plugins) },
+                                reloadingId = reloadingId,
+                                diagnosticsRevision = revision,
+                                onReload = { id ->
+                                    if (reloadingId == null && !installing) {
+                                        reloadingId = id
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching { reloadLocalJar(host, pluginsDir, id) }
+                                            }
+                                            reloadingId = null
+                                            onPluginsChanged()
+                                            snackbar.showSnackbar(when {
+                                                result.isSuccess -> "已重载本地 JAR"
+                                                host.isInstalled(id) -> "未能重载，旧版本仍可用。请检查原 JAR 文件或查看开发者诊断。"
+                                                else -> "重载失败且旧版未恢复运行，重启会尝试恢复。"
+                                            })
+                                        }
+                                    }
+                                },
+                                onUninstall = { id ->
+                                    scope.launch {
+                                        val removed = runCatching { host.uninstall(id) }.getOrDefault(false)
+                                        if (removed) {
+                                            onPluginsChanged()
+                                            snackbar.showSnackbar("已卸载 $id")
+                                        } else {
+                                            snackbar.showSnackbar("卸载失败：$id 未安装或已移除")
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
 
-                // 底部极细状态栏
+                // 底部 26.dp 极细状态条
+                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(palette.border))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(30.dp)
-                        .background(palette.sidebar)
-                        .border(0.5.dp, palette.border)
-                        .padding(horizontal = 16.dp),
+                        .height(26.dp)
+                        .background(palette.subtleSurface.copy(alpha = 0.6f))
+                        .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val dotColor = if (nextCourse != null) palette.secondary else palette.textMuted
+                    val dotColor = if (nextCourse != null || activePanel != null) palette.successDot else palette.textMuted
                     Box(
                         modifier = Modifier
                             .size(6.dp)
-                            .background(dotColor, androidx.compose.foundation.shape.CircleShape),
+                            .background(dotColor, CircleShape),
                     )
                     Text(
                         text = when {
-                            activePanel != null -> "插件面板 · ${activePanel.pluginName}"
+                            activePanel != null -> if (activePanel.pluginName == activePanel.entry.title) {
+                                "扩展面板 · ${activePanel.entry.title}"
+                            } else {
+                                "${activePanel.pluginName} · ${activePanel.entry.title}"
+                            }
                             tab == DesktopConfig.TAB_TIMETABLE || tab == DesktopConfig.TAB_TODAY ->
                                 nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
-                            else -> "OH-MY-HITA Desktop v${BuildInfo.version} · Desktop API v$DESKTOP_API_VERSION"
+                            else -> "OH-MY-HITA Desktop v${BuildInfo.version} · 已安装 ${installed.size} 个扩展"
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        fontSize = 11.5.sp,
+                        fontSize = 11.sp,
+                        style = TabularNumeralStyle,
                         color = palette.textSecondary,
                         modifier = Modifier.weight(1f),
                     )
-                    DesktopGhostButton(
-                        text = "快捷键",
+                    val quickJumpHint = shortcutBindings.bindingFor(TimetableShortcutAction.QUICK_JUMP).displayLabel()
+                    val helpHint = shortcutBindings.bindingFor(TimetableShortcutAction.TOGGLE_SHORTCUT_HELP).displayLabel()
+                    Text(
+                        text = "$quickJumpHint 跳转",
+                        fontSize = 11.sp,
+                        style = TabularNumeralStyle,
                         color = palette.textMuted,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        onClick = {
-                            settingsSection = DesktopSettingsSection.SHORTCUTS
-                            showSettings = true
-                        },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable { showQuickJump = true }
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                    Text(
+                        text = "$helpHint 快捷键",
+                        fontSize = 11.sp,
+                        style = TabularNumeralStyle,
+                        color = palette.textMuted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable {
+                                settingsSection = DesktopSettingsSection.SHORTCUTS
+                                showSettings = true
+                            }
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 }
             }
         }
+    }
+
+    if (showQuickJump) {
+        DisposableEffect(Unit) {
+            onShortcutRecordingChanged(true)
+            onDispose { onShortcutRecordingChanged(false) }
+        }
+        QuickJumpPaletteDialog(
+            pluginPanels = pluginPanels,
+            onDismiss = { showQuickJump = false },
+            onSelectToday = {
+                showQuickJump = false
+                onPanelSelected(null)
+                onTabSelected(DesktopConfig.TAB_TODAY)
+            },
+            onSelectTimetable = {
+                showQuickJump = false
+                onPanelSelected(null)
+                onTabSelected(DesktopConfig.TAB_TIMETABLE)
+            },
+            onSelectPlugins = {
+                showQuickJump = false
+                onPanelSelected(null)
+                onTabSelected(DesktopConfig.TAB_PLUGINS)
+            },
+            onSelectSettings = {
+                showQuickJump = false
+                settingsSection = DesktopSettingsSection.GENERAL
+                showSettings = true
+            },
+            onSelectPanel = { panelId ->
+                showQuickJump = false
+                openPanel(panelId)
+            },
+        )
     }
 
     if (showSettings) {
@@ -556,150 +743,286 @@ private fun DesktopSidebar(
     activeTarget: ShellNavTarget,
     installedCount: Int,
     pluginPanels: List<RegisteredDesktopPanel>,
+    pinnedPanelIds: List<String>,
+    recentPanelIds: List<String>,
     themeMode: DesktopThemeMode,
     alwaysOnTop: Boolean,
+    shortcutBindings: DesktopShortcutBindings,
     onToggleCollapse: () -> Unit,
+    onOpenQuickJump: () -> Unit,
     onSelectToday: () -> Unit,
     onSelectTimetable: () -> Unit,
     onSelectPlugins: () -> Unit,
     onSelectPanel: (String) -> Unit,
+    onTogglePinPanel: (String) -> Unit,
     onToggleTheme: () -> Unit,
     onToggleAlwaysOnTop: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val palette = DesktopDesign.palette
     val appIcon = remember { loadDesktopWindowIcon() }
+    val pinnedPanels = remember(pluginPanels, pinnedPanelIds) {
+        pinnedPanelIds.mapNotNull { id -> pluginPanels.firstOrNull { it.entry.id == id } }
+    }
+    val recentPanels = remember(pluginPanels, pinnedPanelIds, recentPanelIds) {
+        recentPanelIds.mapNotNull { id ->
+            pluginPanels.firstOrNull { it.entry.id == id && it.entry.id !in pinnedPanelIds }
+        }.take(DesktopConfig.MAX_RECENT_PANEL_IDS)
+    }
+    val quickPanels = remember(pinnedPanels, recentPanels) { pinnedPanels + recentPanels }
+    val quickIds = remember(quickPanels) { quickPanels.map { it.entry.id }.toSet() }
+    val remainingPanels = remember(pluginPanels, quickIds) {
+        pluginPanels.filterNot { it.entry.id in quickIds }
+    }
+    var allExpanded by remember(pluginPanels.size, quickPanels.isEmpty()) {
+        mutableStateOf(pluginPanels.size <= 5 || quickPanels.isEmpty())
+    }
 
-    Row(modifier = Modifier.width(width).fillMaxHeight()) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(palette.sidebar)
-                .padding(horizontal = if (collapsed) 8.dp else 12.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    Column(
+        modifier = Modifier
+            .width(width)
+            .fillMaxHeight()
+            .background(palette.sidebar)
+            .padding(horizontal = if (collapsed) 8.dp else 12.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        // 品牌区 + 折叠开关
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(8.dp),
         ) {
-            // 品牌区 + 折叠开关
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(8.dp),
-            ) {
-                if (appIcon != null) {
-                    Image(
-                        painter = appIcon,
-                        contentDescription = APP_NAME,
-                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)),
-                    )
-                } else {
-                    DesktopMonogramBadge(label = "H", seed = "oh-my-hita", size = 28.dp)
-                }
-                if (!collapsed) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "OH-MY-HITA",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.textPrimary,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = "Desktop",
-                            fontSize = 10.5.sp,
-                            color = palette.textMuted,
-                            maxLines = 1,
-                        )
-                    }
-                    DesktopIconButton(
-                        icon = DesktopIcons.Sidebar,
-                        contentDescription = "折叠侧边栏",
-                        onClick = onToggleCollapse,
-                        size = 28.dp,
-                    )
-                }
+            if (appIcon != null) {
+                Image(
+                    painter = appIcon,
+                    contentDescription = APP_NAME,
+                    modifier = Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)),
+                )
+            } else {
+                DesktopMonogramBadge(label = "H", seed = "oh-my-hita", size = 26.dp)
             }
-
-            if (collapsed) {
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    DesktopIconButton(
-                        icon = DesktopIcons.Sidebar,
-                        contentDescription = "展开侧边栏",
-                        onClick = onToggleCollapse,
-                        size = 28.dp,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
             if (!collapsed) {
-                SidebarSectionTitle("工作台")
-            }
-
-            SidebarNavItem(
-                label = "今日日程",
-                icon = DesktopIcons.Today,
-                selected = activeTarget is ShellNavTarget.Today,
-                collapsed = collapsed,
-                onClick = onSelectToday,
-            )
-            SidebarNavItem(
-                label = "学期课表",
-                icon = DesktopIcons.Timetable,
-                selected = activeTarget is ShellNavTarget.Timetable,
-                collapsed = collapsed,
-                onClick = onSelectTimetable,
-            )
-            SidebarNavItem(
-                label = "插件中心",
-                icon = DesktopIcons.Plugins,
-                selected = activeTarget is ShellNavTarget.Plugins,
-                collapsed = collapsed,
-                badgeText = if (!collapsed && installedCount > 0) installedCount.toString() else null,
-                onClick = onSelectPlugins,
-            )
-
-            if (pluginPanels.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                if (!collapsed) {
-                    SidebarSectionTitle("扩展面板")
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "OH-MY-HITA",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "Desktop",
+                        fontSize = 10.5.sp,
+                        color = palette.textMuted,
+                        maxLines = 1,
+                    )
                 }
-                Column(
-                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    pluginPanels.forEach { panel ->
+                DesktopIconButton(
+                    icon = DesktopIcons.Sidebar,
+                    contentDescription = "折叠侧边栏",
+                    onClick = onToggleCollapse,
+                    size = 28.dp,
+                )
+            }
+        }
+
+        if (collapsed) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                DesktopIconButton(
+                    icon = DesktopIcons.Sidebar,
+                    contentDescription = "展开侧边栏",
+                    onClick = onToggleCollapse,
+                    size = 28.dp,
+                )
+            }
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                DesktopIconButton(
+                    icon = DesktopIcons.Search,
+                    contentDescription = "快速跳转",
+                    onClick = onOpenQuickJump,
+                    size = 30.dp,
+                )
+            }
+        } else {
+            val jumpShortcut = shortcutBindings.bindingFor(TimetableShortcutAction.QUICK_JUMP).displayLabel()
+            val triggerShape = RoundedCornerShape(8.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .clip(triggerShape)
+                    .background(palette.subtleSurface, triggerShape)
+                    .border(1.dp, palette.border, triggerShape)
+                    .clickable(onClick = onOpenQuickJump)
+                    .padding(horizontal = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(DesktopIcons.Search, contentDescription = null, tint = palette.textMuted, modifier = Modifier.size(13.dp))
+                Text(
+                    text = "快速跳转…",
+                    fontSize = 12.sp,
+                    color = palette.textMuted,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = jumpShortcut,
+                    fontSize = 10.5.sp,
+                    style = TabularNumeralStyle,
+                    color = palette.textMuted,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+        if (!collapsed) {
+            SidebarSectionTitle("工作台")
+        }
+
+        SidebarNavItem(
+            label = "今日日程",
+            icon = DesktopIcons.Today,
+            selected = activeTarget is ShellNavTarget.Today,
+            collapsed = collapsed,
+            shortcutHint = shortcutBindings.bindingFor(TimetableShortcutAction.SWITCH_TAB_TODAY).displayLabel(),
+            onClick = onSelectToday,
+        )
+        SidebarNavItem(
+            label = "学期课表",
+            icon = DesktopIcons.Timetable,
+            selected = activeTarget is ShellNavTarget.Timetable,
+            collapsed = collapsed,
+            shortcutHint = shortcutBindings.bindingFor(TimetableShortcutAction.SWITCH_TAB_TIMETABLE).displayLabel(),
+            onClick = onSelectTimetable,
+        )
+        SidebarNavItem(
+            label = "插件中心",
+            icon = DesktopIcons.Plugins,
+            selected = activeTarget is ShellNavTarget.Plugins,
+            collapsed = collapsed,
+            badgeText = if (!collapsed && installedCount > 0) installedCount.toString() else null,
+            shortcutHint = shortcutBindings.bindingFor(TimetableShortcutAction.SWITCH_TAB_PLUGINS).displayLabel(),
+            onClick = onSelectPlugins,
+        )
+
+        if (pluginPanels.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                if (quickPanels.isNotEmpty()) {
+                    if (!collapsed) {
+                        SidebarSectionTitle("置顶 / 常用面板")
+                    }
+                    quickPanels.forEach { panel ->
                         val isSelected = activeTarget is ShellNavTarget.PluginPanel &&
                             activeTarget.panel.entry.id == panel.entry.id
                         SidebarPluginPanelItem(
                             panel = panel,
                             selected = isSelected,
+                            pinned = panel.entry.id in pinnedPanelIds,
                             collapsed = collapsed,
                             onClick = { onSelectPanel(panel.entry.id) },
+                            onTogglePin = { onTogglePinPanel(panel.entry.id) },
                         )
                     }
                 }
-            } else {
-                Spacer(Modifier.weight(1f))
+                if (remainingPanels.isNotEmpty()) {
+                    if (quickPanels.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    if (!collapsed) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { allExpanded = !allExpanded }
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "全部扩展 (${pluginPanels.size})",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                style = TabularNumeralStyle,
+                                color = palette.textMuted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                imageVector = if (allExpanded) DesktopIcons.ChevronUp else DesktopIcons.ChevronDown,
+                                contentDescription = if (allExpanded) "收起" else "展开",
+                                tint = palette.textMuted,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                    if (collapsed || allExpanded) {
+                        remainingPanels.forEach { panel ->
+                            val isSelected = activeTarget is ShellNavTarget.PluginPanel &&
+                                activeTarget.panel.entry.id == panel.entry.id
+                            SidebarPluginPanelItem(
+                                panel = panel,
+                                selected = isSelected,
+                                pinned = false,
+                                collapsed = collapsed,
+                                onClick = { onSelectPanel(panel.entry.id) },
+                                onTogglePin = { onTogglePinPanel(panel.entry.id) },
+                            )
+                        }
+                    }
+                }
             }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
 
-            // 底部工具操作区
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(palette.border),
-            )
-            if (collapsed) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    DesktopIconButton(
-                        icon = if (themeMode.isDark) DesktopIcons.Sun else DesktopIcons.Moon,
-                        contentDescription = "切换深浅色",
-                        onClick = onToggleTheme,
-                    )
+        // 底部工具操作区
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(palette.border),
+        )
+        if (collapsed) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                DesktopIconButton(
+                    icon = if (themeMode.isDark) DesktopIcons.Sun else DesktopIcons.Moon,
+                    contentDescription = "切换深浅色",
+                    onClick = onToggleTheme,
+                )
+                DesktopIconButton(
+                    icon = DesktopIcons.Pin,
+                    contentDescription = "窗口置顶",
+                    active = alwaysOnTop,
+                    onClick = onToggleAlwaysOnTop,
+                )
+                DesktopIconButton(
+                    icon = DesktopIcons.Settings,
+                    contentDescription = "桌面设置",
+                    onClick = onOpenSettings,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                DesktopGhostButton(
+                    text = if (themeMode.isDark) "深色" else "浅色",
+                    icon = if (themeMode.isDark) DesktopIcons.Moon else DesktopIcons.Sun,
+                    color = palette.textSecondary,
+                    onClick = onToggleTheme,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     DesktopIconButton(
                         icon = DesktopIcons.Pin,
                         contentDescription = "窗口置顶",
@@ -712,41 +1035,8 @@ private fun DesktopSidebar(
                         onClick = onOpenSettings,
                     )
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    DesktopGhostButton(
-                        text = if (themeMode.isDark) "深色" else "浅色",
-                        icon = if (themeMode.isDark) DesktopIcons.Moon else DesktopIcons.Sun,
-                        color = palette.textSecondary,
-                        onClick = onToggleTheme,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        DesktopIconButton(
-                            icon = DesktopIcons.Pin,
-                            contentDescription = "窗口置顶",
-                            active = alwaysOnTop,
-                            onClick = onToggleAlwaysOnTop,
-                        )
-                        DesktopIconButton(
-                            icon = DesktopIcons.Settings,
-                            contentDescription = "桌面设置",
-                            onClick = onOpenSettings,
-                        )
-                    }
-                }
             }
         }
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(palette.border),
-        )
     }
 }
 
@@ -755,7 +1045,7 @@ private fun SidebarSectionTitle(title: String) {
     Text(
         text = title,
         fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         color = DesktopDesign.palette.textMuted,
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
     )
@@ -768,14 +1058,15 @@ private fun SidebarNavItem(
     selected: Boolean,
     collapsed: Boolean,
     badgeText: String? = null,
+    shortcutHint: String? = null,
     onClick: () -> Unit,
 ) {
     val palette = DesktopDesign.palette
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(8.dp)
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val bg = when {
-        selected -> palette.primarySoft
+        selected -> palette.selectedSurface
         hovered -> palette.hoverSurface
         else -> Color.Transparent
     }
@@ -784,82 +1075,19 @@ private fun SidebarNavItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(34.dp)
             .clip(shape)
             .background(bg, shape)
-            .then(if (selected) Modifier.border(1.dp, palette.primaryBorder, shape) else Modifier)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = if (collapsed) 0.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(10.dp),
+        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(9.dp),
     ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(17.dp))
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
         if (!collapsed) {
             Text(
                 text = label,
-                fontSize = 13.5.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) palette.primary else palette.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (badgeText != null) {
-                Box(
-                    modifier = Modifier
-                        .background(
-                            if (selected) palette.primary.copy(alpha = 0.16f) else palette.card,
-                            RoundedCornerShape(999.dp),
-                        )
-                        .border(0.75.dp, palette.border, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 7.dp, vertical = 1.dp),
-                ) {
-                    Text(badgeText, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SidebarPluginPanelItem(
-    panel: RegisteredDesktopPanel,
-    selected: Boolean,
-    collapsed: Boolean,
-    onClick: () -> Unit,
-) {
-    val palette = DesktopDesign.palette
-    val shape = RoundedCornerShape(10.dp)
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val bg = when {
-        selected -> palette.primarySoft
-        hovered -> palette.hoverSurface
-        else -> Color.Transparent
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .clip(shape)
-            .background(bg, shape)
-            .then(if (selected) Modifier.border(1.dp, palette.primaryBorder, shape) else Modifier)
-            .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = if (collapsed) 0.dp else 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(9.dp),
-    ) {
-        DesktopMonogramBadge(
-            label = panel.entry.title,
-            seed = panel.pluginId,
-            size = 22.dp,
-        )
-        if (!collapsed) {
-            Text(
-                text = panel.entry.title,
                 fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) palette.primary else palette.textPrimary,
@@ -867,8 +1095,304 @@ private fun SidebarPluginPanelItem(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (hovered && shortcutHint != null) {
+                Text(
+                    text = shortcutHint,
+                    fontSize = 10.5.sp,
+                    style = TabularNumeralStyle,
+                    color = palette.textMuted,
+                )
+            }
+            if (badgeText != null) {
+                Box(
+                    modifier = Modifier
+                        .background(
+                            if (selected) palette.primary.copy(alpha = 0.14f) else palette.card,
+                            RoundedCornerShape(999.dp),
+                        )
+                        .padding(horizontal = 7.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TabularNumeralStyle,
+                        color = fg,
+                    )
+                }
+            }
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SidebarPluginPanelItem(
+    panel: RegisteredDesktopPanel,
+    selected: Boolean,
+    pinned: Boolean,
+    collapsed: Boolean,
+    onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+) {
+    val palette = DesktopDesign.palette
+    val shape = RoundedCornerShape(8.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        selected -> palette.selectedSurface
+        hovered -> palette.hoverSurface
+        else -> Color.Transparent
+    }
+
+    ContextMenuArea(items = {
+        listOf(
+            ContextMenuItem(if (pinned) "取消置顶" else "置顶到侧边栏", onTogglePin),
+        )
+    }) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .clip(shape)
+                .background(bg, shape)
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(horizontal = if (collapsed) 0.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(8.dp),
+        ) {
+            DesktopMonogramBadge(
+                label = panel.entry.title,
+                seed = panel.pluginId,
+                size = 20.dp,
+            )
+            if (!collapsed) {
+                Text(
+                    text = panel.entry.title,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) palette.primary else palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (pinned || hovered) {
+                    Icon(
+                        imageVector = DesktopIcons.Star,
+                        contentDescription = if (pinned) "取消置顶" else "置顶面板",
+                        tint = if (pinned) palette.primary else palette.textMuted,
+                        modifier = Modifier
+                            .size(13.dp)
+                            .clickable(onClick = onTogglePin),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private sealed class QuickJumpTarget {
+    data object Today : QuickJumpTarget()
+    data object Timetable : QuickJumpTarget()
+    data object Plugins : QuickJumpTarget()
+    data object Settings : QuickJumpTarget()
+    data class Panel(val panel: RegisteredDesktopPanel) : QuickJumpTarget()
+}
+
+private data class QuickJumpItem(
+    val title: String,
+    val subtitle: String,
+    val searchCorpus: String,
+    val target: QuickJumpTarget,
+)
+
+@Composable
+private fun QuickJumpPaletteDialog(
+    pluginPanels: List<RegisteredDesktopPanel>,
+    onDismiss: () -> Unit,
+    onSelectToday: () -> Unit,
+    onSelectTimetable: () -> Unit,
+    onSelectPlugins: () -> Unit,
+    onSelectSettings: () -> Unit,
+    onSelectPanel: (String) -> Unit,
+) {
+    val palette = DesktopDesign.palette
+    var query by remember { mutableStateOf("") }
+    var highlightedIndex by remember { mutableStateOf(0) }
+    val focusRequester = remember { FocusRequester() }
+
+    val allItems = remember(pluginPanels) {
+        buildList {
+            add(QuickJumpItem("今日日程", "工作台 · 今日课程与 DDL", "今日日程 today jrrc", QuickJumpTarget.Today))
+            add(QuickJumpItem("学期课表", "工作台 · 周视图与课程管理", "学期课表 timetable xqkb", QuickJumpTarget.Timetable))
+            add(QuickJumpItem("插件中心", "工作台 · 已安装与在线市场", "插件中心 plugins market cjzx", QuickJumpTarget.Plugins))
+            add(QuickJumpItem("桌面设置", "常规、账号与快捷键", "桌面设置 settings sz", QuickJumpTarget.Settings))
+            pluginPanels.forEach { panel ->
+                add(
+                    QuickJumpItem(
+                        title = panel.entry.title,
+                        subtitle = "扩展面板 · ${panel.pluginName}",
+                        searchCorpus = "${panel.entry.title} ${panel.pluginName} ${panel.pluginId} ${panel.entry.id}",
+                        target = QuickJumpTarget.Panel(panel),
+                    ),
+                )
+            }
+        }
+    }
+
+    val filtered = remember(allItems, query) {
+        val q = query.trim()
+        if (q.isEmpty()) allItems
+        else allItems.filter { it.searchCorpus.contains(q, ignoreCase = true) }
+    }
+
+    LaunchedEffect(filtered.size) {
+        if (highlightedIndex >= filtered.size) {
+            highlightedIndex = (filtered.size - 1).coerceAtLeast(0)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    fun activate(item: QuickJumpItem) {
+        when (val t = item.target) {
+            QuickJumpTarget.Today -> onSelectToday()
+            QuickJumpTarget.Timetable -> onSelectTimetable()
+            QuickJumpTarget.Plugins -> onSelectPlugins()
+            QuickJumpTarget.Settings -> onSelectSettings()
+            is QuickJumpTarget.Panel -> onSelectPanel(t.panel.entry.id)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = null,
+        text = {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 440.dp, max = 540.dp)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.Escape -> {
+                                onDismiss()
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                if (filtered.isNotEmpty()) {
+                                    highlightedIndex = (highlightedIndex + 1) % filtered.size
+                                }
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                if (filtered.isNotEmpty()) {
+                                    highlightedIndex = (highlightedIndex - 1 + filtered.size) % filtered.size
+                                }
+                                true
+                            }
+                            Key.Enter -> {
+                                filtered.getOrNull(highlightedIndex)?.let(::activate)
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DesktopSearchField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        highlightedIndex = 0
+                    },
+                    placeholder = "输入页面或插件名称快速跳转…",
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (filtered.isEmpty()) {
+                        Text(
+                            text = "没有匹配「$query」的页面或扩展面板",
+                            fontSize = 13.sp,
+                            color = palette.textMuted,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),
+                        )
+                    } else {
+                        filtered.forEachIndexed { idx, item ->
+                            val active = idx == highlightedIndex
+                            val shape = RoundedCornerShape(8.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(shape)
+                                    .background(if (active) palette.selectedSurface else Color.Transparent, shape)
+                                    .clickable { activate(item) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                when (val t = item.target) {
+                                    is QuickJumpTarget.Panel -> DesktopMonogramBadge(
+                                        label = t.panel.entry.title,
+                                        seed = t.panel.pluginId,
+                                        size = 24.dp,
+                                    )
+                                    else -> {
+                                        val icon = when (t) {
+                                            QuickJumpTarget.Today -> DesktopIcons.Today
+                                            QuickJumpTarget.Timetable -> DesktopIcons.Timetable
+                                            QuickJumpTarget.Plugins -> DesktopIcons.Plugins
+                                            QuickJumpTarget.Settings -> DesktopIcons.Settings
+                                            is QuickJumpTarget.Panel -> DesktopIcons.Plugins
+                                        }
+                                        Icon(
+                                            imageVector = icon,
+                                            contentDescription = null,
+                                            tint = if (active) palette.primary else palette.textSecondary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = item.title,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        color = if (active) palette.primary else palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = item.subtitle,
+                                        fontSize = 11.5.sp,
+                                        color = palette.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (active) {
+                                    Text(
+                                        text = "Enter",
+                                        fontSize = 11.sp,
+                                        style = TabularNumeralStyle,
+                                        color = palette.textMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            DesktopGhostButton(text = "关闭 (Esc)", onClick = onDismiss)
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1195,7 +1719,7 @@ private fun TimetablePage(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showWeekEventsDialog = false }) { Text("关闭") } },
+            confirmButton = { DesktopGhostButton(text = "关闭", onClick = { showWeekEventsDialog = false }) },
         )
     }
     val detail = bundle.events.firstOrNull { it.id == detailId }
@@ -1261,16 +1785,23 @@ internal fun TimetableGrid(
     modifier: Modifier,
     onSelect: (EventDto) -> Unit,
     onEdit: ((EventDto) -> Unit)?,
+    nowMillis: Long = System.currentTimeMillis(),
 ) {
     val palette = DesktopDesign.palette
     val hairline = palette.border.copy(alpha = 0.75f)
     val headerBg = palette.subtleSurface
-    val todayColBg = palette.primary.copy(alpha = if (palette.isDark) 0.05f else 0.03f)
-    val activePeriodBg = palette.secondarySoft.copy(alpha = 0.75f)
+    val todayColBg = palette.selectedSurface.copy(alpha = if (palette.isDark) 0.35f else 0.45f)
+    val activePeriodBg = palette.successBg.copy(alpha = 0.65f)
+    val liveLineColor = Color(0xFFEF4444)
     val gridShape = RoundedCornerShape(12.dp)
-    val scale = 1.06f
-    val calendarHeight = ((layout.endMinute - layout.startMinute) * scale).dp
+    val axis = remember(layout) { buildTimetableDisplayAxis(layout, scale = 1.12f) }
+    val calendarHeight = axis.totalHeightDp.dp
     val headerDateFormat = remember { DateTimeFormatter.ofPattern("MM-dd") }
+    val nowZoned = remember(nowMillis) { Instant.ofEpochMilli(nowMillis).atZone(ZoneId.systemDefault()) }
+    val nowMinute = nowZoned.hour * 60.0 + nowZoned.minute + nowZoned.second / 60.0
+    val showNowLine = todayHighlight != null &&
+        nowMinute in layout.startMinute.toDouble()..layout.endMinute.toDouble()
+    val nowTimeText = remember(nowMillis) { "%02d:%02d".format(nowZoned.hour, nowZoned.minute) }
 
     BoxWithConstraints(
         modifier = modifier.clip(gridShape).background(palette.card, gridShape).border(1.dp, palette.border, gridShape),
@@ -1284,66 +1815,186 @@ internal fun TimetableGrid(
                         Modifier.width(54.dp).fillMaxHeight().background(headerBg).border(0.5.dp, hairline),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("节次", fontSize = 11.sp, color = palette.textMuted)
+                        Text("节次", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.textMuted)
                     }
                     layout.days.forEachIndexed { day, date ->
                         val active = todayHighlight?.dayIndex == day
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                .background(if (active) palette.primarySoft else headerBg).border(0.5.dp, hairline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(if (active) palette.selectedSurface else headerBg)
+                                .border(0.5.dp, hairline),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            Text(DAY_NAMES[day] + if (active) " · 今" else "", fontSize = 11.5.sp,
-                                fontWeight = FontWeight.SemiBold, color = if (active) palette.primary else palette.textPrimary)
-                            Text(date.format(headerDateFormat), fontSize = 10.sp, color = palette.textMuted)
+                            Text(
+                                text = DAY_NAMES[day] + if (active) " · 今" else "",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) palette.primary else palette.textPrimary,
+                            )
+                            Text(
+                                text = date.format(headerDateFormat),
+                                fontSize = 10.5.sp,
+                                style = TabularNumeralStyle,
+                                color = if (active) palette.primary else palette.textMuted,
+                            )
                         }
                     }
                 }
                 Row(Modifier.fillMaxWidth().height(calendarHeight)) {
+                    val nowTopFloat = if (showNowLine) {
+                        axis.minuteToDp(nowMinute).coerceIn(8f, (axis.totalHeightDp - 8f).coerceAtLeast(8f))
+                    } else {
+                        -1000f
+                    }
                     Box(Modifier.width(54.dp).fillMaxHeight().background(headerBg).border(0.5.dp, hairline)) {
+                        axis.breakBands.forEach { band ->
+                            val overlapsNowPill = showNowLine &&
+                                kotlin.math.abs(nowTopFloat - (band.topDp + band.heightDp / 2f)) < 14f
+                            Box(
+                                modifier = Modifier
+                                    .offset(y = band.topDp.dp)
+                                    .fillMaxWidth()
+                                    .height(band.heightDp.dp)
+                                    .background(palette.subtleSurface.copy(alpha = 0.85f))
+                                    .border(0.5.dp, hairline),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (!overlapsNowPill) {
+                                    Text(
+                                        text = band.label,
+                                        fontSize = 10.sp,
+                                        color = palette.textMuted,
+                                    )
+                                }
+                            }
+                        }
                         layout.periods.forEach { period ->
                             val active = todayHighlight?.periodIndex == period.index
+                            val topFloat = axis.minuteToDp(period.startMinute.toDouble())
+                            val hFloat = axis.rangeHeightDp(period.startMinute.toDouble(), period.endMinute.toDouble())
+                            val overlapsNowPill = showNowLine &&
+                                kotlin.math.abs(nowTopFloat - (topFloat + hFloat / 2f)) < 18f
                             Column(
                                 modifier = Modifier
-                                    .offset(y = ((period.startMinute - layout.startMinute) * scale).dp)
-                                    .fillMaxWidth().height(((period.endMinute - period.startMinute) * scale).dp)
-                                    .background(if (active) activePeriodBg else headerBg).border(0.5.dp, hairline),
+                                    .offset(y = topFloat.dp)
+                                    .fillMaxWidth()
+                                    .height(hFloat.dp)
+                                    .background(if (active) activePeriodBg else headerBg)
+                                    .border(0.5.dp, hairline),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                                Text("${period.index + 1}", fontSize = 11.5.sp, color = palette.textPrimary)
-                                Text("%02d:%02d".format(period.startMinute / 60, period.startMinute % 60),
-                                    fontSize = 9.5.sp, color = palette.textMuted)
+                                if (!overlapsNowPill) {
+                                    Text(
+                                        text = "${period.index + 1}",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                        style = TabularNumeralStyle,
+                                        color = if (active) palette.successText else palette.textPrimary,
+                                    )
+                                    Text(
+                                        text = "%02d:%02d".format(period.startMinute / 60, period.startMinute % 60),
+                                        fontSize = 9.5.sp,
+                                        style = TabularNumeralStyle,
+                                        color = palette.textMuted,
+                                    )
+                                }
+                            }
+                        }
+                        if (showNowLine) {
+                            Box(
+                                modifier = Modifier
+                                    .offset(y = (nowTopFloat - 8f).coerceAtLeast(0f).dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(liveLineColor, RoundedCornerShape(999.dp))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = nowTimeText,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        style = TabularNumeralStyle,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
                     layout.days.forEachIndexed { day, date ->
                         val activeDay = todayHighlight?.dayIndex == day
                         BoxWithConstraints(
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                                .background(if (activeDay) todayColBg else Color.Transparent).border(0.5.dp, hairline),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .background(if (activeDay) todayColBg else Color.Transparent)
+                                .border(0.5.dp, hairline),
                         ) {
-                            layout.periods.forEach { period ->
+                            axis.breakBands.forEach { band ->
                                 Box(
-                                    Modifier.offset(y = ((period.startMinute - layout.startMinute) * scale).dp)
-                                        .fillMaxWidth().height(((period.endMinute - period.startMinute) * scale).dp)
-                                        .background(if (activeDay && todayHighlight?.periodIndex == period.index)
-                                            activePeriodBg else Color.Transparent)
+                                    modifier = Modifier
+                                        .offset(y = band.topDp.dp)
+                                        .fillMaxWidth()
+                                        .height(band.heightDp.dp)
+                                        .background(palette.subtleSurface.copy(alpha = 0.5f))
+                                        .border(0.5.dp, hairline),
+                                )
+                            }
+                            layout.periods.forEach { period ->
+                                val topDp = axis.minuteToDp(period.startMinute.toDouble()).dp
+                                val hDp = axis.rangeHeightDp(period.startMinute.toDouble(), period.endMinute.toDouble()).dp
+                                Box(
+                                    Modifier
+                                        .offset(y = topDp)
+                                        .fillMaxWidth()
+                                        .height(hDp)
+                                        .background(
+                                            if (activeDay && todayHighlight?.periodIndex == period.index) {
+                                                activePeriodBg
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        )
                                         .border(0.5.dp, hairline),
                                 )
                             }
                             for (card in layout.cardsByDay[date].orEmpty()) {
                                 val width = maxWidth / card.columnCount
-                                val height = ((card.endMinute - card.startMinute).toFloat() * scale).dp
+                                val topDp = axis.minuteToDp(card.startMinute).dp
+                                val height = axis.rangeHeightDp(card.startMinute, card.endMinute).dp
                                 Box(
-                                    Modifier.offset(x = width * card.columnIndex,
-                                        y = ((card.startMinute - layout.startMinute).toFloat() * scale).dp)
-                                        .width(width).height(height)
+                                    Modifier
+                                        .offset(x = width * card.columnIndex, y = topDp)
+                                        .width(width)
+                                        .height(height)
                                         .padding(horizontal = minOf(2.dp, width / 8), vertical = minOf(1.dp, height / 8)),
                                 ) {
                                     WeekGridCourseCard(card.event, onSelect, onEdit)
                                 }
+                            }
+                            if (showNowLine && activeDay) {
+                                val nowTop = axis.minuteToDp(nowMinute).dp
+                                Box(
+                                    modifier = Modifier
+                                        .offset(y = nowTop)
+                                        .fillMaxWidth()
+                                        .height(1.5.dp)
+                                        .background(liveLineColor),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = 0.dp, y = (nowTop - 2.5.dp).coerceAtLeast(0.dp))
+                                        .size(6.dp)
+                                        .background(liveLineColor, CircleShape),
+                                )
                             }
                         }
                     }
@@ -1361,7 +2012,9 @@ private fun WeekGridCourseCard(
     onEdit: ((EventDto) -> Unit)?,
 ) {
     val swatch = courseColorFor(event.name, DesktopDesign.palette.isDark)
-    val shape = RoundedCornerShape(7.dp)
+    val shape = RoundedCornerShape(8.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     ContextMenuArea(items = {
         buildList {
             add(ContextMenuItem("查看详情") { onSelect(event) })
@@ -1369,22 +2022,27 @@ private fun WeekGridCourseCard(
         }
     }) {
         Row(
-            modifier = Modifier.fillMaxSize().clip(shape).background(swatch.background)
-                .border(0.75.dp, swatch.border, shape)
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .background(swatch.background, shape)
+                .border(1.dp, if (hovered) swatch.accentBar.copy(alpha = 0.65f) else swatch.border, shape)
+                .hoverable(interaction)
                 .combinedClickable(
                     onClickLabel = "查看 ${event.name}",
                     onClick = { onSelect(event) },
                     onDoubleClick = onEdit?.let { { it(event) } },
-                ).padding(horizontal = 5.dp, vertical = 4.dp),
+                )
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Box(Modifier.width(3.dp).fillMaxHeight().background(swatch.accentBar, RoundedCornerShape(99.dp)))
+            Box(Modifier.width(3.dp).fillMaxHeight().background(swatch.accentBar, CircleShape))
             BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                 val compact = maxHeight < 42.dp
-                val titleFontSize = if (compact) 11.5.sp else 13.sp
-                val titleLineHeight = if (compact) 14.sp else 17.sp
-                val metaFontSize = if (compact) 10.5.sp else 11.5.sp
-                val metaLineHeight = if (compact) 13.sp else 15.sp
+                val titleFontSize = if (compact) 11.5.sp else 12.5.sp
+                val titleLineHeight = if (compact) 14.sp else 16.5.sp
+                val metaFontSize = if (compact) 10.5.sp else 11.sp
+                val metaLineHeight = if (compact) 13.sp else 14.5.sp
                 val showMeta = maxHeight >= 34.dp
                 val titleLines = when {
                     maxHeight >= 86.dp -> 3
@@ -1392,7 +2050,7 @@ private fun WeekGridCourseCard(
                     else -> 1
                 }
                 val metaLines = if (maxHeight >= 86.dp) 2 else 1
-                val place = event.place?.takeIf { it.isNotBlank() }
+                val place = event.place?.takeIf { it.isNotBlank() }?.let { "@$it" }
                 val teacher = event.teacher?.takeIf { it.isNotBlank() }
                 val meta = when {
                     place != null && teacher != null && maxHeight >= 76.dp -> "$place · $teacher"
@@ -1453,6 +2111,8 @@ private fun PluginsPage(
     val palette = DesktopDesign.palette
     var viewMode by remember { mutableStateOf(PluginsViewMode.INSTALLED) }
     var searchQuery by remember { mutableStateOf("") }
+    var showDiagnostics by remember { mutableStateOf(false) }
+    val hasIssues = host.failures().isNotEmpty() || startupErrors.isNotEmpty()
 
     val filteredInstalled = remember(installed, searchQuery) {
         val q = searchQuery.trim()
@@ -1493,9 +2153,29 @@ private fun PluginsPage(
                     onClick = onInstallClick,
                 )
             }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (hasIssues) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(palette.dangerDot, CircleShape),
+                    )
+                }
+                DesktopGhostButton(
+                    text = "开发者诊断",
+                    icon = DesktopIcons.Sliders,
+                    color = if (showDiagnostics || hasIssues) palette.primary else palette.textSecondary,
+                    onClick = { showDiagnostics = !showDiagnostics },
+                )
+            }
         }
 
-        DesktopPluginDiagnosticsPanel(host, logger as? DesktopFileAndConsoleLogger, diagnosticsRevision)
+        if (showDiagnostics || hasIssues) {
+            DesktopPluginDiagnosticsPanel(host, logger as? DesktopFileAndConsoleLogger, diagnosticsRevision)
+        }
         if (viewMode == PluginsViewMode.MARKET) {
             DesktopMarketView(
                 host = host,
@@ -1559,7 +2239,7 @@ private fun PluginsPage(
                             val rows = filteredInstalled.chunked(2)
                             for (rowItems in rows) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     for (info in rowItems) {
@@ -1572,7 +2252,7 @@ private fun PluginsPage(
                                             onReload = if (info.record.localSource != null) ({ onReload(info.record.id) }) else null,
                                             actionsEnabled = reloadingId == null && !installing,
                                             reloading = reloadingId == info.record.id,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f).fillMaxHeight(),
                                         )
                                     }
                                     if (rowItems.size == 1) {
@@ -1618,7 +2298,7 @@ private fun PluginRow(
         modifier = modifier,
         padding = PaddingValues(16.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1632,14 +2312,18 @@ private fun PluginRow(
                     ) {
                         Text(
                             text = info.displayName,
-                            fontSize = 15.sp,
+                            fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        DesktopBadge(text = "v${info.record.version}", accent = palette.primary)
+                        DesktopBadge(
+                            text = "v${info.record.version}",
+                            accent = palette.infoText,
+                            backgroundColor = palette.infoBg,
+                        )
                     }
                     Text(
                         text = info.record.id,
@@ -1656,27 +2340,34 @@ private fun PluginRow(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (info.panelCount > 0) {
-                    DesktopBadge(text = "面板 ×${info.panelCount}", accent = palette.primary)
+                    DesktopBadge(text = "面板 ×${info.panelCount}", accent = palette.infoText, backgroundColor = palette.infoBg)
                 }
                 if (info.agendaProviderCount > 0) {
-                    DesktopBadge(text = "日程聚合 ×${info.agendaProviderCount}", accent = palette.secondary)
+                    DesktopBadge(text = "日程聚合 ×${info.agendaProviderCount}", accent = palette.successText, backgroundColor = palette.successBg)
                 }
                 if (info.serviceCount > 0) {
-                    DesktopBadge(text = "服务 ×${info.serviceCount}", accent = palette.textSecondary)
+                    DesktopBadge(text = "服务 ×${info.serviceCount}", accent = palette.textSecondary, backgroundColor = palette.subtleSurface)
                 }
                 if (info.navCount > 0) {
-                    DesktopBadge(text = "导航 ×${info.navCount}", accent = palette.textSecondary)
+                    DesktopBadge(text = "导航 ×${info.navCount}", accent = palette.textSecondary, backgroundColor = palette.subtleSurface)
                 }
             }
 
+            Spacer(Modifier.weight(1f, fill = true))
+
+            val capabilitySummary = when {
+                info.record.localSource != null -> "本地开发包 · 支持热重载"
+                info.panelCount > 0 -> "已就绪 · 支持桌面工作台面板"
+                else -> "已就绪 · 后台扩展服务"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = info.record.entryClass,
-                    fontSize = 11.sp,
+                    text = capabilitySummary,
+                    fontSize = 11.5.sp,
                     color = palette.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1696,7 +2387,7 @@ private fun PluginRow(
                 )
                 DesktopSecondaryButton(
                     text = "卸载",
-                    accent = palette.danger,
+                    accent = palette.dangerText,
                     enabled = actionsEnabled,
                     onClick = onUninstall,
                 )

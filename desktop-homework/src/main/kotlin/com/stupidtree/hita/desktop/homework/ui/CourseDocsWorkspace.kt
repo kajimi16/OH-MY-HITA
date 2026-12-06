@@ -4,30 +4,33 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
 import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.homework.AttachmentDownloadState
@@ -62,17 +67,17 @@ internal fun CourseDocsWorkspace(
     controller: HomeworkController,
     uiState: HomeworkUiState,
     splitWorkspace: Boolean,
-    tokens: HomeworkVisualTokens,
     modifier: Modifier = Modifier,
     onOpenGeniusTaLogin: () -> Unit,
     onOpenInBrowser: (String) -> Unit,
 ) {
+    val t = pluginUiTokens()
+
     if (!uiState.geniusTaConnected) {
         Box(modifier = modifier) {
-            EmptyBox(
+            PluginEmptyState(
                 title = "尚未连接 GeniusTA",
                 description = "课程资料与学习文档来自 GeniusTA 平台。请先在上方登录 GeniusTA 账号后查看各门课程的讲义、实验指导文档与附件资料。",
-                tokens = tokens,
                 actionLabel = "展开 GeniusTA 登录",
                 onAction = onOpenGeniusTaLogin,
             )
@@ -88,14 +93,13 @@ internal fun CourseDocsWorkspace(
 
     if (uiState.geniusTaCourses.isEmpty()) {
         Box(modifier = modifier) {
-            EmptyBox(
+            PluginEmptyState(
                 title = if (uiState.geniusTaSyncing) "正在同步 GeniusTA 课程列表…" else "暂无已加入的 GeniusTA 课程",
                 description = if (uiState.geniusTaSyncing) {
                     "请稍候，正在拉取你在 GeniusTA 上以学生身份加入的课程。"
                 } else {
                     "未查询到你的 GeniusTA 学生课程，可点击下方按钮重新刷新。"
                 },
-                tokens = tokens,
                 actionLabel = if (!uiState.geniusTaSyncing) "刷新 GeniusTA 课程" else null,
                 onAction = if (!uiState.geniusTaSyncing) ({ controller.refreshGeniusTaAsync() }) else null,
             )
@@ -115,6 +119,7 @@ internal fun CourseDocsWorkspace(
     var collapsedNodeIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var searchInputByCourse by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var copiedCodeHint by remember { mutableStateOf<String?>(null) }
+    var lastCopiedCode by remember { mutableStateOf<String?>(null) }
 
     val activeCourseId = activeCourse.id
     val nav = uiState.courseDocNavs[activeCourseId]
@@ -138,6 +143,7 @@ internal fun CourseDocsWorkspace(
     }
 
     LaunchedEffect(activeCourseId, selectedDocId) {
+        lastCopiedCode = null
         if (selectedDocId != null) {
             controller.loadCourseDocDetailAsync(activeCourseId, selectedDocId)
         }
@@ -152,60 +158,63 @@ internal fun CourseDocsWorkspace(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 顶部课程切换栏
-        Column(
+        // 顶部课程切换条
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-                .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .background(t.subtleSurface, RoundedCornerShape(10.dp))
+                .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Text(
+                text = "课程",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = t.textMuted,
+            )
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("GeniusTA 课程：", style = MaterialTheme.typography.caption, color = tokens.muted)
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for (course in uiState.geniusTaCourses) {
-                        val docCount = uiState.courseDocNavs[course.id]?.totalDocCount()
-                        val label = if (docCount != null) "${course.title} ($docCount)" else course.title
-                        FilterChipButton(
-                            label = label,
-                            selected = course.id == activeCourseId,
-                            tokens = tokens,
-                            onClick = { selectedCourseId = course.id },
-                        )
-                    }
-                }
-                OutlinedButton(
-                    onClick = { controller.loadCourseDocsNavigationAsync(activeCourseId, forceRefresh = true) },
-                    enabled = !navLoading,
-                ) {
-                    Text(if (navLoading) "刷新中…" else "刷新目录")
+                for (course in uiState.geniusTaCourses) {
+                    val docCount = uiState.courseDocNavs[course.id]?.totalDocCount()
+                    val label = if (docCount != null) "${course.title} ($docCount)" else course.title
+                    PluginFilterChip(
+                        label = label,
+                        selected = course.id == activeCourseId,
+                        onClick = { selectedCourseId = course.id },
+                        tabular = true,
+                    )
                 }
             }
+            PluginButton(
+                text = if (navLoading) "刷新中…" else "刷新目录",
+                onClick = { controller.loadCourseDocsNavigationAsync(activeCourseId, forceRefresh = true) },
+                variant = PluginButtonVariant.OUTLINE,
+                enabled = !navLoading,
+                height = 30.dp,
+            )
         }
 
-        // Master-Detail 双栏或窄屏纵向布局
+        // Master-Detail 双栏（单一内嵌容器 + 1dp 垂直分割线）或窄屏纵向布局
         if (splitWorkspace) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(t.card, RoundedCornerShape(10.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(10.dp)),
             ) {
                 DocNavigationSidebar(
                     modifier = Modifier
-                        .weight(0.34f)
-                        .fillMaxHeight(),
-                    courseId = activeCourseId,
+                        .weight(0.32f)
+                        .fillMaxHeight()
+                        .padding(10.dp),
                     nav = nav,
                     navLoading = navLoading,
                     navError = navError,
@@ -215,9 +224,12 @@ internal fun CourseDocsWorkspace(
                     searching = uiState.courseDocSearching,
                     searchError = uiState.courseDocSearchError,
                     searchHits = searchHits,
-                    tokens = tokens,
                     onSearchQueryChange = { q -> searchInputByCourse = searchInputByCourse + (activeCourseId to q) },
-                    onSearchSubmit = { controller.searchCourseDocsAsync(activeCourseId, searchQuery) },
+                    onSearchSubmit = {
+                        if (searchQuery.isNotBlank() && !uiState.courseDocSearching) {
+                            controller.searchCourseDocsAsync(activeCourseId, searchQuery)
+                        }
+                    },
                     onClearSearch = {
                         searchInputByCourse = searchInputByCourse + (activeCourseId to "")
                         controller.clearCourseDocSearch(activeCourseId)
@@ -235,9 +247,17 @@ internal fun CourseDocsWorkspace(
                     },
                 )
 
+                // 1.dp 垂直分割线
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(t.border),
+                )
+
                 DocReaderPane(
                     modifier = Modifier
-                        .weight(0.66f)
+                        .weight(0.68f)
                         .fillMaxHeight(),
                     courseId = activeCourseId,
                     courseTitle = activeCourse.title,
@@ -248,7 +268,7 @@ internal fun CourseDocsWorkspace(
                     error = detailError,
                     uiState = uiState,
                     copiedCodeHint = copiedCodeHint,
-                    tokens = tokens,
+                    lastCopiedCode = lastCopiedCode,
                     onRetryDetail = { docId ->
                         controller.loadCourseDocDetailAsync(activeCourseId, docId, forceRefresh = true)
                     },
@@ -262,10 +282,14 @@ internal fun CourseDocsWorkspace(
                     onCopyCode = { code ->
                         runCatching {
                             Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(code), null)
+                            lastCopiedCode = code
                             copiedCodeHint = "已复制代码到剪贴板"
                         }
                     },
-                    onDismissCopiedHint = { copiedCodeHint = null },
+                    onDismissCopiedHint = {
+                        copiedCodeHint = null
+                        lastCopiedCode = null
+                    },
                 )
             }
         } else {
@@ -273,70 +297,93 @@ internal fun CourseDocsWorkspace(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                DocNavigationSidebar(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
-                    courseId = activeCourseId,
-                    nav = nav,
-                    navLoading = navLoading,
-                    navError = navError,
-                    selectedDocId = selectedDocId,
-                    collapsedNodeIds = collapsedNodeIds,
-                    searchQuery = searchQuery,
-                    searching = uiState.courseDocSearching,
-                    searchError = uiState.courseDocSearchError,
-                    searchHits = searchHits,
-                    tokens = tokens,
-                    onSearchQueryChange = { q -> searchInputByCourse = searchInputByCourse + (activeCourseId to q) },
-                    onSearchSubmit = { controller.searchCourseDocsAsync(activeCourseId, searchQuery) },
-                    onClearSearch = {
-                        searchInputByCourse = searchInputByCourse + (activeCourseId to "")
-                        controller.clearCourseDocSearch(activeCourseId)
-                    },
-                    onRetryNav = { controller.loadCourseDocsNavigationAsync(activeCourseId, forceRefresh = true) },
-                    onToggleExpand = { nodeId ->
-                        collapsedNodeIds = if (nodeId in collapsedNodeIds) {
-                            collapsedNodeIds - nodeId
-                        } else {
-                            collapsedNodeIds + nodeId
-                        }
-                    },
-                    onSelectDoc = { docId ->
-                        selectedDocByCourse = selectedDocByCourse + (activeCourseId to docId)
-                    },
-                )
+                        .heightIn(max = 320.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(t.card, RoundedCornerShape(10.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(10.dp)),
+                ) {
+                    DocNavigationSidebar(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        nav = nav,
+                        navLoading = navLoading,
+                        navError = navError,
+                        selectedDocId = selectedDocId,
+                        collapsedNodeIds = collapsedNodeIds,
+                        searchQuery = searchQuery,
+                        searching = uiState.courseDocSearching,
+                        searchError = uiState.courseDocSearchError,
+                        searchHits = searchHits,
+                        onSearchQueryChange = { q -> searchInputByCourse = searchInputByCourse + (activeCourseId to q) },
+                        onSearchSubmit = {
+                            if (searchQuery.isNotBlank() && !uiState.courseDocSearching) {
+                                controller.searchCourseDocsAsync(activeCourseId, searchQuery)
+                            }
+                        },
+                        onClearSearch = {
+                            searchInputByCourse = searchInputByCourse + (activeCourseId to "")
+                            controller.clearCourseDocSearch(activeCourseId)
+                        },
+                        onRetryNav = { controller.loadCourseDocsNavigationAsync(activeCourseId, forceRefresh = true) },
+                        onToggleExpand = { nodeId ->
+                            collapsedNodeIds = if (nodeId in collapsedNodeIds) {
+                                collapsedNodeIds - nodeId
+                            } else {
+                                collapsedNodeIds + nodeId
+                            }
+                        },
+                        onSelectDoc = { docId ->
+                            selectedDocByCourse = selectedDocByCourse + (activeCourseId to docId)
+                        },
+                    )
+                }
 
-                DocReaderPane(
-                    modifier = Modifier.fillMaxWidth(),
-                    courseId = activeCourseId,
-                    courseTitle = activeCourse.title,
-                    selectedDocId = selectedDocId,
-                    nav = nav,
-                    detail = activeDetail,
-                    loading = detailLoading,
-                    error = detailError,
-                    uiState = uiState,
-                    copiedCodeHint = copiedCodeHint,
-                    tokens = tokens,
-                    onRetryDetail = { docId ->
-                        controller.loadCourseDocDetailAsync(activeCourseId, docId, forceRefresh = true)
-                    },
-                    onDownloadAsset = { docId, attachment ->
-                        val dir = chooseSaveDirectory("选择课程资料保存目录")
-                        if (dir != null) {
-                            controller.downloadCourseDocAssetAsync(activeCourseId, docId, attachment, dir)
-                        }
-                    },
-                    onOpenInBrowser = onOpenInBrowser,
-                    onCopyCode = { code ->
-                        runCatching {
-                            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(code), null)
-                            copiedCodeHint = "已复制代码到剪贴板"
-                        }
-                    },
-                    onDismissCopiedHint = { copiedCodeHint = null },
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(t.card, RoundedCornerShape(10.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(10.dp)),
+                ) {
+                    DocReaderPane(
+                        modifier = Modifier.fillMaxWidth(),
+                        courseId = activeCourseId,
+                        courseTitle = activeCourse.title,
+                        selectedDocId = selectedDocId,
+                        nav = nav,
+                        detail = activeDetail,
+                        loading = detailLoading,
+                        error = detailError,
+                        uiState = uiState,
+                        copiedCodeHint = copiedCodeHint,
+                        lastCopiedCode = lastCopiedCode,
+                        onRetryDetail = { docId ->
+                            controller.loadCourseDocDetailAsync(activeCourseId, docId, forceRefresh = true)
+                        },
+                        onDownloadAsset = { docId, attachment ->
+                            val dir = chooseSaveDirectory("选择课程资料保存目录")
+                            if (dir != null) {
+                                controller.downloadCourseDocAssetAsync(activeCourseId, docId, attachment, dir)
+                            }
+                        },
+                        onOpenInBrowser = onOpenInBrowser,
+                        onCopyCode = { code ->
+                            runCatching {
+                                Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(code), null)
+                                lastCopiedCode = code
+                                copiedCodeHint = "已复制代码到剪贴板"
+                            }
+                        },
+                        onDismissCopiedHint = {
+                            copiedCodeHint = null
+                            lastCopiedCode = null
+                        },
+                    )
+                }
             }
         }
     }
@@ -345,7 +392,6 @@ internal fun CourseDocsWorkspace(
 @Composable
 private fun DocNavigationSidebar(
     modifier: Modifier,
-    courseId: String,
     nav: CourseDocNavigation?,
     navLoading: Boolean,
     navError: String?,
@@ -355,7 +401,6 @@ private fun DocNavigationSidebar(
     searching: Boolean,
     searchError: String?,
     searchHits: List<CourseDocSearchHit>?,
-    tokens: HomeworkVisualTokens,
     onSearchQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
     onClearSearch: () -> Unit,
@@ -363,46 +408,50 @@ private fun DocNavigationSidebar(
     onToggleExpand: (String) -> Unit,
     onSelectDoc: (String) -> Unit,
 ) {
+    val t = pluginUiTokens()
     Column(
-        modifier = modifier
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
-            .padding(10.dp),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 文档搜索栏
+        // 紧凑 32dp 搜索栏（Enter 提交搜索）
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            OutlinedTextField(
+            PluginTextField(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = { Text("搜索课程文档…", style = MaterialTheme.typography.caption) },
-                singleLine = true,
+                placeholder = "搜索课程文档…",
+                height = 32.dp,
+                allowClear = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
+                onSubmit = onSearchSubmit,
                 modifier = Modifier.weight(1f),
             )
-            OutlinedButton(
+            PluginButton(
+                text = if (searching) "搜索中" else "搜索",
                 onClick = onSearchSubmit,
+                variant = PluginButtonVariant.SUBTLE,
                 enabled = !searching && searchQuery.isNotBlank(),
-            ) {
-                Text(if (searching) "搜索中" else "搜索")
-            }
-            if (searchHits != null || searchQuery.isNotBlank()) {
-                TextButton(onClick = onClearSearch) {
-                    Text("清空")
-                }
+                height = 32.dp,
+            )
+            if (searchHits != null) {
+                PluginButton(
+                    text = "返回",
+                    onClick = onClearSearch,
+                    variant = PluginButtonVariant.GHOST,
+                    height = 32.dp,
+                )
             }
         }
 
         if (!searchError.isNullOrBlank()) {
-            Text(searchError, style = MaterialTheme.typography.caption, color = tokens.error)
+            Text(searchError, fontSize = 11.sp, color = t.dangerText)
         }
 
-        if (navLoading || searching) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
+        PluginAsyncProgressLine(busy = navLoading || searching)
 
         if (searchHits != null) {
             Row(
@@ -411,71 +460,79 @@ private fun DocNavigationSidebar(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    "全文搜索结果（${searchHits.size} 条）",
-                    style = MaterialTheme.typography.caption,
-                    color = tokens.muted,
+                    text = "全文搜索结果（${searchHits.size} 条）",
+                    style = tnumTextStyle(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = t.textMuted,
+                    ),
                 )
-                TextButton(onClick = onClearSearch) {
-                    Text("返回目录树")
-                }
+                PluginButton(
+                    text = "返回目录树",
+                    onClick = onClearSearch,
+                    variant = PluginButtonVariant.GHOST,
+                    height = 26.dp,
+                )
             }
-            Divider(color = tokens.border)
+            Divider(color = t.border)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (searchHits.isEmpty()) {
                     Text(
-                        "未找到匹配的已发布文档。",
-                        style = MaterialTheme.typography.body2,
-                        color = tokens.muted,
+                        text = "未找到匹配的已发布文档。",
+                        fontSize = 13.sp,
+                        color = t.textMuted,
                         modifier = Modifier.padding(8.dp),
                     )
                 } else {
                     for (hit in searchHits) {
                         val isSelected = hit.docId == selectedDocId
+                        val interaction = remember(hit.docId) { MutableInteractionSource() }
+                        val hovered by interaction.collectIsHoveredAsState()
+                        val bg = when {
+                            isSelected -> t.selectedSurface
+                            hovered -> t.hoverSurface
+                            else -> t.subtleSurface
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(7.dp))
-                                .background(
-                                    if (isSelected) tokens.primary.copy(alpha = 0.09f) else tokens.subtleSurface,
-                                    RoundedCornerShape(7.dp),
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isSelected) tokens.primary else tokens.border,
-                                    RoundedCornerShape(7.dp),
-                                )
-                                .clickable { onSelectDoc(hit.docId) }
-                                .padding(9.dp),
+                                .background(bg, RoundedCornerShape(7.dp))
+                                .hoverable(interaction)
+                                .clickable(interactionSource = interaction, indication = null) { onSelectDoc(hit.docId) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(
-                                hit.title,
-                                style = MaterialTheme.typography.body2,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSelected) tokens.primary else MaterialTheme.colors.onSurface,
+                                text = hit.title,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) t.primary else t.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (hit.path.isNotEmpty()) {
                                 Text(
-                                    hit.path.joinToString(" / "),
-                                    style = MaterialTheme.typography.caption,
-                                    color = tokens.muted,
+                                    text = hit.path.joinToString(" / "),
+                                    fontSize = 11.sp,
+                                    color = t.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             hit.snippets.firstOrNull()?.let { snippet ->
                                 Text(
-                                    snippet,
-                                    style = MaterialTheme.typography.caption,
-                                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.78f),
+                                    text = snippet,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = t.textSecondary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -491,13 +548,18 @@ private fun DocNavigationSidebar(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.error.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                    .border(1.dp, tokens.error.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                    .background(t.dangerBg, RoundedCornerShape(8.dp))
+                    .border(1.dp, t.dangerText.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("目录加载失败：$navError", style = MaterialTheme.typography.caption, color = tokens.error)
-                OutlinedButton(onClick = onRetryNav) { Text("重试") }
+                Text("目录加载失败：$navError", fontSize = 12.sp, color = t.dangerText)
+                PluginButton(
+                    text = "重试",
+                    onClick = onRetryNav,
+                    variant = PluginButtonVariant.OUTLINE,
+                    height = 28.dp,
+                )
             }
         } else if (nav != null && nav.items.isEmpty()) {
             Box(
@@ -506,24 +568,27 @@ private fun DocNavigationSidebar(
                     .padding(12.dp),
             ) {
                 Text(
-                    "该课程暂未发布任何课程文档资料。",
-                    style = MaterialTheme.typography.body2,
-                    color = tokens.muted,
+                    text = "该课程暂未发布任何课程文档资料。",
+                    fontSize = 13.sp,
+                    color = t.textMuted,
                 )
             }
         } else if (nav != null) {
             Text(
-                "文档目录 · 共 ${nav.totalDocCount()} 篇",
-                style = MaterialTheme.typography.caption,
-                color = tokens.muted,
+                text = "文档目录 · 共 ${nav.totalDocCount()} 篇",
+                style = tnumTextStyle(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = t.textMuted,
+                ),
             )
-            Divider(color = tokens.border)
+            Divider(color = t.border)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 for (node in nav.items) {
                     DocNavTreeNodeView(
@@ -531,7 +596,6 @@ private fun DocNavigationSidebar(
                         depth = 0,
                         selectedDocId = selectedDocId,
                         collapsedNodeIds = collapsedNodeIds,
-                        tokens = tokens,
                         onToggleExpand = onToggleExpand,
                         onSelectDoc = onSelectDoc,
                     )
@@ -547,19 +611,21 @@ private fun DocNavTreeNodeView(
     depth: Int,
     selectedDocId: String?,
     collapsedNodeIds: Set<String>,
-    tokens: HomeworkVisualTokens,
     onToggleExpand: (String) -> Unit,
     onSelectDoc: (String) -> Unit,
 ) {
+    val t = pluginUiTokens()
     val hasChildren = node.children.isNotEmpty()
     val isExpanded = node.id !in collapsedNodeIds
     val isSelected = node.docId != null && node.docId == selectedDocId
     val isFolder = node.kind == CourseDocNodeKind.CATEGORY || hasChildren
-    val prefix = when {
-        hasChildren && isExpanded -> "▾"
-        hasChildren && !isExpanded -> "▸"
-        isFolder -> "▸"
-        else -> "·"
+
+    val interaction = remember(node.id) { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        isSelected -> t.selectedSurface
+        hovered -> t.hoverSurface
+        else -> Color.Transparent
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -567,20 +633,11 @@ private fun DocNavTreeNodeView(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = (depth.coerceAtMost(5) * 14).dp)
+                .defaultMinSize(minHeight = 32.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(
-                    when {
-                        isSelected -> tokens.primary.copy(alpha = 0.11f)
-                        else -> Color.Transparent
-                    },
-                    RoundedCornerShape(6.dp),
-                )
-                .border(
-                    width = if (isSelected) 1.dp else 0.dp,
-                    color = if (isSelected) tokens.primary else Color.Transparent,
-                    shape = RoundedCornerShape(6.dp),
-                )
-                .clickable {
+                .background(bg, RoundedCornerShape(6.dp))
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null) {
                     if (node.docId != null) {
                         onSelectDoc(node.docId)
                     } else if (hasChildren) {
@@ -589,31 +646,57 @@ private fun DocNavTreeNodeView(
                 }
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Text(
-                text = prefix,
-                style = MaterialTheme.typography.body2,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected) tokens.primary else tokens.muted,
-                modifier = if (hasChildren) {
-                    Modifier.clickable { onToggleExpand(node.id) }
-                } else {
-                    Modifier
-                },
-            )
+            if (isFolder || hasChildren) {
+                val chevron = if (hasChildren && isExpanded) "▾" else "▸"
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .then(
+                            if (hasChildren) {
+                                Modifier.clickable { onToggleExpand(node.id) }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = chevron,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) t.primary else t.textMuted,
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier.size(16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .background(
+                                if (isSelected) t.primary else t.borderStrong,
+                                CircleShape,
+                            ),
+                    )
+                }
+            }
             Text(
                 text = node.title,
-                style = MaterialTheme.typography.body2,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 fontWeight = when {
                     isSelected -> FontWeight.SemiBold
                     isFolder -> FontWeight.Medium
                     else -> FontWeight.Normal
                 },
                 color = when {
-                    isSelected -> tokens.primary
-                    isFolder && node.docId == null -> MaterialTheme.colors.onSurface.copy(alpha = 0.85f)
-                    else -> MaterialTheme.colors.onSurface
+                    isSelected -> t.primary
+                    isFolder && node.docId == null -> t.textSecondary
+                    else -> t.textPrimary
                 },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -628,7 +711,6 @@ private fun DocNavTreeNodeView(
                     depth = depth + 1,
                     selectedDocId = selectedDocId,
                     collapsedNodeIds = collapsedNodeIds,
-                    tokens = tokens,
                     onToggleExpand = onToggleExpand,
                     onSelectDoc = onSelectDoc,
                 )
@@ -649,50 +731,50 @@ private fun DocReaderPane(
     error: String?,
     uiState: HomeworkUiState,
     copiedCodeHint: String?,
-    tokens: HomeworkVisualTokens,
+    lastCopiedCode: String?,
     onRetryDetail: (String) -> Unit,
     onDownloadAsset: (docId: String, HomeworkAttachment) -> Unit,
     onOpenInBrowser: (String) -> Unit,
     onCopyCode: (String) -> Unit,
     onDismissCopiedHint: () -> Unit,
 ) {
-    Box(
-        modifier = modifier
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(10.dp)),
-    ) {
+    val t = pluginUiTokens()
+    Column(modifier = modifier) {
+        PluginAsyncProgressLine(busy = loading)
         when {
             selectedDocId == null -> {
-                Box(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(28.dp)) {
                     Text(
-                        if (nav != null && nav.items.isEmpty()) {
+                        text = if (nav != null && nav.items.isEmpty()) {
                             "该课程「$courseTitle」当前没有已发布的文档内容。"
                         } else {
                             "请从左侧目录树中选择一篇课程文档。"
                         },
-                        style = MaterialTheme.typography.body2,
-                        color = tokens.muted,
+                        fontSize = 14.sp,
+                        color = t.textMuted,
                     )
                 }
             }
             detail == null && loading -> {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text("正在加载课程文档正文与附件…", style = MaterialTheme.typography.body2, color = tokens.muted)
+                    Text("正在加载课程文档正文与附件…", fontSize = 14.sp, color = t.textSecondary)
                 }
             }
             detail == null && !error.isNullOrBlank() -> {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    modifier = Modifier.fillMaxWidth().padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("加载课程文档失败：$error", style = MaterialTheme.typography.body2, color = tokens.error)
-                    OutlinedButton(onClick = { onRetryDetail(selectedDocId) }) {
-                        Text("重新加载")
-                    }
+                    Text("加载课程文档失败：$error", fontSize = 13.sp, color = t.dangerText)
+                    PluginButton(
+                        text = "重新加载",
+                        onClick = { onRetryDetail(selectedDocId) },
+                        variant = PluginButtonVariant.OUTLINE,
+                        height = 32.dp,
+                    )
                 }
             }
             detail != null -> {
@@ -701,152 +783,170 @@ private fun DocReaderPane(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (loading) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    if (!copiedCodeHint.isNullOrBlank()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(tokens.success.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                                .border(1.dp, tokens.success.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(copiedCodeHint, style = MaterialTheme.typography.caption, color = tokens.success, modifier = Modifier.weight(1f))
-                            TextButton(onClick = onDismissCopiedHint) { Text("关闭") }
-                        }
-                    }
-
-                    // 文档头部与快捷操作
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    // 限制阅读列最大宽度 760dp，提升长文扫视体验
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 760.dp)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            val crumbText = if (breadcrumbs.isNotEmpty()) {
-                                "$courseTitle / ${breadcrumbs.joinToString(" / ")}"
-                            } else {
-                                courseTitle
-                            }
-                            Text(
-                                crumbText,
-                                style = MaterialTheme.typography.caption,
-                                color = tokens.muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                detail.title,
-                                fontSize = 19.sp,
-                                lineHeight = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colors.onSurface,
+                        if (!copiedCodeHint.isNullOrBlank()) {
+                            PluginCalloutBanner(
+                                text = copiedCodeHint,
+                                tone = PluginBadgeTone.SUCCESS,
+                                actionLabel = "关闭",
+                                onAction = onDismissCopiedHint,
                             )
                         }
-                        StatusBadge("v${detail.revisionNumber}", tokens.primary)
-                        OutlinedButton(
-                            onClick = { onRetryDetail(detail.docId) },
-                            enabled = !loading,
-                        ) {
-                            Text("刷新文档")
-                        }
-                        OutlinedButton(onClick = { onOpenInBrowser(detail.webUrl) }) {
-                            Text("在浏览器打开")
-                        }
-                    }
 
-                    // 顶部附件列表
-                    if (detail.attachments.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                                .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        // 文档头部与快捷操作
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Text(
-                                "课程资料附件 (${detail.attachments.size})",
-                                style = MaterialTheme.typography.subtitle2,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            for (att in detail.attachments) {
-                                val dlKey = HomeworkController.docDownloadKey(courseId, detail.docId, att)
-                                DocAttachmentRow(
-                                    attachment = att,
-                                    dlState = uiState.downloadStates[dlKey],
-                                    tokens = tokens,
-                                    onDownload = { onDownloadAsset(detail.docId, att) },
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                val crumbText = if (breadcrumbs.isNotEmpty()) {
+                                    "$courseTitle / ${breadcrumbs.joinToString(" / ")}"
+                                } else {
+                                    courseTitle
+                                }
+                                Text(
+                                    text = crumbText,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    color = t.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = detail.title,
+                                    fontSize = 22.sp,
+                                    lineHeight = 30.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = (-0.3).sp,
+                                    color = t.textPrimary,
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                PluginBadge(
+                                    text = "v${detail.revisionNumber}",
+                                    tone = PluginBadgeTone.INFO,
+                                    tabular = true,
+                                )
+                                PluginButton(
+                                    text = "刷新文档",
+                                    onClick = { onRetryDetail(detail.docId) },
+                                    variant = PluginButtonVariant.OUTLINE,
+                                    enabled = !loading,
+                                    height = 32.dp,
+                                )
+                                PluginButton(
+                                    text = "在浏览器打开",
+                                    onClick = { onOpenInBrowser(detail.webUrl) },
+                                    variant = PluginButtonVariant.OUTLINE,
+                                    height = 32.dp,
                                 )
                             }
                         }
-                    }
 
-                    Divider(color = tokens.border)
-
-                    // 正文富文本块
-                    if (detail.blocks.isEmpty()) {
-                        Text(
-                            "该文档暂未包含可展示的正文内容。",
-                            style = MaterialTheme.typography.body2,
-                            color = tokens.muted,
-                        )
-                    } else {
-                        SelectionContainer {
+                        // 顶部附件列表
+                        if (detail.attachments.isNotEmpty()) {
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                for (block in detail.blocks) {
-                                    RenderCourseDocBlock(
-                                        courseId = courseId,
-                                        docId = detail.docId,
-                                        block = block,
-                                        uiState = uiState,
-                                        tokens = tokens,
-                                        onDownloadAsset = { att -> onDownloadAsset(detail.docId, att) },
-                                        onOpenInBrowser = onOpenInBrowser,
-                                        onCopyCode = onCopyCode,
+                                Text(
+                                    text = "课程资料附件 (${detail.attachments.size})",
+                                    style = tnumTextStyle(
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = t.textPrimary,
+                                    ),
+                                )
+                                for (att in detail.attachments) {
+                                    val dlKey = HomeworkController.docDownloadKey(courseId, detail.docId, att)
+                                    DocAttachmentRow(
+                                        attachment = att,
+                                        dlState = uiState.downloadStates[dlKey],
+                                        onDownload = { onDownloadAsset(detail.docId, att) },
                                     )
                                 }
                             }
                         }
-                    }
 
-                    // 内嵌图片下载区
-                    if (detail.images.isNotEmpty()) {
-                        Divider(color = tokens.border)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                                .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
+                        Divider(color = t.border)
+
+                        // 正文富文本块
+                        if (detail.blocks.isEmpty()) {
                             Text(
-                                "文档内嵌图片 (${detail.images.size})",
-                                style = MaterialTheme.typography.caption,
-                                fontWeight = FontWeight.SemiBold,
-                                color = tokens.muted,
+                                text = "该文档暂未包含可展示的正文内容。",
+                                fontSize = 14.sp,
+                                color = t.textMuted,
                             )
-                            for (img in detail.images) {
-                                val dlKey = HomeworkController.docDownloadKey(courseId, detail.docId, img)
-                                DocAttachmentRow(
-                                    attachment = img,
-                                    dlState = uiState.downloadStates[dlKey],
-                                    tokens = tokens,
-                                    downloadLabel = "保存图片",
-                                    onDownload = { onDownloadAsset(detail.docId, img) },
+                        } else {
+                            SelectionContainer {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    for (block in detail.blocks) {
+                                        RenderCourseDocBlock(
+                                            courseId = courseId,
+                                            docId = detail.docId,
+                                            block = block,
+                                            uiState = uiState,
+                                            lastCopiedCode = lastCopiedCode,
+                                            onDownloadAsset = { att -> onDownloadAsset(detail.docId, att) },
+                                            onOpenInBrowser = onOpenInBrowser,
+                                            onCopyCode = onCopyCode,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 内嵌图片下载区
+                        if (detail.images.isNotEmpty()) {
+                            Divider(color = t.border)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "文档内嵌图片 (${detail.images.size})",
+                                    style = tnumTextStyle(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = t.textSecondary,
+                                    ),
                                 )
+                                for (img in detail.images) {
+                                    val dlKey = HomeworkController.docDownloadKey(courseId, detail.docId, img)
+                                    DocAttachmentRow(
+                                        attachment = img,
+                                        dlState = uiState.downloadStates[dlKey],
+                                        downloadLabel = "保存图片",
+                                        onDownload = { onDownloadAsset(detail.docId, img) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -862,41 +962,46 @@ private fun RenderCourseDocBlock(
     docId: String,
     block: CourseDocBlock,
     uiState: HomeworkUiState,
-    tokens: HomeworkVisualTokens,
+    lastCopiedCode: String?,
     onDownloadAsset: (HomeworkAttachment) -> Unit,
     onOpenInBrowser: (String) -> Unit,
     onCopyCode: (String) -> Unit,
 ) {
+    val t = pluginUiTokens()
     when (block) {
         is CourseDocBlock.Heading -> {
-            val size = when (block.level) {
-                1 -> 18.sp
-                2 -> 17.sp
-                3 -> 16.sp
-                4 -> 15.sp
-                else -> 14.sp
+            val (size, lineH, weight) = when (block.level) {
+                1 -> Triple(20.sp, 28.sp, FontWeight.Bold)
+                2 -> Triple(18.sp, 26.sp, FontWeight.SemiBold)
+                3 -> Triple(16.sp, 24.sp, FontWeight.SemiBold)
+                else -> Triple(14.5.sp, 22.sp, FontWeight.SemiBold)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                modifier = Modifier.padding(top = if (block.level <= 2) 6.dp else 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 Text(
-                    block.text,
+                    text = block.text,
                     fontSize = size,
-                    lineHeight = (size.value + 7).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colors.onSurface,
+                    lineHeight = lineH,
+                    fontWeight = weight,
+                    letterSpacing = if (block.level <= 2) (-0.2).sp else 0.sp,
+                    color = t.textPrimary,
                 )
                 if (block.level <= 2) {
-                    Divider(color = tokens.border.copy(alpha = 0.6f))
+                    Divider(color = t.border.copy(alpha = 0.7f))
                 }
             }
         }
         is CourseDocBlock.Paragraph -> {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (block.text.isNotBlank()) {
                     Text(
-                        block.text,
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                        color = MaterialTheme.colors.onSurface,
+                        text = block.text,
+                        fontSize = 15.sp,
+                        lineHeight = 26.sp,
+                        letterSpacing = 0.1.sp,
+                        color = t.textPrimary,
                     )
                 }
                 if (block.links.isNotEmpty()) {
@@ -907,10 +1012,9 @@ private fun RenderCourseDocBlock(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         for (link in block.links) {
-                            FilterChipButton(
+                            PluginFilterChip(
                                 label = "链接：${link.label}",
                                 selected = false,
-                                tokens = tokens,
                                 onClick = { onOpenInBrowser(link.href) },
                             )
                         }
@@ -919,85 +1023,154 @@ private fun RenderCourseDocBlock(
             }
         }
         is CourseDocBlock.BulletList -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (item in block.items) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(start = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("•", fontSize = 14.sp, color = tokens.primary, fontWeight = FontWeight.Bold)
-                        Text(item, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
+                        Text(
+                            text = "•",
+                            fontSize = 15.sp,
+                            lineHeight = 26.sp,
+                            color = t.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = item,
+                            fontSize = 15.sp,
+                            lineHeight = 26.sp,
+                            letterSpacing = 0.1.sp,
+                            color = t.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
         }
         is CourseDocBlock.OrderedList -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 block.items.forEachIndexed { idx, item ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("${block.start + idx}.", fontSize = 14.sp, color = tokens.primary, fontWeight = FontWeight.SemiBold)
-                        Text(item, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
+                        Text(
+                            text = "${block.start + idx}.",
+                            style = tnumTextStyle(
+                                fontSize = 15.sp,
+                                lineHeight = 26.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = t.primary,
+                            ),
+                        )
+                        Text(
+                            text = item,
+                            fontSize = 15.sp,
+                            lineHeight = 26.sp,
+                            letterSpacing = 0.1.sp,
+                            color = t.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
         }
         is CourseDocBlock.TaskList -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (task in block.items) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 5.dp)
+                                .size(16.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (task.checked) t.successDot else t.card,
+                                    RoundedCornerShape(4.dp),
+                                )
+                                .then(
+                                    if (task.checked) {
+                                        Modifier
+                                    } else {
+                                        Modifier.border(1.5.dp, t.borderStrong, RoundedCornerShape(4.dp))
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (task.checked) {
+                                Text(
+                                    text = "✓",
+                                    fontSize = 11.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                )
+                            }
+                        }
                         Text(
-                            if (task.checked) "[✓]" else "[ ]",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            color = if (task.checked) tokens.success else tokens.muted,
-                            fontWeight = FontWeight.SemiBold,
+                            text = task.text,
+                            fontSize = 15.sp,
+                            lineHeight = 26.sp,
+                            letterSpacing = 0.1.sp,
+                            color = if (task.checked) t.textSecondary else t.textPrimary,
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(task.text, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
         is CourseDocBlock.CodeBlock -> {
+            val isCopied = lastCopiedCode == block.code
+            val shape = RoundedCornerShape(8.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                    .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .clip(shape)
+                    .background(t.subtleSurface, shape)
+                    .border(1.dp, t.border, shape),
             ) {
+                // 30dp 顶部代码块标题条
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .background(t.hoverSurface)
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        block.language ?: "code",
-                        style = MaterialTheme.typography.caption,
+                        text = block.language?.takeIf { it.isNotBlank() } ?: "code",
+                        fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = tokens.muted,
+                        fontWeight = FontWeight.Medium,
+                        color = t.textSecondary,
                     )
                     Text(
-                        "复制代码",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.primary,
+                        text = if (isCopied) "已复制 ✓" else "复制代码",
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
+                        color = if (isCopied) t.successText else t.primary,
                         modifier = Modifier.clickable { onCopyCode(block.code) },
                     )
                 }
-                Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp),
+                ) {
                     Text(
-                        block.code,
+                        text = block.code,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = MaterialTheme.colors.onSurface,
+                        lineHeight = 20.sp,
+                        color = t.textPrimary,
                     )
                 }
             }
@@ -1006,54 +1179,55 @@ private fun RenderCourseDocBlock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.subtleSurface, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .height(IntrinsicSize.Min)
+                    .background(t.subtleSurface, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
                     modifier = Modifier
                         .width(3.dp)
-                        .height(20.dp)
-                        .background(tokens.primary.copy(alpha = 0.6f), RoundedCornerShape(2.dp)),
+                        .fillMaxHeight()
+                        .background(t.primary.copy(alpha = 0.65f), RoundedCornerShape(999.dp)),
                 )
                 Text(
-                    block.text,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp,
-                    color = MaterialTheme.colors.onSurface.copy(alpha = 0.82f),
+                    text = block.text,
+                    fontSize = 15.sp,
+                    lineHeight = 25.sp,
+                    color = t.textSecondary,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
         is CourseDocBlock.Callout -> {
-            val accent = when (block.kind.lowercase()) {
-                "warning" -> tokens.warning
-                "danger" -> tokens.error
-                "tip" -> tokens.success
-                else -> tokens.primary
+            val (bg, fg) = when (block.kind.lowercase()) {
+                "warning" -> t.warningBg to t.warningText
+                "danger" -> t.dangerBg to t.dangerText
+                "tip" -> t.successBg to t.successText
+                else -> t.infoBg to t.infoText
             }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(accent.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                    .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                    .padding(10.dp),
+                    .background(bg, RoundedCornerShape(8.dp))
+                    .border(1.dp, fg.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 block.title?.let {
                     Text(
-                        it,
-                        style = MaterialTheme.typography.subtitle2,
+                        text = it,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = accent,
+                        color = fg,
                     )
                 }
                 if (block.text.isNotBlank()) {
                     Text(
-                        block.text,
+                        text = block.text,
                         fontSize = 14.sp,
-                        lineHeight = 21.sp,
-                        color = MaterialTheme.colors.onSurface,
+                        lineHeight = 23.sp,
+                        color = t.textPrimary,
                     )
                 }
             }
@@ -1062,67 +1236,28 @@ private fun RenderCourseDocBlock(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.subtleSurface, RoundedCornerShape(6.dp))
-                    .border(1.dp, tokens.border, RoundedCornerShape(6.dp))
+                    .background(t.subtleSurface, RoundedCornerShape(6.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(6.dp))
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Text(
-                    block.latex,
+                    text = block.latex,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 13.sp,
-                    color = MaterialTheme.colors.onSurface,
+                    lineHeight = 20.sp,
+                    color = t.textPrimary,
                 )
             }
         }
         is CourseDocBlock.Table -> {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, tokens.border, RoundedCornerShape(6.dp))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (block.headers.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .background(tokens.primary.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        for (cell in block.headers) {
-                            Text(
-                                cell,
-                                style = MaterialTheme.typography.caption,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.width(140.dp),
-                            )
-                        }
-                    }
-                }
-                for (row in block.rows) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        for (cell in row) {
-                            Text(
-                                cell,
-                                style = MaterialTheme.typography.caption,
-                                modifier = Modifier.width(140.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            CourseDocTableBlock(headers = block.headers, rows = block.rows)
         }
         is CourseDocBlock.AttachmentCard -> {
             val dlKey = HomeworkController.docDownloadKey(courseId, docId, block.attachment)
             DocAttachmentRow(
                 attachment = block.attachment,
                 dlState = uiState.downloadStates[dlKey],
-                tokens = tokens,
                 onDownload = { onDownloadAsset(block.attachment) },
             )
         }
@@ -1130,47 +1265,145 @@ private fun RenderCourseDocBlock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.subtleSurface, RoundedCornerShape(6.dp))
-                    .border(1.dp, tokens.border, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "[图片] ${block.alt ?: block.attachment?.name ?: "文档插图"}",
-                    style = MaterialTheme.typography.caption,
-                    color = tokens.muted,
+                    text = "[图片] ${block.alt ?: block.attachment?.name ?: "文档插图"}",
+                    fontSize = 12.sp,
+                    color = t.textSecondary,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 block.attachment?.let { att ->
-                    OutlinedButton(onClick = { onDownloadAsset(att) }) {
-                        Text("下载图片")
-                    }
+                    PluginButton(
+                        text = "下载图片",
+                        onClick = { onDownloadAsset(att) },
+                        variant = PluginButtonVariant.OUTLINE,
+                        height = 30.dp,
+                    )
                 }
             }
         }
         CourseDocBlock.HorizontalRule -> {
-            Divider(color = tokens.border)
+            Divider(color = t.border)
         }
     }
+}
+
+@Composable
+private fun CourseDocTableBlock(
+    headers: List<String>,
+    rows: List<List<String>>,
+) {
+    val t = pluginUiTokens()
+    val columnCount = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
+    if (columnCount == 0) return
+
+    val columnWidths: List<Dp> = remember(headers, rows, columnCount) {
+        (0 until columnCount).map { col ->
+            var maxUnits = 0
+            headers.getOrNull(col)?.let { cell ->
+                maxUnits = maxOf(maxUnits, estimateTextUnits(cell))
+            }
+            for (row in rows) {
+                row.getOrNull(col)?.let { cell ->
+                    maxUnits = maxOf(maxUnits, estimateTextUnits(cell))
+                }
+            }
+            (maxUnits * 7.5f + 24f).dp.coerceIn(110.dp, 280.dp)
+        }
+    }
+    val shape = RoundedCornerShape(8.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, t.border, shape)
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        Column {
+            if (headers.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .background(t.subtleSurface)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    for (col in 0 until columnCount) {
+                        Text(
+                            text = headers.getOrNull(col).orEmpty(),
+                            style = tnumTextStyle(
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = t.textPrimary,
+                            ),
+                            modifier = Modifier
+                                .width(columnWidths[col])
+                                .widthIn(min = 110.dp, max = 280.dp),
+                        )
+                    }
+                }
+                Divider(color = t.border)
+            }
+            rows.forEachIndexed { idx, row ->
+                val rowBg = if (idx % 2 == 1) t.subtleSurface.copy(alpha = 0.55f) else t.card
+                Row(
+                    modifier = Modifier
+                        .background(rowBg)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    for (col in 0 until columnCount) {
+                        Text(
+                            text = row.getOrNull(col).orEmpty(),
+                            style = tnumTextStyle(
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = t.textPrimary,
+                            ),
+                            modifier = Modifier
+                                .width(columnWidths[col])
+                                .widthIn(min = 110.dp, max = 280.dp),
+                        )
+                    }
+                }
+                if (idx < rows.lastIndex) {
+                    Divider(color = t.border.copy(alpha = 0.7f))
+                }
+            }
+        }
+    }
+}
+
+private fun estimateTextUnits(text: String): Int {
+    var units = 0
+    for (ch in text) {
+        units += if (ch.code > 0x7F) 2 else 1
+    }
+    return units
 }
 
 @Composable
 private fun DocAttachmentRow(
     attachment: HomeworkAttachment,
     dlState: AttachmentDownloadState?,
-    tokens: HomeworkVisualTokens,
     downloadLabel: String = "下载资料",
     onDownload: () -> Unit,
 ) {
+    val t = pluginUiTokens()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(8.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .background(t.card, RoundedCornerShape(8.dp))
+            .border(1.dp, t.border, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1180,22 +1413,26 @@ private fun DocAttachmentRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    attachment.name,
-                    style = MaterialTheme.typography.body2,
+                    text = attachment.name,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
+                    color = t.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 attachment.sizeBytes?.let { sz ->
                     Text(
-                        SafeFileSupport.formatByteSize(sz),
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.muted,
+                        text = SafeFileSupport.formatByteSize(sz),
+                        style = tnumTextStyle(fontSize = 11.sp, color = t.textMuted),
                     )
                 }
                 attachment.contentType?.takeIf { it.isNotBlank() }?.let { mime ->
-                    StatusBadge(mime.substringAfterLast('/'), tokens.primary)
+                    PluginBadge(
+                        text = mime.substringAfterLast('/'),
+                        tone = PluginBadgeTone.INFO,
+                    )
                 }
             }
             when (dlState) {
@@ -1203,22 +1440,25 @@ private fun DocAttachmentRow(
                     val progressText = dlState.totalBytes?.let {
                         "${SafeFileSupport.formatByteSize(dlState.downloadedBytes)} / ${SafeFileSupport.formatByteSize(it)}"
                     } ?: SafeFileSupport.formatByteSize(dlState.downloadedBytes)
-                    Text("下载中：$progressText", style = MaterialTheme.typography.caption, color = tokens.primary)
+                    Text(
+                        text = "下载中：$progressText",
+                        style = tnumTextStyle(fontSize = 11.sp, color = t.primary),
+                    )
                 }
                 is AttachmentDownloadState.Saved -> {
                     Text(
-                        "已保存：${dlState.savedPath}",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.success,
+                        text = "已保存：${dlState.savedPath}",
+                        fontSize = 11.sp,
+                        color = t.successText,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 is AttachmentDownloadState.Failed -> {
                     Text(
-                        dlState.message,
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.error,
+                        text = dlState.message,
+                        fontSize = 11.sp,
+                        color = t.dangerText,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1226,11 +1466,12 @@ private fun DocAttachmentRow(
                 null -> Unit
             }
         }
-        OutlinedButton(
+        PluginButton(
+            text = if (dlState is AttachmentDownloadState.Failed) "重试下载" else downloadLabel,
             onClick = onDownload,
+            variant = PluginButtonVariant.OUTLINE,
             enabled = dlState !is AttachmentDownloadState.Downloading,
-        ) {
-            Text(if (dlState is AttachmentDownloadState.Failed) "重试下载" else downloadLabel)
-        }
+            height = 30.dp,
+        )
     }
 }

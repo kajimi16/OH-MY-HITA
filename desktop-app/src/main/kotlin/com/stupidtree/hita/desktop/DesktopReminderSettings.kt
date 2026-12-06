@@ -19,11 +19,9 @@ import androidx.compose.material.AlertDialog
 import androidx.compose.material.DropdownMenu
 import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Switch
 import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -493,7 +491,7 @@ internal fun DesktopSettingsContent(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { recordingAction = null }) { Text("取消") }
+                            DesktopGhostButton(text = "取消", onClick = { recordingAction = null })
                         }
                     }
 
@@ -638,22 +636,26 @@ private fun DesktopQuietHoursSettings(
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
         ) {
-            OutlinedTextField(
+            DesktopTextField(
                 value = startText,
                 onValueChange = { startText = it.take(5) },
-                label = { Text("开始 (HH:mm)") },
-                singleLine = true,
+                label = "开始 (HH:mm)",
+                placeholder = "22:30",
                 isError = start == null || start == end,
+                height = 34.dp,
+                textStyleExtra = TabularNumeralStyle,
                 modifier = Modifier.weight(1f),
             )
-            OutlinedTextField(
+            DesktopTextField(
                 value = endText,
                 onValueChange = { endText = it.take(5) },
-                label = { Text("结束 (HH:mm)") },
-                singleLine = true,
+                label = "结束 (HH:mm)",
+                placeholder = "07:30",
                 isError = end == null || start == end,
+                height = 34.dp,
+                textStyleExtra = TabularNumeralStyle,
                 modifier = Modifier.weight(1f),
             )
             DesktopSecondaryButton(
