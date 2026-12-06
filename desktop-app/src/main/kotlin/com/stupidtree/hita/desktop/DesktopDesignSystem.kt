@@ -389,6 +389,81 @@ internal fun DesktopKeycap(
 }
 
 @Composable
+internal fun DesktopVectorBadge(
+    icon: ImageVector,
+    accent: Color,
+    contentDescription: String? = null,
+    size: Dp = 36.dp,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val palette = DesktopDesign.palette
+    val cornerRadius = when {
+        size <= 22.dp -> 6.dp
+        size <= 28.dp -> 7.dp
+        else -> 10.dp
+    }
+    val shape = RoundedCornerShape(cornerRadius)
+    val topAlpha = when {
+        selected && palette.isDark -> 0.26f
+        selected -> 0.16f
+        palette.isDark -> 0.18f
+        else -> 0.10f
+    }
+    val bottomAlpha = when {
+        selected && palette.isDark -> 0.14f
+        selected -> 0.08f
+        palette.isDark -> 0.09f
+        else -> 0.05f
+    }
+    val borderAlpha = if (selected) 0.40f else 0.22f
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = topAlpha),
+                        accent.copy(alpha = bottomAlpha),
+                    ),
+                ),
+                shape,
+            )
+            .border(1.dp, accent.copy(alpha = borderAlpha), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = accent,
+            modifier = Modifier.size((size.value * 0.58f).dp),
+        )
+    }
+}
+
+@Composable
+internal fun DesktopPluginBadge(
+    pluginId: String,
+    label: String,
+    size: Dp = 36.dp,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val palette = DesktopDesign.palette
+    val spec = DesktopIcons.pluginIconFor(pluginId)
+    val icon = spec?.icon ?: DesktopIcons.PluginPuzzle
+    val accent = spec?.accent(palette.isDark) ?: courseColorFor(pluginId, palette.isDark).accentBar
+    DesktopVectorBadge(
+        icon = icon,
+        accent = accent,
+        contentDescription = label,
+        size = size,
+        selected = selected,
+        modifier = modifier,
+    )
+}
+
+@Composable
 internal fun DesktopMonogramBadge(
     label: String,
     seed: String = label,

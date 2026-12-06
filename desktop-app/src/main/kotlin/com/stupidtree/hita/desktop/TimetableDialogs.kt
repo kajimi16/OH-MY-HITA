@@ -247,7 +247,12 @@ internal fun TimetableEventDetail(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    DesktopMonogramBadge(label = event.name, seed = event.name, size = 36.dp)
+                    DesktopVectorBadge(
+                        icon = if (event.type == "CLASS") DesktopIcons.BookOpen else DesktopIcons.Clock,
+                        accent = swatch.accentBar,
+                        contentDescription = event.name,
+                        size = 36.dp,
+                    )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = event.name,

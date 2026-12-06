@@ -446,10 +446,11 @@ internal fun Shell(
                                         fontSize = 13.sp,
                                         color = palette.textMuted,
                                     )
-                                    DesktopMonogramBadge(
+                                    DesktopPluginBadge(
+                                        pluginId = activePanel.pluginId,
                                         label = activePanel.entry.title,
-                                        seed = activePanel.pluginId,
-                                        size = 22.dp,
+                                        size = 24.dp,
+                                        selected = true,
                                     )
                                     Text(
                                         text = activePanel.entry.title,
@@ -799,7 +800,13 @@ private fun DesktopSidebar(
                     modifier = Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)),
                 )
             } else {
-                DesktopMonogramBadge(label = "H", seed = "oh-my-hita", size = 26.dp)
+                DesktopVectorBadge(
+                    icon = DesktopIcons.BrandHita,
+                    accent = palette.primary,
+                    contentDescription = APP_NAME,
+                    size = 26.dp,
+                    selected = true,
+                )
             }
             if (!collapsed) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -1162,10 +1169,11 @@ private fun SidebarPluginPanelItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(8.dp),
         ) {
-            DesktopMonogramBadge(
+            DesktopPluginBadge(
+                pluginId = panel.pluginId,
                 label = panel.entry.title,
-                seed = panel.pluginId,
-                size = 20.dp,
+                size = 22.dp,
+                selected = selected,
             )
             if (!collapsed) {
                 Text(
@@ -1337,10 +1345,11 @@ private fun QuickJumpPaletteDialog(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 when (val t = item.target) {
-                                    is QuickJumpTarget.Panel -> DesktopMonogramBadge(
+                                    is QuickJumpTarget.Panel -> DesktopPluginBadge(
+                                        pluginId = t.panel.pluginId,
                                         label = t.panel.entry.title,
-                                        seed = t.panel.pluginId,
                                         size = 24.dp,
+                                        selected = active,
                                     )
                                     else -> {
                                         val icon = when (t) {
@@ -2304,7 +2313,11 @@ private fun PluginRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                DesktopMonogramBadge(label = info.displayName, seed = info.record.id, size = 40.dp)
+                DesktopPluginBadge(
+                    pluginId = info.record.id,
+                    label = info.displayName,
+                    size = 40.dp,
+                )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
