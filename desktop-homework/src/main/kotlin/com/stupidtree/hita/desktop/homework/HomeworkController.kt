@@ -63,6 +63,16 @@ data class HomeworkUiState(
 ) {
     fun unfinishedCount(): Int = items.count { it.published && !it.submitted }
 
+    fun pendingUpcomingCount(nowMillis: Long = System.currentTimeMillis()): Int =
+        items.count { it.published && it.isPendingUpcoming(nowMillis) }
+
+    fun overdueUnsubmittedCount(nowMillis: Long = System.currentTimeMillis()): Int =
+        items.count { it.published && it.isOverdueUnsubmitted(nowMillis) }
+
+    fun lateSubmittedCount(): Int = items.count { it.published && it.isLateSubmitted() }
+
+    fun onTimeSubmittedCount(): Int = items.count { it.published && it.submitted && !it.isLateSubmitted() }
+
     fun agendaCandidateCount(): Int = items.count { it.published && !it.submitted && it.dueAtMillis != null }
 }
 
@@ -362,7 +372,7 @@ class HomeworkController(
                 loginGeniusTaSync(username, password)
                 Unit
             }.onFailure { err ->
-                updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
+                updateState { it.copy(geniusTaSyncing = false, geniusTaError = it.geniusTaError ?: err.message) }
             }
             onComplete(result)
         }
@@ -407,7 +417,7 @@ class HomeworkController(
                 connectGeniusTaCookieSync(cookieHeader)
                 Unit
             }.onFailure { err ->
-                updateState { it.copy(graderSyncing = false, graderError = it.graderError ?: err.message) }
+                updateState { it.copy(geniusTaSyncing = false, geniusTaError = it.geniusTaError ?: err.message) }
             }
             onComplete(result)
         }
@@ -701,9 +711,14 @@ class HomeworkController(
         }
         val updated = targetRef.get().map { existing ->
             if (existing.id == item.id) {
+                val isLate = existing.dueAtMillis != null && receipt.submittedAtMillis > existing.dueAtMillis
                 existing.copy(
                     submitted = true,
-                    submissionStatus = HomeworkSubmissionStatus.SUBMITTED,
+                    submissionStatus = if (isLate) {
+                        HomeworkSubmissionStatus.LATE_SUBMITTED
+                    } else {
+                        HomeworkSubmissionStatus.SUBMITTED
+                    },
                     submissionId = receipt.submissionId,
                     submittedAtMillis = receipt.submittedAtMillis,
                 )
