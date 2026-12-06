@@ -13,17 +13,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,20 +28,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import javax.swing.SwingUtilities
 
 /**
- * 桌面端成绩查询与 GPA 分析交互面板（`DESKTOP_API_VERSION = 2`）。
+ * 桌面端成绩查询与 GPA 分析交互面板（Porcelain 2.0 / Carbon Slate 2.0）。
  *
  * 独立放在单独文件中，避免纯宿主加载测试在不组合 UI 时提前解析 Compose Material 类。
- * 全部容器与文字颜色通过 `MaterialTheme.colors` 与 `isLight` 动态适配浅色与深色主题。
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun ScorePluginPanel(
     controller: ScoreController,
@@ -74,418 +72,352 @@ internal fun ScorePluginPanel(
         onDispose { unsubscribe() }
     }
 
-    val isLight = MaterialTheme.colors.isLight
-    val surfaceColor = MaterialTheme.colors.surface
-    val onSurface = MaterialTheme.colors.onSurface
-    val borderColor = onSurface.copy(alpha = if (isLight) 0.14f else 0.22f)
-    val mutedColor = onSurface.copy(alpha = 0.66f)
-    val subtleBg = onSurface.copy(alpha = if (isLight) 0.04f else 0.08f)
-    val primaryColor = MaterialTheme.colors.primary
-    val secondaryColor = MaterialTheme.colors.secondary
-    val errorColor = MaterialTheme.colors.error
-    val palette = remember(isLight) { ScoreVisualPalette.forTheme(isLight) }
+    val t = pluginUiTokens()
+    val palette = remember(t.isLight) { ScoreVisualPalette.forTheme(t.isLight) }
+    val connected = uiState.loggedIn && !uiState.sessionExpired
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. 顶部连接与状态栏
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(surfaceColor, RoundedCornerShape(10.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "成绩查询与 GPA 分析",
-                            style = MaterialTheme.typography.h6,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "纯 JVM 桌面插件 · Desktop API v$apiVersion" +
-                                (uiState.dataSourceLabel?.let { " · 数据源：$it" } ?: " · 本地隔离存储"),
-                            style = MaterialTheme.typography.caption,
-                            color = mutedColor,
-                        )
-                    }
-                    val (badgeText, badgeColor) = when {
-                        uiState.sessionExpired -> "会话已过期" to errorColor
-                        uiState.loggedIn -> "教务已连接" to palette.excellent
-                        uiState.scoresByTerm.isNotEmpty() -> "离线视图" to palette.good
-                        else -> "未连接" to mutedColor
-                    }
-                    StatusPill(text = badgeText, color = badgeColor)
-                }
-
-                // 紧凑操作栏
+            // 1. 粘性顶部状态与操作栏（已连接折叠为 38.dp 栏）
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(t.subtleSurface, RoundedCornerShape(10.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (uiState.loggedIn && !uiState.sessionExpired) {
-                        Button(
-                            onClick = { controller.refreshScores() },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text("刷新成绩")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val (badgeText, badgeTone) = when {
+                            uiState.sessionExpired -> "会话已过期" to PluginBadgeTone.DANGER
+                            uiState.loggedIn -> "教务已连接" to PluginBadgeTone.SUCCESS
+                            uiState.scoresByTerm.isNotEmpty() -> "离线视图" to PluginBadgeTone.INFO
+                            else -> "未连接" to PluginBadgeTone.NEUTRAL
                         }
-                        OutlinedButton(
-                            onClick = { showConnectionForm = !showConnectionForm },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text(if (showConnectionForm) "收起会话详情" else "会话详情")
+                        PluginBadge(text = badgeText, tone = badgeTone, showDot = true)
+                        val profileSummary = uiState.profile?.let { p ->
+                            listOfNotNull(p.displayName, p.maskedStudentId, p.school).joinToString(" · ")
                         }
-                        OutlinedButton(
-                            onClick = {
-                                cookieInput = ""
-                                showConnectionForm = false
-                                controller.logoutAndClearCredentials()
-                            },
-                            enabled = !uiState.busy,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = errorColor),
-                        ) {
-                            Text("退出并清除凭据")
-                        }
-                    } else {
-                        Button(
-                            onClick = { showConnectionForm = !showConnectionForm },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text(if (showConnectionForm) "收起登录面板" else "学号密码登录")
-                        }
-                        if (uiState.sharedSessionAvailable) {
-                            OutlinedButton(
-                                onClick = { controller.connectFromSharedSession() },
+                        Text(
+                            text = profileSummary ?: (uiState.dataSourceLabel?.let { "数据源：$it" } ?: "本地离线存储"),
+                            fontSize = 12.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            color = t.textSecondary,
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (connected) {
+                            PluginButton(
+                                text = "刷新成绩",
+                                onClick = { controller.refreshScores() },
+                                variant = PluginButtonVariant.PRIMARY,
                                 enabled = !uiState.busy,
-                            ) {
-                                Text("复用教务会话")
-                            }
-                        }
-                        if (controller.webLoginAvailable) {
-                            OutlinedButton(
-                                onClick = { controller.openAutoLogin() },
+                                height = 28.dp,
+                            )
+                            PluginButton(
+                                text = if (showConnectionForm) "收起详情" else "会话详情",
+                                onClick = { showConnectionForm = !showConnectionForm },
+                                variant = PluginButtonVariant.OUTLINE,
                                 enabled = !uiState.busy,
-                            ) {
-                                Text("网页弹窗登录")
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { controller.loadDemoDataset() },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text("载入脱敏示例数据")
-                        }
-                        OutlinedButton(
-                            onClick = { showJsonImportBox = !showJsonImportBox },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text(if (showJsonImportBox) "关闭 JSON 导入" else "导入脱敏 JSON")
-                        }
-                        if (uiState.loggedIn || uiState.scoresByTerm.isNotEmpty()) {
-                            OutlinedButton(
+                                height = 28.dp,
+                            )
+                            PluginButton(
+                                text = "退出",
                                 onClick = {
                                     cookieInput = ""
+                                    showConnectionForm = false
                                     controller.logoutAndClearCredentials()
                                 },
+                                variant = PluginButtonVariant.DANGER_OUTLINE,
                                 enabled = !uiState.busy,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = errorColor),
-                            ) {
-                                Text("清除本地数据")
-                            }
-                        }
-                    }
-                }
-
-                if (uiState.loggedIn && !uiState.sessionExpired && showConnectionForm) {
-                    Divider(color = borderColor)
-                    val profile = uiState.profile
-                    Text(
-                        text = buildString {
-                            append("账号：")
-                            append(profile?.displayName ?: "深圳教务学生")
-                            profile?.maskedStudentId?.let { append("（$it）") }
-                            profile?.studentType?.let { append(" · $it") }
-                            profile?.school?.let { append(" · $it") }
-                        },
-                        style = MaterialTheme.typography.body2,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "通道：${uiState.connectedBaseUrl ?: uiState.endpointMode.baseUrl}" +
-                            (uiState.verifiedAtText?.let { " · 上次校验：$it" } ?: ""),
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
-                }
-
-                if ((!uiState.loggedIn || uiState.sessionExpired) && (showConnectionForm || uiState.scoresByTerm.isEmpty())) {
-                    Divider(color = borderColor)
-                    Text(
-                        text = "推荐直接用学号和统一身份认证密码登录移动教务接口（一次登录，自动同步「深圳教务」「成绩」「空教室」；密码绝不落盘）。",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = usernameInput,
-                            onValueChange = { usernameInput = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            enabled = !uiState.busy,
-                            label = { Text("学号") },
-                        )
-                        OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = { passwordInput = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            enabled = !uiState.busy,
-                            label = { Text("统一身份认证密码") },
-                            visualTransformation = if (revealPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                val user = usernameInput
-                                val pass = passwordInput
-                                passwordInput = ""
-                                controller.loginWithCredentials(user, pass)
-                            },
-                            enabled = !uiState.busy && usernameInput.isNotBlank() && passwordInput.isNotBlank(),
-                        ) {
-                            Text("登录并同步成绩")
-                        }
-                        OutlinedButton(
-                            onClick = { revealPassword = !revealPassword },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text(if (revealPassword) "隐藏密码" else "显示密码")
-                        }
-                        if (uiState.sharedSessionAvailable) {
-                            OutlinedButton(
-                                onClick = { controller.connectFromSharedSession() },
+                                height = 28.dp,
+                            )
+                        } else {
+                            PluginButton(
+                                text = if (showConnectionForm) "收起登录" else "学号登录",
+                                onClick = { showConnectionForm = !showConnectionForm },
+                                variant = PluginButtonVariant.PRIMARY,
                                 enabled = !uiState.busy,
-                            ) {
-                                Text("复用已登录会话")
-                            }
-                        }
-                        OutlinedButton(
-                            onClick = { showManualCookie = !showManualCookie },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text(if (showManualCookie) "收起网页通道/Cookie" else "网页通道 / Cookie")
-                        }
-                    }
-                    if (showManualCookie) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (mode in ScoreEndpointMode.entries) {
-                                FilterChip(
-                                    label = mode.label,
-                                    selected = uiState.endpointMode == mode,
-                                    activeColor = primaryColor,
-                                    borderColor = borderColor,
-                                    surfaceColor = surfaceColor,
-                                    textColor = onSurface,
+                                height = 28.dp,
+                            )
+                            if (uiState.sharedSessionAvailable) {
+                                PluginButton(
+                                    text = "复用教务会话",
+                                    onClick = { controller.connectFromSharedSession() },
+                                    variant = PluginButtonVariant.OUTLINE,
                                     enabled = !uiState.busy,
-                                    onClick = { controller.selectEndpointMode(mode) },
+                                    height = 28.dp,
+                                )
+                            }
+                            if (controller.webLoginAvailable) {
+                                PluginButton(
+                                    text = "网页弹窗登录",
+                                    onClick = { controller.openAutoLogin() },
+                                    variant = PluginButtonVariant.OUTLINE,
+                                    enabled = !uiState.busy,
+                                    height = 28.dp,
+                                )
+                            }
+                            PluginButton(
+                                text = "示例数据",
+                                onClick = { controller.loadDemoDataset() },
+                                variant = PluginButtonVariant.SUBTLE,
+                                enabled = !uiState.busy,
+                                height = 28.dp,
+                            )
+                            PluginButton(
+                                text = if (showJsonImportBox) "关闭导入" else "导入 JSON",
+                                onClick = { showJsonImportBox = !showJsonImportBox },
+                                variant = PluginButtonVariant.GHOST,
+                                enabled = !uiState.busy,
+                                height = 28.dp,
+                            )
+                            if (uiState.loggedIn || uiState.scoresByTerm.isNotEmpty()) {
+                                PluginButton(
+                                    text = "清除数据",
+                                    onClick = {
+                                        cookieInput = ""
+                                        controller.logoutAndClearCredentials()
+                                    },
+                                    variant = PluginButtonVariant.DANGER_OUTLINE,
+                                    enabled = !uiState.busy,
+                                    height = 28.dp,
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (controller.webLoginAvailable) {
-                                Button(
-                                    onClick = { controller.openAutoLogin() },
-                                    enabled = !uiState.busy,
-                                ) {
-                                    Text("网页弹窗登录")
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = { controller.openBrowserLogin() },
-                                enabled = !uiState.busy,
-                            ) {
-                                Text("浏览器打开统一身份认证")
-                            }
-                            OutlinedButton(
-                                onClick = { controller.copyLoginUrl() },
-                                enabled = !uiState.busy,
-                            ) {
-                                Text("复制登录链接")
-                            }
-                        }
-                        OutlinedTextField(
-                            value = cookieInput,
-                            onValueChange = { cookieInput = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            enabled = !uiState.busy,
-                            label = { Text("粘贴浏览器教务 Cookie（JSESSIONID=... 或 SESSION=...）") },
-                            visualTransformation = if (revealCookie) VisualTransformation.None else PasswordVisualTransformation(),
+                    }
+                }
+
+                // 展开的会话详情（已连接时）
+                if (connected && showConnectionForm) {
+                    PluginCard(padding = 12.dp) {
+                        val profile = uiState.profile
+                        Text(
+                            text = buildString {
+                                append("账号：")
+                                append(profile?.displayName ?: "深圳教务学生")
+                                profile?.maskedStudentId?.let { append("（$it）") }
+                                profile?.studentType?.let { append(" · $it") }
+                                profile?.school?.let { append(" · $it") }
+                            },
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            color = t.textPrimary,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    val submitted = cookieInput
-                                    controller.loginWithCookie(submitted)
-                                    cookieInput = ""
-                                    showConnectionForm = false
-                                },
-                                enabled = !uiState.busy && cookieInput.isNotBlank(),
-                            ) {
-                                Text("验证并同步成绩")
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "连接通道：${uiState.connectedBaseUrl ?: uiState.endpointMode.baseUrl}" +
+                                (uiState.verifiedAtText?.let { " · 上次校验：$it" } ?: ""),
+                            fontSize = 12.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            color = t.textMuted,
+                        )
+                    }
+                }
+
+                // 展开的登录面板（未连接且无数据时默认展开，或手动展开）
+                if (!connected && (showConnectionForm || uiState.scoresByTerm.isEmpty())) {
+                    PluginCard(padding = 14.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "使用学号与统一身份认证密码登录移动教务接口（自动同步深圳教务、成绩与空教室；密码绝不落盘）。",
+                                fontSize = 12.sp,
+                                color = t.textSecondary,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PluginTextField(
+                                    value = usernameInput,
+                                    onValueChange = { usernameInput = it },
+                                    label = "学号",
+                                    placeholder = "请输入学号",
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !uiState.busy,
+                                    height = 36.dp,
+                                )
+                                PluginTextField(
+                                    value = passwordInput,
+                                    onValueChange = { passwordInput = it },
+                                    label = "统一身份认证密码",
+                                    placeholder = "请输入密码",
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !uiState.busy,
+                                    height = 36.dp,
+                                    visualTransformation = if (revealPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                )
                             }
-                            OutlinedButton(
-                                onClick = { revealCookie = !revealCookie },
-                                enabled = !uiState.busy,
-                            ) {
-                                Text(if (revealCookie) "隐藏 Cookie" else "显示 Cookie")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PluginButton(
+                                    text = "登录并同步成绩",
+                                    variant = PluginButtonVariant.PRIMARY,
+                                    enabled = !uiState.busy && usernameInput.isNotBlank() && passwordInput.isNotBlank(),
+                                    onClick = {
+                                        val user = usernameInput
+                                        val pass = passwordInput
+                                        passwordInput = ""
+                                        controller.loginWithCredentials(user, pass)
+                                    },
+                                )
+                                PluginButton(
+                                    text = if (revealPassword) "隐藏密码" else "显示密码",
+                                    variant = PluginButtonVariant.OUTLINE,
+                                    enabled = !uiState.busy,
+                                    onClick = { revealPassword = !revealPassword },
+                                )
+                                PluginButton(
+                                    text = if (showManualCookie) "收起网页通道/Cookie" else "网页通道 / Cookie",
+                                    variant = PluginButtonVariant.GHOST,
+                                    enabled = !uiState.busy,
+                                    onClick = { showManualCookie = !showManualCookie },
+                                )
+                            }
+                            if (showManualCookie) {
+                                Divider(color = t.border)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (mode in ScoreEndpointMode.entries) {
+                                        PluginChoiceChip(
+                                            label = mode.label,
+                                            selected = uiState.endpointMode == mode,
+                                            enabled = !uiState.busy,
+                                            onClick = { controller.selectEndpointMode(mode) },
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PluginButton(
+                                        text = "浏览器打开统一身份认证",
+                                        variant = PluginButtonVariant.OUTLINE,
+                                        enabled = !uiState.busy,
+                                        onClick = { controller.openBrowserLogin() },
+                                    )
+                                    PluginButton(
+                                        text = "复制登录链接",
+                                        variant = PluginButtonVariant.GHOST,
+                                        enabled = !uiState.busy,
+                                        onClick = { controller.copyLoginUrl() },
+                                    )
+                                }
+                                PluginTextField(
+                                    value = cookieInput,
+                                    onValueChange = { cookieInput = it },
+                                    label = "粘贴浏览器教务 Cookie",
+                                    placeholder = "JSESSIONID=... 或 SESSION=...",
+                                    enabled = !uiState.busy,
+                                    height = 36.dp,
+                                    visualTransformation = if (revealCookie) VisualTransformation.None else PasswordVisualTransformation(),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PluginButton(
+                                        text = "验证并同步成绩",
+                                        variant = PluginButtonVariant.PRIMARY,
+                                        enabled = !uiState.busy && cookieInput.isNotBlank(),
+                                        onClick = {
+                                            val submitted = cookieInput
+                                            controller.loginWithCookie(submitted)
+                                            cookieInput = ""
+                                            showConnectionForm = false
+                                        },
+                                    )
+                                    PluginButton(
+                                        text = if (revealCookie) "隐藏 Cookie" else "显示 Cookie",
+                                        variant = PluginButtonVariant.OUTLINE,
+                                        enabled = !uiState.busy,
+                                        onClick = { revealCookie = !revealCookie },
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
                 if (showJsonImportBox) {
-                    Divider(color = borderColor)
-                    Text(
-                        text = "粘贴脱敏成绩 JSON 数组或 {terms, scores, officialSummary} 对象（仅本地解析，不上传网络）：",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
-                    OutlinedTextField(
-                        value = jsonFixtureInput,
-                        onValueChange = { jsonFixtureInput = it },
-                        modifier = Modifier.fillMaxWidth().height(110.dp),
-                        enabled = !uiState.busy,
-                        label = { Text("脱敏成绩 JSON 夹具") },
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                controller.importJsonFixture(jsonFixtureInput)
-                                showJsonImportBox = false
-                            },
-                            enabled = !uiState.busy && jsonFixtureInput.isNotBlank(),
-                        ) {
-                            Text("解析并导入")
+                    PluginCard(padding = 14.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "粘贴脱敏成绩 JSON 数组或 {terms, scores, officialSummary} 对象（仅本地解析，不上传网络）：",
+                                fontSize = 12.sp,
+                                color = t.textSecondary,
+                            )
+                            PluginTextField(
+                                value = jsonFixtureInput,
+                                onValueChange = { jsonFixtureInput = it },
+                                label = "脱敏成绩 JSON 夹具",
+                                placeholder = "[{...}] 或 {\"terms\": ..., \"scores\": ...}",
+                                singleLine = false,
+                                enabled = !uiState.busy,
+                                height = 84.dp,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PluginButton(
+                                    text = "解析并导入",
+                                    variant = PluginButtonVariant.PRIMARY,
+                                    enabled = !uiState.busy && jsonFixtureInput.isNotBlank(),
+                                    onClick = {
+                                        controller.importJsonFixture(jsonFixtureInput)
+                                        showJsonImportBox = false
+                                    },
+                                )
+                                PluginButton(
+                                    text = "清空",
+                                    variant = PluginButtonVariant.OUTLINE,
+                                    enabled = !uiState.busy,
+                                    onClick = { jsonFixtureInput = "" },
+                                )
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { jsonFixtureInput = "" },
-                            enabled = !uiState.busy,
-                        ) {
-                            Text("清空")
-                        }
                     }
                 }
 
-                if (uiState.busy) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    uiState.busyMessage?.let {
-                        Text(text = it, style = MaterialTheme.typography.caption, color = mutedColor)
-                    }
-                }
-                uiState.infoMessage?.let { msg ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(secondaryColor.copy(alpha = 0.10f), RoundedCornerShape(6.dp))
-                            .padding(10.dp),
-                    ) {
-                        Text(text = msg, style = MaterialTheme.typography.body2, color = onSurface)
-                    }
-                }
-                uiState.errorMessage?.let { msg ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(errorColor.copy(alpha = 0.10f), RoundedCornerShape(6.dp))
-                            .border(1.dp, errorColor.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                            .padding(10.dp),
-                    ) {
-                        Text(text = msg, style = MaterialTheme.typography.body2, color = errorColor)
-                    }
-                }
-            }
-
-            // 2. GPA 与学分总览 Hero 卡片
-            ScoreHeroSummaryCard(
-                uiState = uiState,
-                palette = palette,
-                surfaceColor = surfaceColor,
-                subtleBg = subtleBg,
-                borderColor = borderColor,
-                onSurface = onSurface,
-                mutedColor = mutedColor,
-                primaryColor = primaryColor,
-                onResetExcluded = { controller.resetExcludedCourses() },
-            )
-
-            // 3. 学期选择、考试类型切换、性质筛选、搜索与排序工具栏
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(surfaceColor, RoundedCornerShape(10.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+                // 2. 粘性筛选工具栏（分段页签 + 搜索框 + 导出）
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "学期与筛选条件",
-                        style = MaterialTheme.typography.subtitle1,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (qType in ScoreQueryType.entries) {
-                            FilterChip(
-                                label = qType.label,
-                                selected = uiState.queryType == qType,
-                                activeColor = primaryColor,
-                                borderColor = borderColor,
-                                surfaceColor = surfaceColor,
-                                textColor = onSurface,
-                                enabled = !uiState.busy,
-                                onClick = { controller.selectQueryType(qType) },
-                            )
-                        }
-                        if (uiState.visibleCourses.isNotEmpty()) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            FilterChip(
-                                label = "导出 Markdown",
-                                selected = false,
-                                activeColor = secondaryColor,
-                                borderColor = borderColor,
-                                surfaceColor = surfaceColor,
-                                textColor = onSurface,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PluginSegmentedTabs(
+                            items = remember { ScoreQueryType.entries.map { SegmentedTabItem(it, it.label) } },
+                            selected = uiState.queryType,
+                            onSelect = { if (!uiState.busy) controller.selectQueryType(it) },
+                        )
+                        PluginTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = { controller.updateSearchQuery(it) },
+                            placeholder = "搜索课程名、代码、类别或学期…",
+                            modifier = Modifier.width(280.dp),
+                            height = 34.dp,
+                            allowClear = true,
+                        )
+                    }
+
+                    if (uiState.visibleCourses.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PluginButton(
+                                text = "导出 Markdown",
+                                variant = PluginButtonVariant.OUTLINE,
                                 enabled = !uiState.busy,
                                 onClick = { controller.exportMarkdownReport() },
                             )
-                            FilterChip(
-                                label = "导出 CSV",
-                                selected = false,
-                                activeColor = secondaryColor,
-                                borderColor = borderColor,
-                                surfaceColor = surfaceColor,
-                                textColor = onSurface,
+                            PluginButton(
+                                text = "导出 CSV",
+                                variant = PluginButtonVariant.OUTLINE,
                                 enabled = !uiState.busy,
                                 onClick = { controller.exportCsvReport() },
                             )
@@ -493,158 +425,147 @@ internal fun ScorePluginPanel(
                     }
                 }
 
-                // 学期选择器
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        label = "全部学期",
-                        selected = uiState.selectedTermKey == ScoreAnalytics.ALL_TERMS_KEY,
-                        activeColor = primaryColor,
-                        borderColor = borderColor,
-                        surfaceColor = surfaceColor,
-                        textColor = onSurface,
-                        enabled = !uiState.busy,
-                        onClick = { controller.selectTerm(ScoreAnalytics.ALL_TERMS_KEY) },
+                PluginAsyncProgressLine(busy = uiState.busy)
+                if (uiState.busy && uiState.busyMessage != null) {
+                    Text(
+                        text = uiState.busyMessage!!,
+                        fontSize = 11.sp,
+                        color = t.textMuted,
                     )
-                    for (term in uiState.terms) {
-                        val suffix = if (term.isCurrent) " · 当前" else ""
-                        FilterChip(
-                            label = "${term.displayName}$suffix",
-                            selected = uiState.selectedTermKey == term.termKey,
-                            activeColor = primaryColor,
-                            borderColor = borderColor,
-                            surfaceColor = surfaceColor,
-                            textColor = onSurface,
-                            enabled = !uiState.busy,
-                            onClick = { controller.selectTerm(term.termKey) },
-                        )
-                    }
                 }
-
-                // 课程性质筛选 + 排序
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(text = "性质：", style = MaterialTheme.typography.caption, color = mutedColor)
-                    for (prop in CoursePropertyFilter.entries) {
-                        FilterChip(
-                            label = prop.label,
-                            selected = uiState.propertyFilter == prop,
-                            activeColor = secondaryColor,
-                            borderColor = borderColor,
-                            surfaceColor = surfaceColor,
-                            textColor = onSurface,
-                            enabled = true,
-                            onClick = { controller.selectPropertyFilter(prop) },
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(text = "排序：", style = MaterialTheme.typography.caption, color = mutedColor)
-                    for (sort in ScoreSortOption.entries) {
-                        FilterChip(
-                            label = sort.label,
-                            selected = uiState.sortOption == sort,
-                            activeColor = primaryColor,
-                            borderColor = borderColor,
-                            surfaceColor = surfaceColor,
-                            textColor = onSurface,
-                            enabled = true,
-                            onClick = { controller.selectSortOption(sort) },
-                        )
-                    }
-                }
-
-                // 课程搜索框
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = { controller.updateSearchQuery(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("搜索课程名、课程代码、课程类别或学期…") },
-                )
+                uiState.infoMessage?.let { PluginBanner(text = it, tone = PluginBadgeTone.INFO) }
+                uiState.errorMessage?.let { PluginBanner(text = it, tone = PluginBadgeTone.DANGER) }
             }
 
-            // 4. 课程成绩明细列表
+            // 3. 主滚动区：GPA 总览 Hero + 学期/性质/排序条 + 课程成绩明细
             Column(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .background(surfaceColor, RoundedCornerShape(10.dp))
-                    .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "课程成绩明细（${uiState.visibleCourses.size} 门）",
-                        style = MaterialTheme.typography.subtitle1,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "点击任意课程查看完整明细 · 点击左侧开关可排除课程试算模拟 GPA",
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
-                    )
+                ScoreHeroSummaryCard(
+                    uiState = uiState,
+                    palette = palette,
+                    onResetExcluded = { controller.resetExcludedCourses() },
+                )
+
+                // 学期 + 性质 + 排序筛选条
+                PluginCard(padding = 12.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("学期", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = t.textMuted)
+                            PluginChoiceChip(
+                                label = "全部学期",
+                                selected = uiState.selectedTermKey == ScoreAnalytics.ALL_TERMS_KEY,
+                                enabled = !uiState.busy,
+                                onClick = { controller.selectTerm(ScoreAnalytics.ALL_TERMS_KEY) },
+                            )
+                            for (term in uiState.terms) {
+                                val suffix = if (term.isCurrent) " · 当前" else ""
+                                PluginChoiceChip(
+                                    label = "${term.displayName}$suffix",
+                                    selected = uiState.selectedTermKey == term.termKey,
+                                    enabled = !uiState.busy,
+                                    onClick = { controller.selectTerm(term.termKey) },
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("性质", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = t.textMuted)
+                            for (prop in CoursePropertyFilter.entries) {
+                                PluginChoiceChip(
+                                    label = prop.label,
+                                    selected = uiState.propertyFilter == prop,
+                                    onClick = { controller.selectPropertyFilter(prop) },
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("排序", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = t.textMuted)
+                            for (sort in ScoreSortOption.entries) {
+                                PluginChoiceChip(
+                                    label = sort.label,
+                                    selected = uiState.sortOption == sort,
+                                    onClick = { controller.selectSortOption(sort) },
+                                )
+                            }
+                        }
+                    }
                 }
 
-                if (uiState.visibleCourses.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(subtleBg, RoundedCornerShape(8.dp))
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (uiState.scoresByTerm.isEmpty()) {
-                                "暂无成绩数据。可连接深圳教务同步，或点击上方「载入脱敏示例数据」立即体验。"
-                            } else {
-                                "当前筛选条件下没有匹配的课程成绩。"
-                            },
-                            style = MaterialTheme.typography.body2,
-                            color = mutedColor,
-                        )
-                    }
-                } else {
-                    for (item in uiState.visibleCourses) {
-                        val isExcluded = item.course.id in uiState.excludedCourseIds
-                        CourseScoreRow(
-                            item = item,
-                            excluded = isExcluded,
-                            palette = palette,
-                            borderColor = borderColor,
-                            subtleBg = subtleBg,
-                            onSurface = onSurface,
-                            mutedColor = mutedColor,
-                            onToggleExclude = { controller.toggleCourseExcluded(item.course.id) },
-                            onClick = { controller.selectCourseDetail(item) },
-                        )
+                // 课程成绩明细列表
+                PluginCard(padding = 14.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "课程成绩明细（${uiState.visibleCourses.size} 门）",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                color = t.textPrimary,
+                            )
+                            Text(
+                                text = "点击课程查看明细 · 点击左侧开关试算模拟 GPA",
+                                fontSize = 11.sp,
+                                color = t.textMuted,
+                            )
+                        }
+
+                        if (uiState.visibleCourses.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (uiState.scoresByTerm.isEmpty()) {
+                                        "暂无成绩数据。可连接深圳教务同步，或点击上方「示例数据」立即体验。"
+                                    } else {
+                                        "当前筛选条件下没有匹配的课程成绩。"
+                                    },
+                                    fontSize = 13.sp,
+                                    color = t.textSecondary,
+                                )
+                            }
+                        } else {
+                            for (item in uiState.visibleCourses) {
+                                val isExcluded = item.course.id in uiState.excludedCourseIds
+                                CourseScoreRow(
+                                    item = item,
+                                    excluded = isExcluded,
+                                    palette = palette,
+                                    onToggleExclude = { controller.toggleCourseExcluded(item.course.id) },
+                                    onClick = { controller.selectCourseDetail(item) },
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 5. 单科成绩明细浮层弹窗
+        // 单科成绩明细浮层弹窗
         uiState.selectedCourseDetail?.let { detail ->
             CourseScoreDetailOverlay(
                 item = detail,
                 palette = palette,
-                surfaceColor = surfaceColor,
-                borderColor = borderColor,
-                subtleBg = subtleBg,
-                onSurface = onSurface,
-                mutedColor = mutedColor,
                 onDismiss = { controller.selectCourseDetail(null) },
             )
         }
@@ -655,163 +576,143 @@ internal fun ScorePluginPanel(
 private fun ScoreHeroSummaryCard(
     uiState: ScoreUiState,
     palette: ScoreVisualPalette,
-    surfaceColor: Color,
-    subtleBg: Color,
-    borderColor: Color,
-    onSurface: Color,
-    mutedColor: Color,
-    primaryColor: Color,
     onResetExcluded: () -> Unit,
 ) {
+    val t = pluginUiTokens()
     val summary = uiState.summary
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(surfaceColor, RoundedCornerShape(10.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "学业总览 · ${uiState.activeTermLabel}",
-                    style = MaterialTheme.typography.subtitle1,
-                    fontWeight = FontWeight.Bold,
-                )
-                uiState.officialSummary?.takeIf { it.hasContent }?.let { official ->
-                    val rankText = official.formattedRank()?.let { " · 专业排名 $it" }.orEmpty()
+    PluginCard(padding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "教务官方学分绩：${official.gpa.ifBlank { "-" }}$rankText",
-                        style = MaterialTheme.typography.caption,
-                        color = primaryColor,
-                        fontWeight = FontWeight.Medium,
+                        text = "学业总览 · ${uiState.activeTermLabel}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        color = t.textPrimary,
                     )
+                    uiState.officialSummary?.takeIf { it.hasContent }?.let { official ->
+                        val rankText = official.formattedRank()?.let { " · 专业排名 $it" }.orEmpty()
+                        Text(
+                            text = "教务官方学分绩：${official.gpa.ifBlank { "-" }}$rankText",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            color = t.primary,
+                        )
+                    }
                 }
-            }
-            if (summary.excludedCourseCount > 0) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatusPill(
-                        text = "模拟 GPA：已排除 ${summary.excludedCourseCount} 门",
-                        color = palette.medium,
-                    )
-                    OutlinedButton(onClick = onResetExcluded) {
-                        Text("恢复全部")
+                if (summary.excludedCourseCount > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PluginBadge(
+                            text = "模拟 GPA：已排除 ${summary.excludedCourseCount} 门",
+                            tone = PluginBadgeTone.WARNING,
+                        )
+                        PluginButton(
+                            text = "恢复全部",
+                            variant = PluginButtonVariant.OUTLINE,
+                            onClick = onResetExcluded,
+                            height = 28.dp,
+                        )
                     }
                 }
             }
-        }
 
-        // 5 项核心 KPI 指标卡片
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            KpiMetricTile(
-                modifier = Modifier.weight(1f),
-                title = "4.0 GPA",
-                value = ScoreAnalytics.formatDecimal(summary.gpa40),
-                subtitle = "计入 ${summary.gpaCourseCount} 门",
-                accent = palette.excellent,
-                bg = subtleBg,
-                borderColor = borderColor,
-                mutedColor = mutedColor,
-            )
-            KpiMetricTile(
-                modifier = Modifier.weight(1f),
-                title = "4.3 GPA",
-                value = ScoreAnalytics.formatDecimal(summary.gpa43),
-                subtitle = "学分权重 ${ScoreAnalytics.formatCredits(summary.gpaCredits)}",
-                accent = palette.good,
-                bg = subtleBg,
-                borderColor = borderColor,
-                mutedColor = mutedColor,
-            )
-            KpiMetricTile(
-                modifier = Modifier.weight(1f),
-                title = "加权平均分",
-                value = ScoreAnalytics.formatDecimal(summary.weightedAverage),
-                subtitle = "百分制折算",
-                accent = primaryColor,
-                bg = subtleBg,
-                borderColor = borderColor,
-                mutedColor = mutedColor,
-            )
-            KpiMetricTile(
-                modifier = Modifier.weight(1f),
-                title = "已修 / 总学分",
-                value = "${ScoreAnalytics.formatCredits(summary.earnedCredits)} / ${ScoreAnalytics.formatCredits(summary.totalCredits)}",
-                subtitle = "含 P/通过学分",
-                accent = onSurface,
-                bg = subtleBg,
-                borderColor = borderColor,
-                mutedColor = mutedColor,
-            )
-            KpiMetricTile(
-                modifier = Modifier.weight(1f),
-                title = "通过门数",
-                value = "${summary.passedCount} / ${summary.activeCourseCount}",
-                subtitle = "不及格 ${summary.failedCount} · 免计 ${summary.exemptCount}",
-                accent = if (summary.failedCount > 0) palette.fail else palette.excellent,
-                bg = subtleBg,
-                borderColor = borderColor,
-                mutedColor = mutedColor,
-            )
-        }
+            // 5 项核心 KPI 指标卡片（全部启用 tnum 等宽数字）
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                KpiMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "4.0 GPA",
+                    value = ScoreAnalytics.formatDecimal(summary.gpa40),
+                    subtitle = "计入 ${summary.gpaCourseCount} 门",
+                    accent = palette.excellent,
+                )
+                KpiMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "4.3 GPA",
+                    value = ScoreAnalytics.formatDecimal(summary.gpa43),
+                    subtitle = "学分权重 ${ScoreAnalytics.formatCredits(summary.gpaCredits)}",
+                    accent = palette.good,
+                )
+                KpiMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "加权平均分",
+                    value = ScoreAnalytics.formatDecimal(summary.weightedAverage),
+                    subtitle = "百分制折算",
+                    accent = t.primary,
+                )
+                KpiMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "已修 / 总学分",
+                    value = "${ScoreAnalytics.formatCredits(summary.earnedCredits)} / ${ScoreAnalytics.formatCredits(summary.totalCredits)}",
+                    subtitle = "含 P/通过学分",
+                    accent = t.textPrimary,
+                )
+                KpiMetricTile(
+                    modifier = Modifier.weight(1f),
+                    title = "通过门数",
+                    value = "${summary.passedCount} / ${summary.activeCourseCount}",
+                    subtitle = "不及格 ${summary.failedCount} · 免计 ${summary.exemptCount}",
+                    accent = if (summary.failedCount > 0) palette.fail else palette.excellent,
+                )
+            }
 
-        // 成绩分段分布条
-        if (summary.activeCourseCount > 0) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .background(subtleBg, RoundedCornerShape(5.dp)),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    for (band in ScoreBand.entries) {
-                        val count = summary.gradeDistribution[band] ?: 0
-                        if (count > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(count.toFloat())
-                                    .fillMaxSize()
-                                    .background(palette.colorFor(band), RoundedCornerShape(4.dp)),
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    for (band in ScoreBand.entries) {
-                        val count = summary.gradeDistribution[band] ?: 0
-                        if (count > 0) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
+            // 成绩分段分布条
+            if (summary.activeCourseCount > 0) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(t.subtleSurface, RoundedCornerShape(4.dp)),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        for (band in ScoreBand.entries) {
+                            val count = summary.gradeDistribution[band] ?: 0
+                            if (count > 0) {
                                 Box(
                                     modifier = Modifier
-                                        .width(8.dp)
-                                        .height(8.dp)
-                                        .background(palette.colorFor(band), RoundedCornerShape(4.dp)),
+                                        .weight(count.toFloat())
+                                        .fillMaxSize()
+                                        .background(palette.colorFor(band), RoundedCornerShape(3.dp)),
                                 )
-                                Text(
-                                    text = "${band.label}: $count",
-                                    style = MaterialTheme.typography.caption,
-                                    color = mutedColor,
-                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        for (band in ScoreBand.entries) {
+                            val count = summary.gradeDistribution[band] ?: 0
+                            if (count > 0) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .background(palette.colorFor(band), RoundedCornerShape(4.dp)),
+                                    )
+                                    Text(
+                                        text = "${band.label}: $count",
+                                        fontSize = 11.sp,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                        color = t.textSecondary,
+                                    )
+                                }
                             }
                         }
                     }
@@ -828,32 +729,34 @@ private fun KpiMetricTile(
     value: String,
     subtitle: String,
     accent: Color,
-    bg: Color,
-    borderColor: Color,
-    mutedColor: Color,
 ) {
+    val t = pluginUiTokens()
     Column(
         modifier = modifier
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(t.subtleSurface, RoundedCornerShape(10.dp))
+            .border(1.dp, t.border, RoundedCornerShape(10.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.caption,
-            color = mutedColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = t.textSecondary,
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.h6,
+            fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
             color = accent,
         )
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.caption,
-            color = mutedColor,
+            fontSize = 11.sp,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            color = t.textMuted,
         )
     }
 }
@@ -863,21 +766,19 @@ private fun CourseScoreRow(
     item: EvaluatedCourseScore,
     excluded: Boolean,
     palette: ScoreVisualPalette,
-    borderColor: Color,
-    subtleBg: Color,
-    onSurface: Color,
-    mutedColor: Color,
     onToggleExclude: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val t = pluginUiTokens()
     val c = item.course
     val bandColor = palette.colorFor(item.band)
     val rowAlpha = if (excluded) 0.45f else 1f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(subtleBg, RoundedCornerShape(8.dp))
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(t.subtleSurface.copy(alpha = if (excluded) 0.45f else 0.7f), RoundedCornerShape(8.dp))
+            .border(1.dp, t.border, RoundedCornerShape(8.dp))
             .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -886,13 +787,9 @@ private fun CourseScoreRow(
         // 模拟 GPA 计入/排除开关
         Box(
             modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
                 .background(
-                    if (excluded) mutedColor.copy(alpha = 0.14f) else bandColor.copy(alpha = 0.14f),
-                    RoundedCornerShape(6.dp),
-                )
-                .border(
-                    1.dp,
-                    if (excluded) mutedColor.copy(alpha = 0.35f) else bandColor.copy(alpha = 0.45f),
+                    if (excluded) t.hoverSurface else bandColor.copy(alpha = 0.14f),
                     RoundedCornerShape(6.dp),
                 )
                 .clickable { onToggleExclude() }
@@ -900,9 +797,9 @@ private fun CourseScoreRow(
         ) {
             Text(
                 text = if (excluded) "已排除" else "计入",
-                style = MaterialTheme.typography.caption,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (excluded) mutedColor else bandColor,
+                color = if (excluded) t.textMuted else bandColor,
             )
         }
 
@@ -916,19 +813,19 @@ private fun CourseScoreRow(
             ) {
                 Text(
                     text = c.courseName,
-                    style = MaterialTheme.typography.body1,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = onSurface.copy(alpha = rowAlpha),
+                    color = t.textPrimary.copy(alpha = rowAlpha),
                     textDecoration = if (excluded) TextDecoration.LineThrough else TextDecoration.None,
                 )
                 if (c.courseProperty.isNotBlank()) {
-                    SmallTag(text = c.courseProperty, color = palette.good, alpha = rowAlpha)
+                    PluginBadge(text = c.courseProperty, tone = PluginBadgeTone.INFO)
                 }
                 if (item.isRetakeOrResit) {
-                    SmallTag(text = c.examNature, color = palette.medium, alpha = rowAlpha)
+                    PluginBadge(text = c.examNature, tone = PluginBadgeTone.WARNING)
                 }
                 if (item.isDeferred) {
-                    SmallTag(text = "缓考/待定", color = palette.exempt, alpha = rowAlpha)
+                    PluginBadge(text = "缓考/待定", tone = PluginBadgeTone.NEUTRAL)
                 }
             }
             val meta = listOfNotNull(
@@ -940,8 +837,9 @@ private fun CourseScoreRow(
             ).joinToString(" · ")
             Text(
                 text = meta,
-                style = MaterialTheme.typography.caption,
-                color = mutedColor.copy(alpha = rowAlpha),
+                fontSize = 12.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                color = t.textMuted.copy(alpha = rowAlpha),
             )
         }
 
@@ -951,14 +849,15 @@ private fun CourseScoreRow(
         ) {
             Box(
                 modifier = Modifier
-                    .background(bandColor.copy(alpha = 0.16f * rowAlpha), RoundedCornerShape(8.dp))
-                    .border(1.dp, bandColor.copy(alpha = 0.45f * rowAlpha), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(bandColor.copy(alpha = 0.14f * rowAlpha), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
             ) {
                 Text(
                     text = item.displayScore,
-                    style = MaterialTheme.typography.subtitle1,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     color = bandColor.copy(alpha = rowAlpha),
                 )
             }
@@ -970,8 +869,9 @@ private fun CourseScoreRow(
                 } else {
                     "免计 GPA"
                 },
-                style = MaterialTheme.typography.caption,
-                color = mutedColor.copy(alpha = rowAlpha),
+                fontSize = 11.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                color = t.textMuted.copy(alpha = rowAlpha),
             )
         }
     }
@@ -981,28 +881,25 @@ private fun CourseScoreRow(
 private fun CourseScoreDetailOverlay(
     item: EvaluatedCourseScore,
     palette: ScoreVisualPalette,
-    surfaceColor: Color,
-    borderColor: Color,
-    subtleBg: Color,
-    onSurface: Color,
-    mutedColor: Color,
     onDismiss: () -> Unit,
 ) {
+    val t = pluginUiTokens()
     val c = item.course
     val bandColor = palette.colorFor(item.band)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.48f))
+            .background(Color.Black.copy(alpha = 0.45f))
             .clickable { onDismiss() }
             .padding(24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.86f)
-                .background(surfaceColor, RoundedCornerShape(12.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                .fillMaxWidth(0.84f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(t.card, RoundedCornerShape(12.dp))
+                .border(1.dp, t.border, RoundedCornerShape(12.dp))
                 .clickable(enabled = false) { }
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1015,35 +912,37 @@ private fun CourseScoreDetailOverlay(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = c.courseName,
-                        style = MaterialTheme.typography.h6,
-                        fontWeight = FontWeight.Bold,
-                        color = onSurface,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = t.textPrimary,
                     )
                     Text(
                         text = listOfNotNull(
                             c.courseCode.takeIf { it.isNotBlank() },
                             c.termName.takeIf { it.isNotBlank() },
                         ).joinToString(" · "),
-                        style = MaterialTheme.typography.caption,
-                        color = mutedColor,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        color = t.textMuted,
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .background(bandColor.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
-                        .border(1.dp, bandColor.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(bandColor.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = item.displayScore,
-                        style = MaterialTheme.typography.h6,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                         color = bandColor,
                     )
                 }
             }
 
-            Divider(color = borderColor)
+            Divider(color = t.border)
 
             val detailPairs = listOf(
                 "课程学分" to "${ScoreAnalytics.formatCredits(c.credits)} 学分",
@@ -1063,22 +962,24 @@ private fun CourseScoreDetailOverlay(
                 for (rowPair in detailPairs.chunked(2)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         for ((label, value) in rowPair) {
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .background(subtleBg, RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(text = label, style = MaterialTheme.typography.caption, color = mutedColor)
+                                Text(text = label, fontSize = 11.sp, color = t.textMuted)
                                 Text(
                                     text = value,
-                                    style = MaterialTheme.typography.body2,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = onSurface,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    color = t.textPrimary,
                                 )
                             }
                         }
@@ -1087,12 +988,12 @@ private fun CourseScoreDetailOverlay(
             }
 
             if (c.scoreBreakdown.isNotEmpty()) {
-                Divider(color = borderColor)
+                Divider(color = t.border)
                 Text(
                     text = "分项成绩",
-                    style = MaterialTheme.typography.subtitle2,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = onSurface,
+                    color = t.textPrimary,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1102,17 +1003,19 @@ private fun CourseScoreDetailOverlay(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .background(subtleBg, RoundedCornerShape(6.dp))
-                                .border(1.dp, borderColor, RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                                .border(1.dp, t.border, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text(text = partName, style = MaterialTheme.typography.caption, color = mutedColor)
+                            Text(text = partName, fontSize = 11.sp, color = t.textMuted)
                             Text(
                                 text = partScore,
-                                style = MaterialTheme.typography.body1,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = onSurface,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                color = t.textPrimary,
                             )
                         }
                     }
@@ -1123,77 +1026,13 @@ private fun CourseScoreDetailOverlay(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                Button(onClick = onDismiss) {
-                    Text("关闭明细")
-                }
+                PluginButton(
+                    text = "关闭明细",
+                    variant = PluginButtonVariant.PRIMARY,
+                    onClick = onDismiss,
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun StatusPill(text: String, color: Color) {
-    Box(
-        modifier = Modifier
-            .background(color.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-            .border(1.dp, color.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-        )
-    }
-}
-
-@Composable
-private fun SmallTag(text: String, color: Color, alpha: Float) {
-    Box(
-        modifier = Modifier
-            .background(color.copy(alpha = 0.12f * alpha), RoundedCornerShape(4.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.caption,
-            color = color.copy(alpha = alpha),
-        )
-    }
-}
-
-@Composable
-private fun FilterChip(
-    label: String,
-    selected: Boolean,
-    activeColor: Color,
-    borderColor: Color,
-    surfaceColor: Color,
-    textColor: Color,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .background(
-                if (selected) activeColor.copy(alpha = 0.15f) else surfaceColor,
-                RoundedCornerShape(6.dp),
-            )
-            .border(
-                1.dp,
-                if (selected) activeColor else borderColor,
-                RoundedCornerShape(6.dp),
-            )
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.caption,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) activeColor else textColor,
-        )
     }
 }
 
@@ -1218,20 +1057,20 @@ private data class ScoreVisualPalette(
     companion object {
         fun forTheme(isLight: Boolean): ScoreVisualPalette = if (isLight) {
             ScoreVisualPalette(
-                excellent = Color(0xFF15803D),
+                excellent = Color(0xFF166534),
                 good = Color(0xFF1D4ED8),
-                medium = Color(0xFFB45309),
+                medium = Color(0xFF92400E),
                 pass = Color(0xFF475569),
                 fail = Color(0xFFB91C1C),
                 exempt = Color(0xFF6D28D9),
             )
         } else {
             ScoreVisualPalette(
-                excellent = Color(0xFF4ADE80),
-                good = Color(0xFF60A5FA),
-                medium = Color(0xFFFBBF24),
+                excellent = Color(0xFF6EE7B7),
+                good = Color(0xFF93C5FD),
+                medium = Color(0xFFFCD34D),
                 pass = Color(0xFFCBD5E1),
-                fail = Color(0xFFF87171),
+                fail = Color(0xFFFCA5A5),
                 exempt = Color(0xFFC084FC),
             )
         }

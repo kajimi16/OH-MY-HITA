@@ -444,6 +444,21 @@ internal enum class TimetableShortcutAction(
         isGlobal = true,
         defaultBinding = DesktopShortcutBinding(Key.F1),
     ),
+    SWITCH_RECENT_PANEL(
+        displayName = "切换到最近扩展面板",
+        isGlobal = true,
+        defaultBinding = DesktopShortcutBinding(Key.Four, primaryMod = true),
+    ),
+    QUICK_JUMP(
+        displayName = "快速搜索与跳转",
+        isGlobal = true,
+        defaultBinding = DesktopShortcutBinding(Key.K, primaryMod = true),
+    ),
+    TOGGLE_SIDEBAR(
+        displayName = "折叠/展开侧边栏",
+        isGlobal = true,
+        defaultBinding = DesktopShortcutBinding(Key.B, primaryMod = true),
+    ),
 }
 
 internal fun WeekWindow.shiftWeeks(

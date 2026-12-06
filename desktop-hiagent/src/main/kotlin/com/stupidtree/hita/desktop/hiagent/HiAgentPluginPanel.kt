@@ -4,9 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,17 +23,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -38,16 +39,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +63,7 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import javax.swing.SwingUtilities
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 internal fun HiAgentPluginPanel(
     controller: HiAgentController,
@@ -79,280 +87,308 @@ internal fun HiAgentPluginPanel(
         onDispose { unsubscribe() }
     }
 
-    val isLight = MaterialTheme.colors.isLight
-    val surface = MaterialTheme.colors.surface
-    val onSurface = MaterialTheme.colors.onSurface
-    val border = onSurface.copy(alpha = if (isLight) 0.14f else 0.22f)
-    val muted = onSurface.copy(alpha = 0.66f)
-    val subtleBg = onSurface.copy(alpha = if (isLight) 0.04f else 0.08f)
-    val primary = MaterialTheme.colors.primary
-    val error = MaterialTheme.colors.error
-    val okColor = if (isLight) Color(0xFF15803D) else Color(0xFF4ADE80)
-    val warnColor = if (isLight) Color(0xFFB45309) else Color(0xFFFBBF24)
+    val t = pluginUiTokens()
+    val connected = uiState.loggedIn && !uiState.sessionExpired
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(14.dp),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 1. 顶部连接状态与登录卡片
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(surface, RoundedCornerShape(10.dp))
-                .border(1.dp, border, RoundedCornerShape(10.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        // 1. 顶部紧凑连接状态与操作栏（可折叠手动凭据）
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
+                Row(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "校内免费 AI 算力（agent.hit.edu.cn）",
-                            style = MaterialTheme.typography.h6,
-                            fontWeight = FontWeight.Bold,
+                    PluginBadge(
+                        text = when {
+                            connected -> "已连接"
+                            uiState.sessionExpired -> "会话已过期"
+                            else -> "未登录"
+                        },
+                        bg = when {
+                            connected -> t.successBg
+                            uiState.sessionExpired -> t.dangerBg
+                            else -> t.warningBg
+                        },
+                        fg = when {
+                            connected -> t.successText
+                            uiState.sessionExpired -> t.dangerText
+                            else -> t.warningText
+                        },
+                        dotColor = when {
+                            connected -> t.successDot
+                            uiState.sessionExpired -> t.dangerDot
+                            else -> t.warningDot
+                        },
+                    )
+                    if (uiState.csrfReady) {
+                        PluginBadge(
+                            text = "CSRF 就绪",
+                            bg = t.infoBg,
+                            fg = t.infoText,
                         )
-                        BadgeChip(
-                            text = if (uiState.loggedIn && !uiState.sessionExpired) "已连接" else "未登录",
-                            bg = if (uiState.loggedIn && !uiState.sessionExpired) {
-                                okColor.copy(alpha = 0.14f)
-                            } else {
-                                warnColor.copy(alpha = 0.14f)
-                            },
-                            fg = if (uiState.loggedIn && !uiState.sessionExpired) okColor else warnColor,
-                        )
-                        if (uiState.csrfReady) {
-                            BadgeChip(
-                                text = "CSRF 就绪",
-                                bg = primary.copy(alpha = 0.12f),
-                                fg = primary,
-                            )
-                        }
                     }
                     val userSummary = uiState.userInfo?.let { u ->
                         listOfNotNull(
                             u.displayName?.takeIf { it.isNotBlank() } ?: u.userName?.takeIf { it.isNotBlank() },
                             u.roleName?.takeIf { it.isNotBlank() },
-                            u.tenantName?.takeIf { it.isNotBlank() }?.let { "租户:$it" },
+                            u.tenantName?.takeIf { it.isNotBlank() },
                         ).joinToString(" · ")
                     }.orEmpty()
                     val statusLine = buildString {
-                        append("HiAgent 校内智能体与大模型广场 · Desktop API v").append(apiVersion)
+                        append("agent.hit.edu.cn")
                         if (userSummary.isNotBlank()) append(" · ").append(userSummary)
                         uiState.verifiedAtText?.let { append(" · 同步于 ").append(it) }
                     }
                     Text(
                         text = statusLine,
-                        style = MaterialTheme.typography.caption,
-                        color = muted,
+                        fontSize = 12.sp,
+                        color = t.textMuted,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (uiState.loggedIn && !uiState.sessionExpired) {
-                        Button(onClick = { controller.refreshPlaza() }, enabled = !uiState.busy) {
-                            Text("刷新广场")
-                        }
-                        OutlinedButton(onClick = { controller.openHiAgentWeb() }) {
-                            Text("打开 agent.hit.edu.cn")
-                        }
-                        OutlinedButton(
+                    if (connected) {
+                        PluginButton(
+                            text = "刷新广场",
+                            onClick = { controller.refreshPlaza() },
+                            variant = PluginButtonVariant.PRIMARY,
+                            enabled = !uiState.busy,
+                        )
+                        PluginButton(
+                            text = "打开网页",
+                            onClick = { controller.openHiAgentWeb() },
+                            variant = PluginButtonVariant.OUTLINE,
+                        )
+                        PluginButton(
+                            text = "退出",
                             onClick = {
                                 manualCookieInput = ""
                                 manualCsrfInput = ""
                                 controller.logout()
                             },
+                            variant = PluginButtonVariant.DANGER_OUTLINE,
                             enabled = !uiState.busy,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
-                        ) {
-                            Text("退出")
-                        }
+                        )
                     } else {
                         if (controller.webLoginAvailable) {
-                            Button(onClick = { controller.openAutoLogin() }, enabled = !uiState.busy) {
-                                Text("CAS 一键登录")
-                            }
+                            PluginButton(
+                                text = "CAS 一键登录",
+                                onClick = { controller.openAutoLogin() },
+                                variant = PluginButtonVariant.PRIMARY,
+                                enabled = !uiState.busy,
+                            )
                         }
-                        OutlinedButton(onClick = { controller.openHiAgentWeb() }) {
-                            Text("打开 agent.hit.edu.cn")
-                        }
-                        TextButton(onClick = { showManualLogin = !showManualLogin }) {
-                            Text(if (showManualLogin) "收起手动凭据" else "手动凭据")
-                        }
+                        PluginButton(
+                            text = "打开 agent.hit.edu.cn",
+                            onClick = { controller.openHiAgentWeb() },
+                            variant = PluginButtonVariant.OUTLINE,
+                        )
+                        PluginButton(
+                            text = if (showManualLogin) "收起凭据" else "手动凭据",
+                            onClick = { showManualLogin = !showManualLogin },
+                            variant = PluginButtonVariant.GHOST,
+                        )
                     }
                 }
             }
 
-            if (showManualLogin || !controller.webLoginAvailable && (!uiState.loggedIn || uiState.sessionExpired)) {
+            if (showManualLogin || (!controller.webLoginAvailable && !connected)) {
+                val shape = RoundedCornerShape(10.dp)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
+                        .padding(bottom = 8.dp)
+                        .clip(shape)
+                        .background(t.subtleSurface, shape)
+                        .border(1.dp, t.border, shape)
+                        .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "手动 Cookie / x-csrf-token 兜底：在已登录 agent.hit.edu.cn 的浏览器开发者工具中复制请求 Cookie（含 _csrf 与 x-csrf-token），若缺失 CSRF 令牌将自动请求 GET / 预取。",
-                        style = MaterialTheme.typography.caption,
-                        color = muted,
+                        text = "手动 Cookie / CSRF 凭据兜底：在浏览器登录 agent.hit.edu.cn 后复制请求 Cookie，缺失 CSRF 令牌时将自动预取。",
+                        fontSize = 12.sp,
+                        color = t.textSecondary,
                     )
-                    OutlinedTextField(
+                    PluginTextField(
                         value = manualCookieInput,
                         onValueChange = { manualCookieInput = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Cookie 请求头（如 _csrf=...; x-csrf-token=...; ...）") },
-                        singleLine = true,
+                        placeholder = "输入 Cookie 请求头（含 _csrf 与 x-csrf-token）",
+                        label = "Cookie 请求头",
                         visualTransformation = PasswordVisualTransformation(),
+                        height = 36.dp,
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Bottom,
                     ) {
-                        OutlinedTextField(
+                        PluginTextField(
                             value = manualCsrfInput,
                             onValueChange = { manualCsrfInput = it },
-                            modifier = Modifier.weight(1f),
-                            label = { Text("x-csrf-token（可选，Cookie 已含时自动提取）") },
-                            singleLine = true,
+                            placeholder = "可选，Cookie 已含时自动提取",
+                            label = "x-csrf-token",
                             visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.weight(1f),
+                            height = 36.dp,
                         )
-                        Button(
+                        PluginButton(
+                            text = "验证并接入",
                             onClick = { controller.submitManualCredentials(manualCookieInput, manualCsrfInput) },
+                            variant = PluginButtonVariant.PRIMARY,
                             enabled = !uiState.busy && manualCookieInput.isNotBlank(),
-                        ) {
-                            Text("验证并接入")
-                        }
+                            height = 36.dp,
+                        )
                     }
                 }
             }
 
-            if (uiState.busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                uiState.busyMessage?.let { msg ->
-                    Text(text = msg, style = MaterialTheme.typography.caption, color = primary)
-                }
-            }
-            uiState.infoMessage?.let { msg ->
-                Text(text = msg, style = MaterialTheme.typography.caption, color = okColor)
-            }
-            uiState.errorMessage?.let { msg ->
-                Text(text = msg, style = MaterialTheme.typography.caption, color = error)
-            }
+            Divider(color = t.border, thickness = 1.dp)
+            PluginAsyncProgressLine(busy = uiState.busy)
         }
 
-        // 2. 主体双栏区域：左侧分类筛选与智能体广场卡片；右侧实时对话区 + AI Gateway 令牌状态卡片
+        val bannerText = when {
+            !uiState.errorMessage.isNullOrBlank() -> uiState.errorMessage
+            uiState.busy && !uiState.busyMessage.isNullOrBlank() -> uiState.busyMessage
+            !uiState.infoMessage.isNullOrBlank() -> uiState.infoMessage
+            else -> null
+        }
+        if (!bannerText.isNullOrBlank()) {
+            PluginBanner(
+                message = bannerText,
+                isError = !uiState.errorMessage.isNullOrBlank(),
+            )
+        }
+
+        // 2. 主体 1.dp 垂直发丝线 Master-Detail 分栏
+        val containerShape = RoundedCornerShape(10.dp)
         Row(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .fillMaxWidth()
+                .clip(containerShape)
+                .background(t.canvas, containerShape)
+                .border(1.dp, t.border, containerShape),
         ) {
-            // 左栏：分类筛选 + 搜索 + 官方智能体卡片列表
+            // 左栏：分类筛选 + 搜索 + 智能体列表
             Column(
                 modifier = Modifier
-                    .weight(0.42f)
+                    .weight(0.39f)
                     .fillMaxHeight()
-                    .background(surface, RoundedCornerShape(10.dp))
-                    .border(1.dp, border, RoundedCornerShape(10.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "校内官方智能体广场（${uiState.agents.size}/${uiState.agentsTotal}）",
-                    style = MaterialTheme.typography.subtitle1,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "校内官方智能体",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = t.textPrimary,
+                    )
+                    Text(
+                        text = "${uiState.agents.size}/${uiState.agentsTotal}",
+                        fontSize = 12.sp,
+                        color = t.textMuted,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
 
-                // 分类筛选标签
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    CategoryFilterChip(
+                    PluginChip(
                         label = "全部",
                         selected = uiState.selectedCategoryCode == null,
-                        primary = primary,
-                        border = border,
                         onClick = { controller.selectCategory(null) },
                     )
                     uiState.categories.forEach { cat ->
-                        CategoryFilterChip(
+                        PluginChip(
                             label = cat.name,
                             selected = uiState.selectedCategoryCode == cat.code,
-                            primary = primary,
-                            border = border,
                             onClick = { controller.selectCategory(cat.code) },
                         )
                     }
                 }
 
-                // 搜索框
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
+                    PluginTextField(
                         value = searchDraft,
                         onValueChange = {
                             searchDraft = it
                             controller.updateSearchQuery(it)
                         },
+                        placeholder = "检索智能体或模型",
                         modifier = Modifier.weight(1f),
-                        label = { Text("检索智能体或模型") },
-                        singleLine = true,
+                        height = 34.dp,
+                        allowClear = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                if (uiState.loggedIn && !uiState.busy) {
+                                    controller.searchAgents(searchDraft)
+                                }
+                            },
+                        ),
                     )
-                    OutlinedButton(
+                    PluginButton(
+                        text = "搜索",
                         onClick = { controller.searchAgents(searchDraft) },
+                        variant = PluginButtonVariant.OUTLINE,
                         enabled = uiState.loggedIn && !uiState.busy,
-                    ) {
-                        Text("搜索")
-                    }
+                        height = 34.dp,
+                    )
                 }
 
-                Divider(color = border)
+                Divider(color = t.border, thickness = 1.dp)
 
-                // 智能体列表
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (uiState.agents.isEmpty()) {
                         Text(
-                            text = if (uiState.loggedIn) "暂无匹配的智能体，可尝试切换分类或刷新广场。" else "请先登录 agent.hit.edu.cn 以浏览校内 DeepSeek / Doubao 智能体。",
-                            style = MaterialTheme.typography.body2,
-                            color = muted,
-                            modifier = Modifier.padding(vertical = 12.dp),
+                            text = if (uiState.loggedIn) {
+                                "暂无匹配的智能体，可尝试切换分类或刷新广场。"
+                            } else {
+                                "请先登录 agent.hit.edu.cn 以浏览校内 DeepSeek / Doubao 智能体。"
+                            },
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = t.textMuted,
+                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
                         )
                     } else {
                         uiState.agents.forEach { app ->
                             val selected = uiState.selectedAgent?.appId == app.appId
-                            AgentCardItem(
+                            AgentListRow(
                                 app = app,
                                 selected = selected,
-                                primary = primary,
-                                border = border,
-                                subtleBg = subtleBg,
-                                muted = muted,
                                 onClick = { controller.selectAgent(app.appId) },
                             )
                         }
@@ -360,79 +396,90 @@ internal fun HiAgentPluginPanel(
                 }
             }
 
-            // 右栏：当前智能体实时对话 + 推荐提问胶囊 + AI Gateway 状态卡片
+            // 1.dp 垂直发丝线
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(t.border),
+            )
+
+            // 右栏：当前智能体对话区 + 推荐提问胶囊 + 底部 AI Gateway 令牌条
             Column(
                 modifier = Modifier
-                    .weight(0.58f)
+                    .weight(0.61f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // 对话区卡片
-                Column(
+                val activeApp = uiState.selectedAgentDetail
+                val activeSummary = uiState.selectedAgent
+
+                // 对话头部
+                Row(
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .background(surface, RoundedCornerShape(10.dp))
-                        .border(1.dp, border, RoundedCornerShape(10.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val activeApp = uiState.selectedAgentDetail
-                    val activeSummary = uiState.selectedAgent
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = activeApp?.name ?: activeSummary?.name ?: "请选择智能体",
-                                    style = MaterialTheme.typography.subtitle1,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val modelTag = activeApp?.modelName?.takeIf { it.isNotBlank() }
-                                    ?: activeSummary?.modelName?.takeIf { it.isNotBlank() }
-                                if (modelTag != null) {
-                                    BadgeChip(
-                                        text = modelTag,
-                                        bg = primary.copy(alpha = 0.12f),
-                                        fg = primary,
-                                    )
-                                }
-                            }
-                            val subInfo = activeSummary?.description?.takeIf { it.isNotBlank() }
-                                ?: "支持调用校内 DeepSeek-V3-2 / Doubao 等官方免费算力模型"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
-                                text = subInfo,
-                                style = MaterialTheme.typography.caption,
-                                color = muted,
+                                text = activeApp?.name ?: activeSummary?.name ?: "请选择智能体",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = t.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            val modelTag = activeApp?.modelName?.takeIf { it.isNotBlank() }
+                                ?: activeSummary?.modelName?.takeIf { it.isNotBlank() }
+                            if (modelTag != null) {
+                                PluginBadge(
+                                    text = modelTag,
+                                    bg = t.infoBg,
+                                    fg = t.infoText,
+                                )
+                            }
                         }
-                        OutlinedButton(
-                            onClick = { controller.startNewConversation() },
-                            enabled = uiState.loggedIn && !uiState.chatBusy && (activeApp != null || activeSummary != null),
-                        ) {
-                            Text("新建对话")
-                        }
+                        val subInfo = activeSummary?.description?.takeIf { it.isNotBlank() }
+                            ?: "支持调用校内 DeepSeek-V3-2 / Doubao 等官方免费算力模型"
+                        Text(
+                            text = subInfo,
+                            fontSize = 12.sp,
+                            color = t.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
+                    PluginButton(
+                        text = "新建对话",
+                        onClick = { controller.startNewConversation() },
+                        variant = PluginButtonVariant.OUTLINE,
+                        enabled = uiState.loggedIn && !uiState.chatBusy && (activeApp != null || activeSummary != null),
+                    )
+                }
 
-                    Divider(color = border)
+                Divider(color = t.border, thickness = 1.dp)
 
-                    // 对话消息流
+                // 对话画布
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(t.subtleSurface),
+                ) {
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (uiState.messages.isEmpty()) {
                             Text(
@@ -441,19 +488,15 @@ internal fun HiAgentPluginPanel(
                                 } else {
                                     "登录后可直接与校内官方智能体对话。"
                                 },
-                                style = MaterialTheme.typography.body2,
-                                color = muted,
-                                modifier = Modifier.padding(vertical = 12.dp),
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                color = t.textMuted,
+                                modifier = Modifier.padding(vertical = 8.dp),
                             )
                         } else {
                             uiState.messages.forEach { msg ->
-                                ChatBubbleItem(
+                                HiAgentChatBubble(
                                     msg = msg,
-                                    primary = primary,
-                                    border = border,
-                                    subtleBg = subtleBg,
-                                    onSurface = onSurface,
-                                    muted = muted,
                                     onCopy = {
                                         copyTextToClipboard(msg.content)
                                             .onSuccess { controller.notifyClipboardAction("已复制消息正文到剪贴板。") }
@@ -463,8 +506,16 @@ internal fun HiAgentPluginPanel(
                             }
                         }
                     }
+                }
 
-                    // 推荐提问胶囊（OpenQuery / SuggestedQuestions）
+                // 推荐提问胶囊与输入栏
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(t.canvas)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     if (uiState.suggestedFollowUps.isNotEmpty()) {
                         Row(
                             modifier = Modifier
@@ -473,78 +524,36 @@ internal fun HiAgentPluginPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             uiState.suggestedFollowUps.forEach { suggestion ->
-                                Box(
-                                    modifier = Modifier
-                                        .background(primary.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
-                                        .border(1.dp, primary.copy(alpha = 0.30f), RoundedCornerShape(16.dp))
-                                        .clickable(enabled = uiState.loggedIn && !uiState.chatBusy) {
-                                            controller.sendChatMessage(suggestion)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                ) {
-                                    Text(
-                                        text = suggestion,
-                                        style = MaterialTheme.typography.caption,
-                                        color = primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                PluginChip(
+                                    label = suggestion,
+                                    selected = false,
+                                    enabled = uiState.loggedIn && !uiState.chatBusy,
+                                    onClick = { controller.sendChatMessage(suggestion) },
+                                )
                             }
                         }
                     }
 
-                    // 提问输入框
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OutlinedTextField(
-                            value = chatDraft,
-                            onValueChange = { chatDraft = it },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 52.dp, max = 110.dp)
-                                .onPreviewKeyEvent { ev ->
-                                    if (ev.type == KeyEventType.KeyDown &&
-                                        ev.key == Key.Enter &&
-                                        (ev.isCtrlPressed || ev.isMetaPressed)
-                                    ) {
-                                        val toSend = chatDraft
-                                        if (toSend.isNotBlank() && uiState.loggedIn && !uiState.chatBusy) {
-                                            chatDraft = ""
-                                            controller.sendChatMessage(toSend)
-                                        }
-                                        true
-                                    } else {
-                                        false
-                                    }
-                                },
-                            label = { Text("向智能体提问（Ctrl+Enter 发送）") },
-                            maxLines = 3,
-                        )
-                        Button(
-                            onClick = {
-                                val toSend = chatDraft
+                    HiAgentComposer(
+                        value = chatDraft,
+                        onValueChange = { chatDraft = it },
+                        enabled = uiState.loggedIn && !uiState.chatBusy,
+                        busy = uiState.chatBusy,
+                        onSend = {
+                            val toSend = chatDraft.trim()
+                            if (toSend.isNotEmpty() && uiState.loggedIn && !uiState.chatBusy) {
                                 chatDraft = ""
                                 controller.sendChatMessage(toSend)
-                            },
-                            enabled = uiState.loggedIn && !uiState.chatBusy && chatDraft.isNotBlank(),
-                        ) {
-                            Text(if (uiState.chatBusy) "回复中…" else "发送")
-                        }
-                    }
+                            }
+                        },
+                    )
                 }
 
-                // AI Gateway 短期 JWT 与 OpenAI 兼容网关状态卡片
-                AiGatewayStatusCard(
+                Divider(color = t.border, thickness = 1.dp)
+
+                // 底部紧凑 AI Gateway 短期 JWT 状态条
+                AiGatewayStatusStrip(
                     uiState = uiState,
-                    surface = surface,
-                    border = border,
-                    subtleBg = subtleBg,
-                    muted = muted,
-                    primary = primary,
                     onRefreshToken = { controller.refreshGatewayToken() },
                     onToggleReveal = { controller.setGatewayTokenRevealed(!uiState.gatewayTokenRevealed) },
                     onCopyToken = { raw ->
@@ -559,24 +568,253 @@ internal fun HiAgentPluginPanel(
 }
 
 @Composable
-private fun AiGatewayStatusCard(
+private fun HiAgentComposer(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    busy: Boolean,
+    onSend: () -> Unit,
+) {
+    val t = pluginUiTokens()
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val stroke = if (focused) t.primary else t.border
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(t.subtleSurface, shape)
+            .border(1.dp, stroke, shape)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 34.dp, max = 96.dp)
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = "向智能体提问，按 Enter 或 Ctrl+Enter 发送（Shift+Enter 换行）",
+                    fontSize = 13.sp,
+                    color = t.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                textStyle = TextStyle(
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = t.textPrimary,
+                    fontFamily = MaterialTheme.typography.body1.fontFamily,
+                ),
+                cursorBrush = SolidColor(t.primary),
+                maxLines = 3,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused }
+                    .onPreviewKeyEvent { ev ->
+                        val isSubmit = ev.type == KeyEventType.KeyDown &&
+                            ev.key == Key.Enter &&
+                            ((ev.isCtrlPressed || ev.isMetaPressed) || !ev.isShiftPressed)
+                        if (isSubmit) {
+                            if (value.isNotBlank() && enabled) {
+                                onSend()
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    },
+            )
+        }
+
+        PluginButton(
+            text = if (busy) "回复中…" else "发送",
+            onClick = onSend,
+            variant = PluginButtonVariant.PRIMARY,
+            enabled = enabled && value.isNotBlank(),
+            height = 34.dp,
+        )
+    }
+}
+
+@Composable
+private fun AgentListRow(
+    app: HiAgentAppSummary,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val t = pluginUiTokens()
+    val interaction = remember(app.appId) { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(8.dp)
+    val rowBg = when {
+        selected -> t.selectedSurface
+        hovered -> t.hoverSurface
+        else -> Color.Transparent
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .background(rowBg, shape)
+            .hoverable(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // 无外框软选中态：仅左侧 3.dp 指示条 + selectedSurface 柔和填充
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (selected) t.primary else Color.Transparent),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = app.name,
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) t.primary else t.textPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (app.modelName.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    PluginBadge(
+                        text = app.modelName,
+                        bg = if (selected) t.card else t.subtleSurface,
+                        fg = if (selected) t.primary else t.textSecondary,
+                    )
+                }
+            }
+            if (app.description.isNotBlank()) {
+                Text(
+                    text = app.description,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = t.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val catNames = app.categories.joinToString(" / ") { it.name }.ifBlank { app.appType }
+                Text(
+                    text = catNames,
+                    fontSize = 11.sp,
+                    color = t.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "使用 ${app.useCount} · 对话 ${app.chatCount}",
+                    fontSize = 11.sp,
+                    color = t.textMuted,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HiAgentChatBubble(
+    msg: HiAgentChatMessage,
+    onCopy: () -> Unit,
+) {
+    val t = pluginUiTokens()
+    val isUser = msg.role == HiAgentChatRole.USER
+    val bubbleShape = RoundedCornerShape(12.dp)
+    val bg = if (isUser) t.selectedSurface else t.card
+    val stroke = if (isUser) t.primaryBorder else t.border
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(min = 140.dp, max = 560.dp)
+                .clip(bubbleShape)
+                .background(bg, bubbleShape)
+                .border(1.dp, stroke, bubbleShape)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (isUser) "你" else "智能体",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isUser) t.primary else t.textPrimary,
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                PluginButton(
+                    text = "复制",
+                    onClick = onCopy,
+                    variant = PluginButtonVariant.GHOST,
+                    height = 24.dp,
+                )
+            }
+            SelectionContainer {
+                Text(
+                    text = msg.content,
+                    fontSize = 14.sp,
+                    lineHeight = 22.sp,
+                    color = t.textPrimary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiGatewayStatusStrip(
     uiState: HiAgentUiState,
-    surface: Color,
-    border: Color,
-    subtleBg: Color,
-    muted: Color,
-    primary: Color,
     onRefreshToken: () -> Unit,
     onToggleReveal: () -> Unit,
     onCopyToken: (String) -> Unit,
 ) {
+    val t = pluginUiTokens()
     val gwToken = uiState.gatewayToken
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(surface, RoundedCornerShape(10.dp))
-            .border(1.dp, border, RoundedCornerShape(10.dp))
-            .padding(12.dp),
+            .background(t.subtleSurface.copy(alpha = 0.65f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
@@ -586,32 +824,41 @@ private fun AiGatewayStatusCard(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Volcengine AI Gateway 短期令牌（provider=volc）",
-                    style = MaterialTheme.typography.subtitle2,
+                    text = "Volcengine AI Gateway 短期令牌",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = t.textPrimary,
                 )
                 Text(
-                    text = "网关地址：${HiAgentClient.AIGW_BASE_URL} · 默认掩码保护，仅内存保留 1 小时短期 JWT",
-                    style = MaterialTheme.typography.caption,
-                    color = muted,
+                    text = "网关：${HiAgentClient.AIGW_BASE_URL} · 默认掩码保护，仅内存保留 1 小时",
+                    fontSize = 11.sp,
+                    color = t.textMuted,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(
+                PluginButton(
+                    text = if (uiState.gatewayBusy) "签发中…" else "签发 / 刷新 JWT",
                     onClick = onRefreshToken,
+                    variant = PluginButtonVariant.OUTLINE,
                     enabled = uiState.loggedIn && !uiState.gatewayBusy,
-                ) {
-                    Text(if (uiState.gatewayBusy) "签发中…" else "签发 / 刷新 JWT")
-                }
+                    height = 28.dp,
+                )
                 if (gwToken != null) {
-                    OutlinedButton(onClick = onToggleReveal) {
-                        Text(if (uiState.gatewayTokenRevealed) "隐藏" else "显示")
-                    }
-                    OutlinedButton(onClick = { onCopyToken(gwToken.token) }) {
-                        Text("复制 JWT")
-                    }
+                    PluginButton(
+                        text = if (uiState.gatewayTokenRevealed) "隐藏" else "显示",
+                        onClick = onToggleReveal,
+                        variant = PluginButtonVariant.GHOST,
+                        height = 28.dp,
+                    )
+                    PluginButton(
+                        text = "复制 JWT",
+                        onClick = { onCopyToken(gwToken.token) },
+                        variant = PluginButtonVariant.OUTLINE,
+                        height = 28.dp,
+                    )
                 }
             }
         }
@@ -620,202 +867,26 @@ private fun AiGatewayStatusCard(
             uiState.gatewayTokenRevealed -> gwToken.token
             else -> gwToken.maskedPreview()
         }
+        val tokenShape = RoundedCornerShape(6.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(subtleBg, RoundedCornerShape(6.dp))
+                .clip(tokenShape)
+                .background(t.card, tokenShape)
+                .border(1.dp, t.border, tokenShape)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {
             SelectionContainer {
                 Text(
                     text = displayToken,
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = if (gwToken != null) FontFamily.Monospace else MaterialTheme.typography.body2.fontFamily,
                     fontSize = 12.sp,
-                    color = if (gwToken != null) primary else muted,
+                    color = if (gwToken != null) t.primary else t.textMuted,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun AgentCardItem(
-    app: HiAgentAppSummary,
-    selected: Boolean,
-    primary: Color,
-    border: Color,
-    subtleBg: Color,
-    muted: Color,
-    onClick: () -> Unit,
-) {
-    val cardBg = if (selected) primary.copy(alpha = 0.08f) else subtleBg
-    val cardBorder = if (selected) primary else border
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(cardBg, RoundedCornerShape(8.dp))
-            .border(1.dp, cardBorder, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = app.name,
-                style = MaterialTheme.typography.subtitle2,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (app.modelName.isNotBlank()) {
-                Spacer(modifier = Modifier.width(6.dp))
-                BadgeChip(
-                    text = app.modelName,
-                    bg = primary.copy(alpha = 0.14f),
-                    fg = primary,
-                )
-            }
-        }
-        if (app.description.isNotBlank()) {
-            Text(
-                text = app.description,
-                style = MaterialTheme.typography.caption,
-                color = muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val catNames = app.categories.joinToString(" / ") { it.name }.ifBlank { app.appType }
-            Text(text = catNames, style = MaterialTheme.typography.caption, color = muted)
-            Text(
-                text = "使用 ${app.useCount} · 对话 ${app.chatCount}",
-                style = MaterialTheme.typography.caption,
-                color = muted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChatBubbleItem(
-    msg: HiAgentChatMessage,
-    primary: Color,
-    border: Color,
-    subtleBg: Color,
-    onSurface: Color,
-    muted: Color,
-    onCopy: () -> Unit,
-) {
-    val isUser = msg.role == HiAgentChatRole.USER
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 560.dp)
-                .background(
-                    color = if (isUser) primary.copy(alpha = 0.12f) else subtleBg,
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .border(
-                    width = 1.dp,
-                    color = if (isUser) primary.copy(alpha = 0.32f) else border,
-                    shape = RoundedCornerShape(10.dp),
-                )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (isUser) "我" else "智能体",
-                    style = MaterialTheme.typography.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isUser) primary else muted,
-                )
-                Text(
-                    text = "复制",
-                    style = MaterialTheme.typography.caption,
-                    color = primary,
-                    modifier = Modifier.clickable(onClick = onCopy),
-                )
-            }
-            SelectionContainer {
-                Text(
-                    text = msg.content,
-                    style = MaterialTheme.typography.body2,
-                    color = onSurface,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CategoryFilterChip(
-    label: String,
-    selected: Boolean,
-    primary: Color,
-    border: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .background(
-                color = if (selected) primary.copy(alpha = 0.14f) else Color.Transparent,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .border(
-                width = 1.dp,
-                color = if (selected) primary else border,
-                shape = RoundedCornerShape(14.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.caption,
-            color = if (selected) primary else MaterialTheme.colors.onSurface,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
-    }
-}
-
-@Composable
-private fun BadgeChip(
-    text: String,
-    bg: Color,
-    fg: Color,
-) {
-    Box(
-        modifier = Modifier
-            .background(bg, RoundedCornerShape(6.dp))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.caption,
-            color = fg,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

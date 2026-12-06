@@ -399,4 +399,35 @@ class DesktopConfigStoreTest {
         DesktopConfigStore(consentPath).save(DesktopConfig(writeActionsConsentVersion = 0))
         assertEquals(0, DesktopConfigStore(consentPath).load().writeActionsConsentVersion)
     }
+
+    @Test
+    fun pinnedAndRecentPanelIdsRoundTripAreCappedAndStayBackwardsCompatible() {
+        val legacyPath = temp.root.toPath().resolve("legacy-panels.json")
+        Files.writeString(legacyPath, """{"themeMode":"light"}""")
+        val legacy = DesktopConfigStore(legacyPath).load()
+        assertTrue(legacy.pinnedPanelIds.isEmpty())
+        assertTrue(legacy.recentPanelIds.isEmpty())
+
+        val dirtyPath = temp.root.toPath().resolve("dirty-panels.json")
+        Files.writeString(
+            dirtyPath,
+            """
+            {
+              "pinnedPanelIds": [" p1 ", "", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "bad\nctrl"],
+              "recentPanelIds": [null, "r1", "r2", "r2", "r3", "r4", "r5", "r6"]
+            }
+            """.trimIndent(),
+        )
+        val sanitized = DesktopConfigStore(dirtyPath).load()
+        assertEquals(listOf("p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"), sanitized.pinnedPanelIds)
+        assertEquals(listOf("r1", "r2", "r3", "r4", "r5"), sanitized.recentPanelIds)
+
+        val roundTripPath = temp.root.toPath().resolve("panels.json")
+        val cfg = DesktopConfig(
+            pinnedPanelIds = listOf("homework.main", "score.main"),
+            recentPanelIds = listOf("campus.main", "homework.main"),
+        )
+        DesktopConfigStore(roundTripPath).save(cfg)
+        assertEquals(cfg, DesktopConfigStore(roundTripPath).load())
+    }
 }

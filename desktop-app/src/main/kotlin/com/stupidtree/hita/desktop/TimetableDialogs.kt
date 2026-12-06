@@ -1,20 +1,24 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Checkbox
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,8 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.api.dto.EventDto
@@ -57,19 +62,19 @@ internal fun TimetableNameDialog(onDismiss: () -> Unit, onCreate: (String) -> Un
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新建课表", fontWeight = FontWeight.Bold) },
+        title = { Text("新建课表", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
         text = {
-            OutlinedTextField(
+            DesktopTextField(
                 value = name,
                 onValueChange = { if (it.length <= 80) name = it },
-                label = { Text("课表名称") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                label = "课表名称",
+                placeholder = "例如：2026 秋季学期",
+                modifier = Modifier.fillMaxWidth().widthIn(min = 320.dp),
             )
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { DesktopGhostButton(text = "取消", onClick = onDismiss) },
         confirmButton = {
-            Button(onClick = { onCreate(name) }, enabled = name.isNotBlank()) { Text("新建") }
+            DesktopPrimaryButton(text = "新建", onClick = { onCreate(name) }, enabled = name.isNotBlank())
         },
     )
 }
@@ -95,73 +100,107 @@ internal fun TimetableEventEditor(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (event == null) "新建课程或日程" else "编辑日程", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                text = if (event == null) "新建课程或日程" else "编辑日程",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+            )
+        },
         text = {
             Column(
-                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.widthIn(min = 420.dp).heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
+                DesktopTextField(
                     value = name,
                     onValueChange = { if (it.length <= 120) name = it },
-                    label = { Text("名称") },
-                    singleLine = true,
+                    label = "名称",
+                    placeholder = "请输入课程或日程名称",
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    DesktopTextField(
                         value = start,
                         onValueChange = { if (it.length <= 24) start = it },
-                        label = { Text("开始时间") },
-                        singleLine = true,
+                        label = "开始时间",
+                        placeholder = "YYYY-MM-DD HH:mm",
+                        textStyleExtra = TabularNumeralStyle,
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    DesktopTextField(
                         value = end,
                         onValueChange = { if (it.length <= 24) end = it },
-                        label = { Text("结束时间") },
-                        singleLine = true,
+                        label = "结束时间",
+                        placeholder = "YYYY-MM-DD HH:mm",
+                        textStyleExtra = TabularNumeralStyle,
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Text("本地时间 · YYYY-MM-DD HH:mm", fontSize = 11.5.sp, color = palette.textMuted)
+                Text(
+                    text = "本地时间格式 · YYYY-MM-DD HH:mm",
+                    fontSize = 11.sp,
+                    color = palette.textMuted,
+                    style = TabularNumeralStyle,
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    DesktopTextField(
                         value = place,
                         onValueChange = { if (it.length <= 120) place = it },
-                        label = { Text("地点（可选）") },
-                        singleLine = true,
+                        label = "地点（可选）",
+                        placeholder = "例如：T2-301",
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedTextField(
+                    DesktopTextField(
                         value = teacher,
                         onValueChange = { if (it.length <= 120) teacher = it },
-                        label = { Text("教师（可选）") },
-                        singleLine = true,
+                        label = "教师（可选）",
+                        placeholder = "任课教师姓名",
                         modifier = Modifier.weight(1f),
                     )
                 }
-                OutlinedTextField(
+                DesktopTextField(
                     value = note,
                     onValueChange = { if (it.length <= 2000) note = it },
-                    label = { Text("备注（可选）") },
-                    modifier = Modifier.fillMaxWidth(),
+                    label = "备注（可选）",
+                    placeholder = "补充说明、作业或教室备注…",
+                    singleLine = false,
                     maxLines = 4,
+                    height = 76.dp,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (imported) {
-                    Text("修改仅保存在本机；重新同步时可能被原来源覆盖。", fontSize = 12.sp, color = palette.textMuted)
+                    Text(
+                        text = "修改仅保存在本机；重新同步教务课表时可能被原来源覆盖。",
+                        fontSize = 12.sp,
+                        color = palette.textMuted,
+                    )
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.clickable { isClass = !isClass },
+                    ) {
                         Checkbox(checked = isClass, onCheckedChange = { isClass = it })
                         Text("标为课程", fontSize = 13.sp, color = palette.textPrimary)
                     }
                 }
-                error?.let { Text(it, fontSize = 12.sp, color = palette.danger) }
+                error?.let {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.dangerBg, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(it, fontSize = 12.sp, color = palette.dangerText)
+                    }
+                }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = { DesktopGhostButton(text = "取消", onClick = onDismiss) },
         confirmButton = {
-            Button(
+            DesktopPrimaryButton(
+                text = "保存",
                 enabled = name.isNotBlank(),
                 onClick = {
                     val result = runCatching {
@@ -172,7 +211,7 @@ internal fun TimetableEventEditor(
                     }
                     result.onSuccess(onSave).onFailure { error = it.message }
                 },
-            ) { Text("保存") }
+            )
         },
     )
 }
@@ -188,45 +227,151 @@ internal fun TimetableEventDetail(
 ) {
     val palette = DesktopDesign.palette
     val swatch = courseColorFor(event.name, palette.isDark)
+    val isManual = details?.manual == true
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DesktopMonogramBadge(label = event.name, seed = event.name, size = 30.dp)
-                Text(event.name, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-            }
-        },
+        title = null,
         text = {
             Column(
-                Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.widthIn(min = 420.dp).heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                DetailLine("时间", "${formatEventTime(event.from)} ～ ${formatEventTime(event.to)}")
-                DetailLine("周次", weekLabel)
-                DetailLine("地点", event.place?.ifBlank { null } ?: "未填写")
-                DetailLine("教师", event.teacher?.ifBlank { null } ?: "未填写")
-                DetailLine("备注", details?.note?.ifBlank { null } ?: "无")
-                if (details?.manual != true) {
-                    DesktopBadge(text = "导入的课程 · 可在本机编辑", accent = swatch.accentBar)
+                // 色调顶栏横幅
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(swatch.background, RoundedCornerShape(10.dp))
+                        .border(1.dp, swatch.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DesktopMonogramBadge(label = event.name, seed = event.name, size = 36.dp)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = event.name,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = swatch.title,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DesktopBadge(
+                                text = if (event.type == "CLASS") "课程" else "日程",
+                                accent = swatch.title,
+                                backgroundColor = palette.card.copy(alpha = 0.72f),
+                            )
+                            DesktopBadge(
+                                text = if (isManual) "本机日程" else "导入课程 · 可在本机编辑",
+                                accent = swatch.subtitle,
+                                backgroundColor = palette.card.copy(alpha = 0.72f),
+                            )
+                        }
+                    }
+                }
+
+                // 2x2 细线元数据卡片网格
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailMetaTile(
+                            label = "上课时间",
+                            value = "${formatEventTime(event.from)} – ${formatEventTime(event.to).substringAfter(' ')}",
+                            modifier = Modifier.weight(1f),
+                        )
+                        DetailMetaTile(
+                            label = "教学周次",
+                            value = weekLabel,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DetailMetaTile(
+                            label = "教室地点",
+                            value = event.place?.ifBlank { null } ?: "未填写",
+                            modifier = Modifier.weight(1f),
+                        )
+                        DetailMetaTile(
+                            label = "任课教师",
+                            value = event.teacher?.ifBlank { null } ?: "未填写",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // 备注区
+                val noteText = details?.note?.ifBlank { null }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.subtleSurface, RoundedCornerShape(8.dp))
+                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "备注",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.textMuted,
+                    )
+                    Text(
+                        text = noteText ?: "暂无备注",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = if (noteText != null) palette.textPrimary else palette.textMuted,
+                    )
                 }
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (details?.manual == true) TextButton(onClick = onDelete) { Text("删除", color = palette.danger) }
-                if (onEdit != null) TextButton(onClick = onEdit) { Text("编辑") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isManual) {
+                    DesktopSecondaryButton(
+                        text = "删除",
+                        accent = palette.dangerText,
+                        onClick = onDelete,
+                    )
+                }
+                if (onEdit != null) {
+                    DesktopSecondaryButton(text = "编辑日程", onClick = onEdit)
+                }
             }
         },
-        confirmButton = { Button(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = { DesktopPrimaryButton(text = "关闭", onClick = onDismiss) },
     )
 }
 
 @Composable
-private fun DetailLine(label: String, value: String) {
+private fun DetailMetaTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
     val palette = DesktopDesign.palette
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = palette.textMuted)
-        Text(value, fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1f))
+    Column(
+        modifier = modifier
+            .background(palette.subtleSurface, RoundedCornerShape(8.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textMuted,
+        )
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = palette.textPrimary,
+            style = TabularNumeralStyle,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -235,14 +380,15 @@ internal fun TimetableConfirmDelete(title: String, message: String, onDismiss: (
     val palette = DesktopDesign.palette
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = { Text(message, fontSize = 13.5.sp, color = palette.textSecondary) },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        title = { Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary) },
+        text = { Text(message, fontSize = 13.sp, color = palette.textSecondary, lineHeight = 19.sp) },
+        dismissButton = { DesktopGhostButton(text = "取消", onClick = onDismiss) },
         confirmButton = {
-            Button(
+            DesktopSecondaryButton(
+                text = "确认删除",
+                accent = palette.dangerText,
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(backgroundColor = palette.danger, contentColor = Color.White),
-            ) { Text("确认删除") }
+            )
         },
     )
 }

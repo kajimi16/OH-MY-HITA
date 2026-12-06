@@ -16,16 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
-import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
-import androidx.compose.material.Tab
-import androidx.compose.material.TabRow
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -35,16 +29,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import javax.swing.SwingUtilities
 
 @Composable
 internal fun AffairsPluginPanel(
     controller: AffairsController,
-    apiVersion: Int,
+    @Suppress("UNUSED_PARAMETER") apiVersion: Int,
 ) {
     var uiState by remember(controller) { mutableStateOf(controller.currentState()) }
     var selectedTab by remember { mutableStateOf(AffairsTab.XUEGONG) }
@@ -64,211 +60,174 @@ internal fun AffairsPluginPanel(
         onDispose { unsubscribe() }
     }
 
-    val isLight = MaterialTheme.colors.isLight
-    val surface = MaterialTheme.colors.surface
-    val onSurface = MaterialTheme.colors.onSurface
-    val border = onSurface.copy(alpha = if (isLight) 0.14f else 0.22f)
-    val muted = onSurface.copy(alpha = 0.66f)
-    val subtleBg = onSurface.copy(alpha = if (isLight) 0.04f else 0.08f)
-    val primary = MaterialTheme.colors.primary
-    val error = MaterialTheme.colors.error
-    val okColor = if (isLight) Color(0xFF15803D) else Color(0xFF4ADE80)
-    val warnColor = if (isLight) Color(0xFFB45309) else Color(0xFFFBBF24)
-
+    val t = pluginUiTokens()
     val activeService = selectedTab.service
     val activeAuth = uiState.authFor(activeService)
     val totalPending = uiState.totalPendingCount()
     val anyLoggedIn = AffairsServiceKind.entries.any { uiState.authFor(it).loggedIn }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 顶部总览与快捷操作卡片
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(surface, RoundedCornerShape(10.dp))
-                .border(1.dp, border, RoundedCornerShape(10.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        // 顶部紧凑总览与分系统页签（固定于滚动区上方）
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "学工与一站式待办",
-                            style = MaterialTheme.typography.h6,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        StatusBadge(
-                            text = "待办 $totalPending 项",
-                            color = if (totalPending > 0) warnColor else okColor,
-                        )
-                    }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PluginBadge(
+                        text = "待办 $totalPending 项",
+                        tone = if (totalPending > 0) PluginBadgeTone.WARNING else PluginBadgeTone.SUCCESS,
+                        showDot = true,
+                    )
                     val connectedNames = AffairsServiceKind.entries
                         .filter { uiState.authFor(it).loggedIn && !uiState.authFor(it).sessionExpired }
                         .joinToString(" · ") { it.label }
-                    val statusLine = buildString {
-                        append("纯 JVM 桌面插件 · Desktop API v").append(apiVersion)
-                        if (connectedNames.isNotBlank()) {
-                            append(" · 已连接：").append(connectedNames)
-                        } else {
-                            append(" · 支持学工 / 深圳一站式 / 校本部联动")
-                        }
+                    val summaryText = when {
+                        uiState.busy && !uiState.busyMessage.isNullOrBlank() -> uiState.busyMessage!!
+                        connectedNames.isNotBlank() -> "已连接：$connectedNames"
+                        else -> "支持学工系统、深圳一站式与校本部办事联动"
                     }
-                    Text(text = statusLine, style = MaterialTheme.typography.caption, color = muted)
+                    Text(
+                        text = summaryText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TnumTextStyle,
+                        color = t.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (anyLoggedIn) {
-                        Button(onClick = { controller.refreshAll() }, enabled = !uiState.busy) {
-                            Text("全部刷新")
-                        }
+                        PluginButton(
+                            text = "全部刷新",
+                            onClick = { controller.refreshAll() },
+                            variant = PluginButtonVariant.PRIMARY,
+                            enabled = !uiState.busy,
+                            height = 28.dp,
+                        )
                     }
-                    OutlinedButton(onClick = { controller.openOriginalWebPage(activeService) }) {
-                        Text("打开原网页")
-                    }
+                    PluginButton(
+                        text = "打开原网页",
+                        onClick = { controller.openOriginalWebPage(activeService) },
+                        variant = PluginButtonVariant.OUTLINE,
+                        height = 28.dp,
+                    )
                 }
             }
 
-            if (uiState.busy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                uiState.busyMessage?.let { Text(it, style = MaterialTheme.typography.caption, color = primary) }
-            }
+            PluginSegmentedTabs(
+                items = AffairsTab.entries.map { tab ->
+                    SegmentedTabItem(
+                        key = tab,
+                        label = tab.label,
+                        badgeCount = uiState.pendingCountFor(tab.service),
+                        badgeWarning = true,
+                    )
+                },
+                selected = selectedTab,
+                onSelect = { tab ->
+                    selectedTab = tab
+                    showManualCookie = false
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-            uiState.infoMessage?.let { Text(it, style = MaterialTheme.typography.body2, color = okColor) }
-            uiState.errorMessage?.let { Text(it, style = MaterialTheme.typography.body2, color = error) }
+            uiState.infoMessage?.let { PluginStatusBanner(message = it, tone = PluginBadgeTone.SUCCESS) }
+            uiState.errorMessage?.let { PluginStatusBanner(message = it, tone = PluginBadgeTone.DANGER) }
+
+            PluginAsyncProgressLine(busy = uiState.busy)
         }
 
-        // 3 个子系统页签（含待办计数徽章）
-        TabRow(selectedTabIndex = selectedTab.ordinal) {
-            AffairsTab.entries.forEach { tab ->
-                val count = uiState.pendingCountFor(tab.service)
-                Tab(
-                    selected = selectedTab == tab,
-                    onClick = {
-                        selectedTab = tab
-                        showManualCookie = false
+        // 主体滚动区
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            DomainAuthBar(
+                service = activeService,
+                auth = activeAuth,
+                busy = uiState.busy,
+                webLoginAvailable = controller.webLoginAvailable,
+                webLoginBrowserName = controller.webLoginBrowserName,
+                showManual = showManualCookie || !controller.webLoginAvailable || activeAuth.sessionExpired,
+                manualCookieInput = manualCookieInput,
+                manualSignKeyInput = manualSignKeyInput,
+                onToggleManual = { showManualCookie = !showManualCookie },
+                onCookieChange = { manualCookieInput = it },
+                onSignKeyChange = { manualSignKeyInput = it },
+                onAutoLogin = { controller.openAutoLogin(activeService) },
+                onSubmitManual = {
+                    val raw = manualCookieInput
+                    val key = manualSignKeyInput
+                    manualCookieInput = ""
+                    manualSignKeyInput = ""
+                    controller.submitManualCookie(activeService, raw, key)
+                },
+                onRefresh = { controller.refreshService(activeService) },
+                onOpenWeb = { controller.openOriginalWebPage(activeService) },
+                onLogout = {
+                    manualCookieInput = ""
+                    manualSignKeyInput = ""
+                    controller.logoutService(activeService)
+                },
+            )
+
+            when (selectedTab) {
+                AffairsTab.XUEGONG -> XuegongTabContent(
+                    snapshot = uiState.xuegong,
+                    onOpenUrl = { url, label ->
+                        controller.openExternalUrl(url, label, AffairsServiceKind.XUEGONG)
                     },
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(tab.label)
-                            if (count > 0) {
-                                StatusBadge(
-                                    text = count.toString(),
-                                    color = warnColor,
-                                )
-                            }
-                        }
+                )
+
+                AffairsTab.IHITSZ -> IhitszTabContent(
+                    snapshot = uiState.ihitsz,
+                    selectedBox = uiState.selectedIhitszBox,
+                    catalogQuery = catalogSearchInput,
+                    busy = uiState.busy,
+                    onSelectBox = { controller.selectIhitszBox(it) },
+                    onQueryChange = { catalogSearchInput = it },
+                    onSearchCatalog = { page -> controller.searchIhitszCatalog(catalogSearchInput, pageNo = page) },
+                    onOpenUrl = { url, label ->
+                        controller.openExternalUrl(url, label, AffairsServiceKind.IHITSZ)
+                    },
+                )
+
+                AffairsTab.FUWU_HIT -> FuwuHitTabContent(
+                    snapshot = uiState.fuwuHit,
+                    onOpenUrl = { url, label ->
+                        controller.openExternalUrl(url, label, AffairsServiceKind.FUWU_HIT)
                     },
                 )
             }
-        }
-
-        // 当前子系统认证卡片
-        DomainAuthCard(
-            service = activeService,
-            auth = activeAuth,
-            busy = uiState.busy,
-            webLoginAvailable = controller.webLoginAvailable,
-            webLoginBrowserName = controller.webLoginBrowserName,
-            showManual = showManualCookie || !controller.webLoginAvailable || activeAuth.sessionExpired,
-            manualCookieInput = manualCookieInput,
-            manualSignKeyInput = manualSignKeyInput,
-            onToggleManual = { showManualCookie = !showManualCookie },
-            onCookieChange = { manualCookieInput = it },
-            onSignKeyChange = { manualSignKeyInput = it },
-            onAutoLogin = { controller.openAutoLogin(activeService) },
-            onSubmitManual = {
-                val raw = manualCookieInput
-                val key = manualSignKeyInput
-                manualCookieInput = ""
-                manualSignKeyInput = ""
-                controller.submitManualCookie(activeService, raw, key)
-            },
-            onRefresh = { controller.refreshService(activeService) },
-            onOpenWeb = { controller.openOriginalWebPage(activeService) },
-            onLogout = {
-                manualCookieInput = ""
-                manualSignKeyInput = ""
-                controller.logoutService(activeService)
-            },
-            surface = surface,
-            border = border,
-            muted = muted,
-            primary = primary,
-            error = error,
-            okColor = okColor,
-        )
-
-        // 页签内容区域
-        when (selectedTab) {
-            AffairsTab.XUEGONG -> XuegongTabContent(
-                snapshot = uiState.xuegong,
-                onOpenUrl = { url, label ->
-                    controller.openExternalUrl(url, label, AffairsServiceKind.XUEGONG)
-                },
-                surface = surface,
-                subtleBg = subtleBg,
-                border = border,
-                muted = muted,
-                primary = primary,
-                okColor = okColor,
-                warnColor = warnColor,
-            )
-
-            AffairsTab.IHITSZ -> IhitszTabContent(
-                snapshot = uiState.ihitsz,
-                selectedBox = uiState.selectedIhitszBox,
-                catalogQuery = catalogSearchInput,
-                busy = uiState.busy,
-                onSelectBox = { controller.selectIhitszBox(it) },
-                onQueryChange = { catalogSearchInput = it },
-                onSearchCatalog = { page -> controller.searchIhitszCatalog(catalogSearchInput, pageNo = page) },
-                onOpenUrl = { url, label ->
-                    controller.openExternalUrl(url, label, AffairsServiceKind.IHITSZ)
-                },
-                surface = surface,
-                subtleBg = subtleBg,
-                border = border,
-                muted = muted,
-                primary = primary,
-                okColor = okColor,
-                warnColor = warnColor,
-            )
-
-            AffairsTab.FUWU_HIT -> FuwuHitTabContent(
-                snapshot = uiState.fuwuHit,
-                onOpenUrl = { url, label ->
-                    controller.openExternalUrl(url, label, AffairsServiceKind.FUWU_HIT)
-                },
-                surface = surface,
-                subtleBg = subtleBg,
-                border = border,
-                muted = muted,
-                primary = primary,
-                okColor = okColor,
-                warnColor = warnColor,
-            )
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
 
 @Composable
-private fun DomainAuthCard(
+private fun DomainAuthBar(
     service: AffairsServiceKind,
     auth: ServiceAuthUiState,
     busy: Boolean,
@@ -285,110 +244,136 @@ private fun DomainAuthCard(
     onRefresh: () -> Unit,
     onOpenWeb: () -> Unit,
     onLogout: () -> Unit,
-    surface: Color,
-    border: Color,
-    muted: Color,
-    primary: Color,
-    error: Color,
-    okColor: Color,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(surface, RoundedCornerShape(10.dp))
-            .border(1.dp, border, RoundedCornerShape(10.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val t = pluginUiTokens()
+    val connected = auth.loggedIn && !auth.sessionExpired
+    if (connected) {
+        // 已连接时折叠为单行 38.dp 细线状态条
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "${service.label}（${service.host}）",
-                    style = MaterialTheme.typography.subtitle1,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                val desc = when {
-                    auth.sessionExpired -> "会话已过期（302/401/403），请重新通过 CAS 登录或粘贴新 Cookie"
-                    auth.loggedIn -> buildString {
-                        append("已连接")
-                        auth.userDisplayName?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
-                        auth.verifiedAtText?.let { append(" · 同步于 ").append(it) }
-                    }
-                    else -> "支持共享 CAS 静默复用或手动粘贴会话 Cookie"
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(modifier = Modifier.size(7.dp).background(t.successDot, CircleShape))
+                val desc = buildString {
+                    append(service.label)
+                    append(" · 已连接")
+                    auth.userDisplayName?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                    auth.verifiedAtText?.let { append(" · 同步于 ").append(it) }
                 }
                 Text(
                     text = desc,
-                    style = MaterialTheme.typography.caption,
-                    color = when {
-                        auth.sessionExpired -> error
-                        auth.loggedIn -> okColor
-                        else -> muted
-                    },
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TnumTextStyle,
+                    color = t.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (auth.loggedIn && !auth.sessionExpired) {
-                    Button(onClick = onRefresh, enabled = !busy) {
-                        Text("刷新")
-                    }
-                    OutlinedButton(onClick = onOpenWeb) {
-                        Text("打开原网页")
-                    }
-                    OutlinedButton(
-                        onClick = onLogout,
-                        enabled = !busy,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
-                    ) {
-                        Text("退出")
-                    }
-                } else {
-                    if (webLoginAvailable) {
-                        Button(onClick = onAutoLogin, enabled = !busy) {
-                            Text("CAS 登录（${webLoginBrowserName ?: "内置"}）")
-                        }
-                    }
-                    OutlinedButton(onClick = onToggleManual) {
-                        Text(if (showManual) "收起 Cookie" else "手动 Cookie")
-                    }
-                    OutlinedButton(onClick = onOpenWeb) {
-                        Text("打开原网页")
-                    }
-                }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PluginButton(
+                    text = "刷新",
+                    onClick = onRefresh,
+                    variant = PluginButtonVariant.OUTLINE,
+                    enabled = !busy,
+                    height = 28.dp,
+                )
+                PluginButton(
+                    text = "原网页",
+                    onClick = onOpenWeb,
+                    variant = PluginButtonVariant.GHOST,
+                    height = 28.dp,
+                )
+                PluginButton(
+                    text = "退出",
+                    onClick = onLogout,
+                    variant = PluginButtonVariant.DANGER_OUTLINE,
+                    enabled = !busy,
+                    height = 28.dp,
+                )
             }
         }
+        return
+    }
 
-        if ((!auth.loggedIn || auth.sessionExpired) && showManual) {
-            OutlinedTextField(
+    PluginSectionCard(
+        title = service.label,
+        subtitle = if (auth.sessionExpired) {
+            "会话已过期，请重新通过 CAS 登录或粘贴新 Cookie"
+        } else {
+            "支持共享 CAS 静默复用或手动粘贴会话 Cookie"
+        },
+        trailing = {
+            if (webLoginAvailable) {
+                PluginButton(
+                    text = "CAS 登录（${webLoginBrowserName ?: "内置"}）",
+                    onClick = onAutoLogin,
+                    variant = PluginButtonVariant.PRIMARY,
+                    enabled = !busy,
+                )
+            }
+            PluginButton(
+                text = if (showManual) "收起凭据" else "手动 Cookie",
+                onClick = onToggleManual,
+                variant = PluginButtonVariant.OUTLINE,
+            )
+            PluginButton(
+                text = "原网页",
+                onClick = onOpenWeb,
+                variant = PluginButtonVariant.GHOST,
+            )
+        },
+    ) {
+        if (auth.sessionExpired) {
+            PluginStatusBanner(
+                message = "${service.label}会话已过期，需要重新认证后才可同步最新数据。",
+                tone = PluginBadgeTone.DANGER,
+            )
+        }
+        if (showManual) {
+            PluginTextField(
                 value = manualCookieInput,
                 onValueChange = onCookieChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
+                label = "会话 Cookie",
+                placeholder = "粘贴 ${service.host} 的会话 Cookie…",
                 enabled = !busy,
-                label = { Text("粘贴 ${service.host} 的 Cookie（如 JSESSIONID=...）") },
+                height = 36.dp,
                 visualTransformation = PasswordVisualTransformation(),
+                allowClear = true,
             )
             if (service == AffairsServiceKind.FUWU_HIT) {
-                OutlinedTextField(
+                PluginTextField(
                     value = manualSignKeyInput,
                     onValueChange = onSignKeyChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+                    label = "签名密钥（可选）",
+                    placeholder = "仅在接口要求校验时填写",
                     enabled = !busy,
-                    label = { Text("可选：sign-key 请求头（如接口要求时填写）") },
+                    height = 36.dp,
                     visualTransformation = PasswordVisualTransformation(),
+                    allowClear = true,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                PluginButton(
+                    text = "验证并连接${service.label}",
                     onClick = onSubmitManual,
+                    variant = PluginButtonVariant.PRIMARY,
                     enabled = !busy && manualCookieInput.isNotBlank(),
-                ) {
-                    Text("验证并连接${service.label}")
-                }
+                )
             }
         }
     }
@@ -398,90 +383,92 @@ private fun DomainAuthCard(
 private fun XuegongTabContent(
     snapshot: XuegongSnapshot?,
     onOpenUrl: (String, String) -> Unit,
-    surface: Color,
-    subtleBg: Color,
-    border: Color,
-    muted: Color,
-    primary: Color,
-    okColor: Color,
-    warnColor: Color,
 ) {
+    val t = pluginUiTokens()
     if (snapshot == null) {
         EmptySectionCard(
             title = "尚未同步学工系统数据",
             subtitle = "完成 CAS 登录后可查看辅导员信息、我的待办、申请审批时间线、奖学金/荣誉历史与请假记录。",
-            surface = surface,
-            border = border,
-            muted = muted,
         )
         return
     }
 
-    // 基本信息与未读消息
     snapshot.profile?.let { p ->
-        SectionCard(title = "学工档案与辅导员", surface = surface, border = border) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val identity = listOfNotNull(
-                        p.name?.takeIf { it.isNotBlank() },
-                        p.userId?.takeIf { it.isNotBlank() },
-                        p.studentType?.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ")
-                    Text(identity.ifBlank { "学生信息" }, fontWeight = FontWeight.SemiBold)
-                    val collegeLine = listOfNotNull(
-                        p.collegeName?.takeIf { it.isNotBlank() },
-                        p.grade?.takeIf { it.isNotBlank() }?.let { "${it}级" },
-                        p.counselorName?.takeIf { it.isNotBlank() }?.let { "辅导员：$it" },
-                    ).joinToString(" · ")
-                    if (collegeLine.isNotBlank()) {
-                        Text(collegeLine, style = MaterialTheme.typography.body2, color = muted)
-                    }
-                }
-                StatusBadge(
+        PluginSectionCard(
+            title = "学工档案与辅导员",
+            trailing = {
+                PluginBadge(
                     text = "未读消息 ${snapshot.unreadCount}",
-                    color = if (snapshot.unreadCount > 0) warnColor else okColor,
+                    tone = if (snapshot.unreadCount > 0) PluginBadgeTone.WARNING else PluginBadgeTone.SUCCESS,
+                    showDot = true,
                 )
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val identity = listOfNotNull(
+                    p.name?.takeIf { it.isNotBlank() },
+                    p.userId?.takeIf { it.isNotBlank() },
+                    p.studentType?.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                Text(
+                    text = identity.ifBlank { "学生信息" },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TnumTextStyle,
+                    color = t.textPrimary,
+                )
+                val collegeLine = listOfNotNull(
+                    p.collegeName?.takeIf { it.isNotBlank() },
+                    p.grade?.takeIf { it.isNotBlank() }?.let { "${it}级" },
+                    p.counselorName?.takeIf { it.isNotBlank() }?.let { "辅导员：$it" },
+                ).joinToString(" · ")
+                if (collegeLine.isNotBlank()) {
+                    Text(
+                        text = collegeLine,
+                        fontSize = 12.sp,
+                        style = TnumTextStyle,
+                        color = t.textSecondary,
+                    )
+                }
             }
         }
     }
 
-    // 我的待办
-    SectionCard(
-        title = "我的待办（${snapshot.todos.size}）",
-        surface = surface,
-        border = border,
-    ) {
+    PluginSectionCard(title = "我的待办（${snapshot.todos.size}）") {
         if (snapshot.todos.isEmpty()) {
-            Text("暂无待处理学工待办。", style = MaterialTheme.typography.body2, color = muted)
+            Text("暂无待处理学工待办。", fontSize = 12.sp, color = t.textMuted)
         } else {
-            snapshot.todos.forEach { todo ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(todo.title, fontWeight = FontWeight.Medium)
-                        val meta = listOfNotNull(
-                            todo.type.takeIf { it.isNotBlank() },
-                            todo.time.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.caption, color = muted)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                snapshot.todos.forEachIndexed { idx, todo ->
+                    if (idx > 0) Divider(color = t.border)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(todo.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = t.textPrimary)
+                            val meta = listOfNotNull(
+                                todo.type.takeIf { it.isNotBlank() },
+                                todo.time.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                            }
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        StatusBadge(text = todo.status, color = warnColor)
-                        todo.url?.takeIf { it.isNotBlank() }?.let { url ->
-                            OutlinedButton(onClick = { onOpenUrl(url, todo.title) }) {
-                                Text("打开原网页")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            PluginBadge(text = todo.status, tone = PluginBadgeTone.WARNING)
+                            todo.url?.takeIf { it.isNotBlank() }?.let { url ->
+                                PluginButton(
+                                    text = "处理",
+                                    onClick = { onOpenUrl(url, todo.title) },
+                                    variant = PluginButtonVariant.OUTLINE,
+                                    height = 28.dp,
+                                )
                             }
                         }
                     }
@@ -490,20 +477,15 @@ private fun XuegongTabContent(
         }
     }
 
-    // 我的申请审批时间线
-    SectionCard(
-        title = "我的申请审批流（${snapshot.applications.size}）",
-        surface = surface,
-        border = border,
-    ) {
+    PluginSectionCard(title = "我的申请审批流（${snapshot.applications.size}）") {
         if (snapshot.applications.isEmpty()) {
-            Text("暂无申请审批记录。", style = MaterialTheme.typography.body2, color = muted)
+            Text("暂无申请审批记录。", fontSize = 12.sp, color = t.textMuted)
         } else {
             snapshot.applications.forEach { app ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
+                        .background(t.subtleSurface, RoundedCornerShape(8.dp))
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -512,140 +494,141 @@ private fun XuegongTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(app.title, fontWeight = FontWeight.SemiBold)
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(app.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = t.textPrimary)
                             val meta = listOfNotNull(
                                 app.type.takeIf { it.isNotBlank() },
                                 app.currentStepLabel.takeIf { it.isNotBlank() },
                             ).joinToString(" · ")
                             if (meta.isNotBlank()) {
-                                Text(meta, style = MaterialTheme.typography.caption, color = primary)
+                                Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.primary)
                             }
                         }
-                        OutlinedButton(
+                        PluginButton(
+                            text = "打开原网页",
                             onClick = {
                                 onOpenUrl(app.url?.takeIf { it.isNotBlank() } ?: AffairsServiceKind.XUEGONG.homeUrl, app.title)
                             },
-                        ) {
-                            Text("打开原网页")
-                        }
+                            variant = PluginButtonVariant.OUTLINE,
+                            height = 28.dp,
+                        )
                     }
                     if (app.steps.isNotEmpty()) {
-                        ApprovalTimeline(
-                            steps = app.steps,
-                            muted = muted,
-                            primary = primary,
-                            okColor = okColor,
-                            border = border,
-                        )
+                        ApprovalTimeline(steps = app.steps)
                     }
                 }
             }
         }
     }
 
-    // 请假 / 销假记录
-    SectionCard(
-        title = "请假 / 销假记录（${snapshot.leaveRecords.size}）",
-        surface = surface,
-        border = border,
-    ) {
+    PluginSectionCard(title = "请假 / 销假记录（${snapshot.leaveRecords.size}）") {
         if (snapshot.leaveRecords.isEmpty()) {
-            Text("暂无请假记录。", style = MaterialTheme.typography.body2, color = muted)
+            Text("暂无请假记录。", fontSize = 12.sp, color = t.textMuted)
         } else {
-            snapshot.leaveRecords.forEach { item ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                snapshot.leaveRecords.forEachIndexed { idx, item ->
+                    if (idx > 0) Divider(color = t.border)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                item.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = t.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (item.status.isNotBlank()) {
+                                PluginBadge(
+                                    text = item.status,
+                                    tone = if ("通过" in item.status || "完成" in item.status) {
+                                        PluginBadgeTone.SUCCESS
+                                    } else {
+                                        PluginBadgeTone.WARNING
+                                    },
+                                )
+                            }
+                        }
+                        val meta = listOfNotNull(
+                            item.formName.takeIf { it.isNotBlank() },
+                            item.deptName.takeIf { it.isNotBlank() },
+                            item.createdTime.takeIf { it.isNotBlank() },
+                            item.handler.takeIf { it.isNotBlank() }?.let { "审批人：$it" },
+                        ).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                        }
+                        if (item.opinion.isNotBlank()) {
+                            Text("意见：${item.opinion}", fontSize = 11.sp, color = t.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    PluginSectionCard(title = "奖学金与荣誉称号历史") {
+        if (snapshot.scholarships.isEmpty() && snapshot.honors.isEmpty()) {
+            Text("暂无奖学金或荣誉称号记录。", fontSize = 12.sp, color = t.textMuted)
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                snapshot.scholarships.forEachIndexed { idx, s ->
+                    if (idx > 0) Divider(color = t.border)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(item.title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        if (item.status.isNotBlank()) {
-                            StatusBadge(
-                                text = item.status,
-                                color = if ("通过" in item.status || "完成" in item.status) okColor else warnColor,
-                            )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("奖学金 · ${s.name}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = t.textPrimary)
+                            val meta = listOfNotNull(
+                                s.year.takeIf { it.isNotBlank() },
+                                s.level.takeIf { it.isNotBlank() },
+                                s.amount.takeIf { it.isNotBlank() }?.let { "￥$it" },
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                            }
                         }
-                    }
-                    val meta = listOfNotNull(
-                        item.formName.takeIf { it.isNotBlank() },
-                        item.deptName.takeIf { it.isNotBlank() },
-                        item.createdTime.takeIf { it.isNotBlank() },
-                        item.handler.takeIf { it.isNotBlank() }?.let { "审批人：$it" },
-                    ).joinToString(" · ")
-                    if (meta.isNotBlank()) {
-                        Text(meta, style = MaterialTheme.typography.caption, color = muted)
-                    }
-                    if (item.opinion.isNotBlank()) {
-                        Text("意见：${item.opinion}", style = MaterialTheme.typography.caption, color = muted)
+                        if (s.status.isNotBlank()) {
+                            PluginBadge(text = s.status, tone = PluginBadgeTone.SUCCESS)
+                        }
                     }
                 }
-            }
-        }
-    }
-
-    // 奖学金与荣誉称号历史
-    SectionCard(
-        title = "奖学金与荣誉称号历史",
-        surface = surface,
-        border = border,
-    ) {
-        if (snapshot.scholarships.isEmpty() && snapshot.honors.isEmpty()) {
-            Text("暂无奖学金或荣誉称号记录。", style = MaterialTheme.typography.body2, color = muted)
-        } else {
-            snapshot.scholarships.forEach { s ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("奖学金 · ${s.name}", fontWeight = FontWeight.Medium)
-                        val meta = listOfNotNull(
-                            s.year.takeIf { it.isNotBlank() },
-                            s.level.takeIf { it.isNotBlank() },
-                            s.amount.takeIf { it.isNotBlank() }?.let { "￥$it" },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.caption, color = muted)
+                snapshot.honors.forEachIndexed { idx, h ->
+                    if (idx > 0 || snapshot.scholarships.isNotEmpty()) Divider(color = t.border)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("荣誉称号 · ${h.name}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = t.textPrimary)
+                            val meta = listOfNotNull(
+                                h.year.takeIf { it.isNotBlank() },
+                                h.level.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                            }
                         }
-                    }
-                    if (s.status.isNotBlank()) {
-                        StatusBadge(text = s.status, color = okColor)
-                    }
-                }
-            }
-            snapshot.honors.forEach { h ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("荣誉称号 · ${h.name}", fontWeight = FontWeight.Medium)
-                        val meta = listOfNotNull(
-                            h.year.takeIf { it.isNotBlank() },
-                            h.level.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.caption, color = muted)
+                        if (h.status.isNotBlank()) {
+                            PluginBadge(text = h.status, tone = PluginBadgeTone.SUCCESS)
                         }
-                    }
-                    if (h.status.isNotBlank()) {
-                        StatusBadge(text = h.status, color = okColor)
                     }
                 }
             }
@@ -654,19 +637,14 @@ private fun XuegongTabContent(
 }
 
 @Composable
-private fun ApprovalTimeline(
-    steps: List<XuegongApprovalStep>,
-    muted: Color,
-    primary: Color,
-    okColor: Color,
-    border: Color,
-) {
+private fun ApprovalTimeline(steps: List<XuegongApprovalStep>) {
+    val t = pluginUiTokens()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         steps.forEachIndexed { idx, step ->
             val dotColor = when (step.state) {
-                ApprovalStepState.COMPLETED -> okColor
-                ApprovalStepState.CURRENT -> primary
-                ApprovalStepState.UPCOMING -> border
+                ApprovalStepState.COMPLETED -> t.successDot
+                ApprovalStepState.CURRENT -> t.primary
+                ApprovalStepState.UPCOMING -> t.borderStrong
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -675,15 +653,11 @@ private fun ApprovalTimeline(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(dotColor, CircleShape),
-                    )
+                    Box(modifier = Modifier.size(9.dp).background(dotColor, CircleShape))
                     if (idx < steps.lastIndex) {
                         Box(
                             modifier = Modifier
-                                .width(2.dp)
+                                .width(1.5.dp)
                                 .height(18.dp)
                                 .background(dotColor.copy(alpha = 0.45f)),
                         )
@@ -697,9 +671,9 @@ private fun ApprovalTimeline(
                     }
                     Text(
                         text = "${step.name} · $stateLabel",
-                        style = MaterialTheme.typography.body2,
+                        fontSize = 12.sp,
                         fontWeight = if (step.state == ApprovalStepState.CURRENT) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (step.state == ApprovalStepState.UPCOMING) muted else MaterialTheme.colors.onSurface,
+                        color = if (step.state == ApprovalStepState.UPCOMING) t.textMuted else t.textPrimary,
                     )
                     val detail = listOfNotNull(
                         step.handler.takeIf { it.isNotBlank() },
@@ -707,7 +681,7 @@ private fun ApprovalTimeline(
                         step.opinion.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
                     if (detail.isNotBlank()) {
-                        Text(detail, style = MaterialTheme.typography.caption, color = muted)
+                        Text(detail, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
                     }
                 }
             }
@@ -725,92 +699,88 @@ private fun IhitszTabContent(
     onQueryChange: (String) -> Unit,
     onSearchCatalog: (Int) -> Unit,
     onOpenUrl: (String, String) -> Unit,
-    surface: Color,
-    subtleBg: Color,
-    border: Color,
-    muted: Color,
-    primary: Color,
-    okColor: Color,
-    warnColor: Color,
 ) {
+    val t = pluginUiTokens()
     if (snapshot == null) {
         EmptySectionCard(
             title = "尚未同步深圳一站式服务大厅",
             subtitle = "完成 CAS 登录后可查看我的待办/已办/我发起的事项、推荐服务并检索约 150 项校内办事服务。",
-            surface = surface,
-            border = border,
-            muted = muted,
         )
         return
     }
 
-    // 我的待办 / 已办 / 发起切换
-    SectionCard(title = "个人办事箱", surface = surface, border = border) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val boxConfigs = listOf(
-                Triple(IhitszTaskBox.NEED, snapshot.needTasks.count, warnColor),
-                Triple(IhitszTaskBox.DONE, snapshot.doneTasks.count, okColor),
-                Triple(IhitszTaskBox.MY_INITIATED, snapshot.myTasks.count, primary),
-            )
-            boxConfigs.forEach { (box, count, badgeColor) ->
-                val active = selectedBox == box
-                OutlinedButton(
-                    onClick = { onSelectBox(box) },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = if (active) primary else muted,
+    PluginSectionCard(
+        title = "个人办事箱",
+        trailing = {
+            PluginSegmentedTabs(
+                items = listOf(
+                    SegmentedTabItem(
+                        key = IhitszTaskBox.NEED,
+                        label = IhitszTaskBox.NEED.label,
+                        badgeCount = snapshot.needTasks.count,
+                        badgeWarning = true,
                     ),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(box.label, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
-                        StatusBadge(text = count.toString(), color = badgeColor)
-                    }
-                }
-            }
-        }
-
+                    SegmentedTabItem(
+                        key = IhitszTaskBox.DONE,
+                        label = IhitszTaskBox.DONE.label,
+                        badgeCount = snapshot.doneTasks.count,
+                    ),
+                    SegmentedTabItem(
+                        key = IhitszTaskBox.MY_INITIATED,
+                        label = IhitszTaskBox.MY_INITIATED.label,
+                        badgeCount = snapshot.myTasks.count,
+                    ),
+                ),
+                selected = selectedBox,
+                onSelect = onSelectBox,
+            )
+        },
+    ) {
         val currentPage = when (selectedBox) {
             IhitszTaskBox.NEED -> snapshot.needTasks
             IhitszTaskBox.DONE -> snapshot.doneTasks
             IhitszTaskBox.MY_INITIATED -> snapshot.myTasks
         }
         if (currentPage.items.isEmpty()) {
-            Text("「${selectedBox.label}」暂无事项。", style = MaterialTheme.typography.body2, color = muted)
+            Text("「${selectedBox.label}」暂无事项。", fontSize = 12.sp, color = t.textMuted)
         } else {
-            currentPage.items.forEach { task ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(task.title, fontWeight = FontWeight.Medium)
-                        val meta = listOfNotNull(
-                            task.appName.takeIf { it.isNotBlank() },
-                            task.createDate.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.caption, color = muted)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                currentPage.items.forEachIndexed { idx, task ->
+                    if (idx > 0) Divider(color = t.border)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(task.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = t.textPrimary)
+                            val meta = listOfNotNull(
+                                task.appName.takeIf { it.isNotBlank() },
+                                task.createDate.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                            }
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (task.status.isNotBlank()) {
-                            StatusBadge(
-                                text = task.status,
-                                color = if (selectedBox == IhitszTaskBox.DONE) okColor else warnColor,
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (task.status.isNotBlank()) {
+                                PluginBadge(
+                                    text = task.status,
+                                    tone = if (selectedBox == IhitszTaskBox.DONE) PluginBadgeTone.SUCCESS else PluginBadgeTone.WARNING,
+                                )
+                            }
+                            PluginButton(
+                                text = "打开",
+                                onClick = {
+                                    onOpenUrl(task.url?.takeIf { it.isNotBlank() } ?: AffairsServiceKind.IHITSZ.homeUrl, task.title)
+                                },
+                                variant = PluginButtonVariant.OUTLINE,
+                                height = 28.dp,
                             )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onOpenUrl(task.url?.takeIf { it.isNotBlank() } ?: AffairsServiceKind.IHITSZ.homeUrl, task.title)
-                            },
-                        ) {
-                            Text("打开原网页")
                         }
                     }
                 }
@@ -818,60 +788,66 @@ private fun IhitszTabContent(
         }
     }
 
-    // 推荐服务
     if (snapshot.recommendedServices.isNotEmpty()) {
-        SectionCard(title = "推荐服务（${snapshot.recommendedServices.size}）", surface = surface, border = border) {
-            snapshot.recommendedServices.forEach { srv ->
-                ServiceCatalogRow(
-                    item = srv,
-                    subtleBg = subtleBg,
-                    muted = muted,
-                    okColor = okColor,
-                    onOpenGuide = { onOpenUrl(srv.guideUrl, srv.name) },
-                )
+        PluginSectionCard(title = "推荐服务（${snapshot.recommendedServices.size}）") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                snapshot.recommendedServices.forEachIndexed { idx, srv ->
+                    if (idx > 0) Divider(color = t.border)
+                    ServiceCatalogRow(
+                        item = srv,
+                        onOpenGuide = { onOpenUrl(srv.guideUrl, srv.name) },
+                    )
+                }
             }
         }
     }
 
-    // 服务目录检索
-    SectionCard(
-        title = "一站式服务目录检索（共 ${snapshot.catalogPage.count} 项）",
-        surface = surface,
-        border = border,
-    ) {
+    PluginSectionCard(title = "一站式服务目录检索（共 ${snapshot.catalogPage.count} 项）") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            PluginTextField(
                 value = catalogQuery,
                 onValueChange = onQueryChange,
+                placeholder = "输入服务名称关键词搜索（如：在读证明、固定IP）…",
                 modifier = Modifier.weight(1f),
-                singleLine = true,
                 enabled = !busy,
-                label = { Text("输入服务名称关键词搜索（如：在读证明、固定IP）") },
+                height = 34.dp,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSearchCatalog(1) }),
+                allowClear = true,
             )
-            Button(
+            PluginButton(
+                text = "搜索",
                 onClick = { onSearchCatalog(1) },
+                variant = PluginButtonVariant.PRIMARY,
                 enabled = !busy,
-            ) {
-                Text("搜索")
-            }
+                height = 34.dp,
+            )
         }
 
         val cat = snapshot.catalogPage
         if (cat.items.isEmpty()) {
-            Text("未检索到匹配的服务条目。", style = MaterialTheme.typography.body2, color = muted)
+            Text("未检索到匹配的服务条目。", fontSize = 12.sp, color = t.textMuted)
         } else {
-            cat.items.forEach { srv ->
-                ServiceCatalogRow(
-                    item = srv,
-                    subtleBg = subtleBg,
-                    muted = muted,
-                    okColor = okColor,
-                    onOpenGuide = { onOpenUrl(srv.guideUrl, srv.name) },
-                )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                cat.items.forEachIndexed { idx, srv ->
+                    if (idx > 0) Divider(color = t.border)
+                    ServiceCatalogRow(
+                        item = srv,
+                        onOpenGuide = { onOpenUrl(srv.guideUrl, srv.name) },
+                    )
+                }
             }
             if (cat.totalPages > 1) {
                 Row(
@@ -880,23 +856,26 @@ private fun IhitszTabContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "第 ${cat.pageNo} / ${cat.totalPages} 页",
-                        style = MaterialTheme.typography.caption,
-                        color = muted,
+                        text = "第 ${cat.pageNo} / ${cat.totalPages} 页",
+                        fontSize = 12.sp,
+                        style = TnumTextStyle,
+                        color = t.textSecondary,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PluginButton(
+                            text = "上一页",
                             onClick = { onSearchCatalog((cat.pageNo - 1).coerceAtLeast(1)) },
+                            variant = PluginButtonVariant.OUTLINE,
                             enabled = !busy && cat.pageNo > 1,
-                        ) {
-                            Text("上一页")
-                        }
-                        OutlinedButton(
+                            height = 28.dp,
+                        )
+                        PluginButton(
+                            text = "下一页",
                             onClick = { onSearchCatalog(cat.pageNo + 1) },
+                            variant = PluginButtonVariant.OUTLINE,
                             enabled = !busy && cat.pageNo < cat.totalPages,
-                        ) {
-                            Text("下一页")
-                        }
+                            height = 28.dp,
+                        )
                     }
                 }
             }
@@ -907,21 +886,18 @@ private fun IhitszTabContent(
 @Composable
 private fun ServiceCatalogRow(
     item: IhitszServiceItem,
-    subtleBg: Color,
-    muted: Color,
-    okColor: Color,
     onOpenGuide: () -> Unit,
 ) {
+    val t = pluginUiTokens()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(subtleBg, RoundedCornerShape(8.dp))
-            .padding(10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(item.name, fontWeight = FontWeight.Medium)
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(item.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = t.textPrimary)
             val meta = listOfNotNull(
                 item.deptName.takeIf { it.isNotBlank() },
                 item.role.takeIf { it.isNotBlank() },
@@ -929,16 +905,19 @@ private fun ServiceCatalogRow(
                 item.evaluateScore.takeIf { it.isNotBlank() }?.let { "评分 $it" },
             ).joinToString(" · ")
             if (meta.isNotBlank()) {
-                Text(meta, style = MaterialTheme.typography.caption, color = muted)
+                Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (item.way == "xsbl") {
-                StatusBadge(text = "线上可办", color = okColor)
+                PluginBadge(text = "线上可办", tone = PluginBadgeTone.SUCCESS)
             }
-            OutlinedButton(onClick = onOpenGuide) {
-                Text("打开原网页")
-            }
+            PluginButton(
+                text = "办理指南",
+                onClick = onOpenGuide,
+                variant = PluginButtonVariant.OUTLINE,
+                height = 28.dp,
+            )
         }
     }
 }
@@ -947,181 +926,164 @@ private fun ServiceCatalogRow(
 private fun FuwuHitTabContent(
     snapshot: FuwuSnapshot?,
     onOpenUrl: (String, String) -> Unit,
-    surface: Color,
-    subtleBg: Color,
-    border: Color,
-    muted: Color,
-    primary: Color,
-    okColor: Color,
-    warnColor: Color,
 ) {
+    val t = pluginUiTokens()
     if (snapshot == null) {
         EmptySectionCard(
             title = "尚未同步校本部联动办事大厅",
-            subtitle = "完成 CAS 登录后可查看 fuwu.hit.edu.cn 个人基本信息、我的申请、待办任务与通知消息。",
-            surface = surface,
-            border = border,
-            muted = muted,
+            subtitle = "完成 CAS 登录后可查看校本部个人基本信息、我的申请、待办任务与通知消息。",
         )
         return
     }
 
     snapshot.userInfo?.let { u ->
-        SectionCard(title = "校本部数字身份", surface = surface, border = border) {
+        PluginSectionCard(title = "校本部数字身份") {
             val line1 = listOfNotNull(
                 u.name?.takeIf { it.isNotBlank() },
                 u.number?.takeIf { it.isNotBlank() } ?: u.username?.takeIf { it.isNotBlank() },
                 u.identityType?.takeIf { it.isNotBlank() },
             ).joinToString(" · ")
-            Text(line1.ifBlank { "已认证用户" }, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = line1.ifBlank { "已认证用户" },
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = TnumTextStyle,
+                color = t.textPrimary,
+            )
             u.departName?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.body2, color = muted)
+                Text(it, fontSize = 12.sp, color = t.textSecondary)
             }
         }
     }
 
-    // 我的任务
-    SectionCard(
-        title = "我的待办任务（${snapshot.taskTotal}）",
-        surface = surface,
-        border = border,
-    ) {
+    PluginSectionCard(title = "我的待办任务（${snapshot.taskTotal}）") {
         if (snapshot.tasks.isEmpty()) {
-            Text("暂无待办任务。", style = MaterialTheme.typography.body2, color = muted)
+            Text("暂无待办任务。", fontSize = 12.sp, color = t.textMuted)
         } else {
-            snapshot.tasks.forEach { task ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(task.title, fontWeight = FontWeight.Medium)
-                        val meta = listOfNotNull(
-                            task.appName.takeIf { it.isNotBlank() },
-                            task.createTime.takeIf { it.isNotBlank() },
-                        ).joinToString(" · ")
-                        if (meta.isNotBlank()) {
-                            Text(meta, style = MaterialTheme.typography.caption, color = muted)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (task.status.isNotBlank()) {
-                            StatusBadge(text = task.status, color = warnColor)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onOpenUrl(task.url?.takeIf { it.isNotBlank() } ?: AffairsServiceKind.FUWU_HIT.homeUrl, task.title)
-                            },
-                        ) {
-                            Text("打开原网页")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 我的申请
-    SectionCard(
-        title = "我的申请（共 ${snapshot.sessionTotal} 项 · 在办 ${snapshot.runningCount} 项）",
-        surface = surface,
-        border = border,
-    ) {
-        if (snapshot.sessions.isEmpty()) {
-            Text("暂无申请记录。", style = MaterialTheme.typography.body2, color = muted)
-        } else {
-            snapshot.sessions.forEach { sess ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(subtleBg, RoundedCornerShape(8.dp))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(sess.appName, fontWeight = FontWeight.Medium)
-                        if (sess.createTime.isNotBlank()) {
-                            Text(sess.createTime, style = MaterialTheme.typography.caption, color = muted)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val isRunning = sess.status.equals("running", ignoreCase = true) || sess.status == "审批中"
-                        if (sess.status.isNotBlank()) {
-                            StatusBadge(
-                                text = if (sess.status.equals("running", true)) "审批中" else sess.status,
-                                color = if (isRunning) primary else okColor,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                onOpenUrl(sess.url?.takeIf { it.isNotBlank() } ?: AffairsServiceKind.FUWU_HIT.homeUrl, sess.appName)
-                            },
-                        ) {
-                            Text("打开原网页")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 消息通知
-    SectionCard(
-        title = "办事消息（${snapshot.messageTotal}）",
-        surface = surface,
-        border = border,
-    ) {
-        if (snapshot.messages.isEmpty()) {
-            Text("暂无消息通知。", style = MaterialTheme.typography.body2, color = muted)
-        } else {
-            snapshot.messages.forEachIndexed { idx, msg ->
-                if (idx > 0) Divider(color = border)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                snapshot.tasks.forEachIndexed { idx, task ->
+                    if (idx > 0) Divider(color = t.border)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(msg.title, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                        if (msg.createTime.isNotBlank()) {
-                            Text(msg.createTime, style = MaterialTheme.typography.caption, color = muted)
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(task.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = t.textPrimary)
+                            val meta = listOfNotNull(
+                                task.appName.takeIf { it.isNotBlank() },
+                                task.createTime.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank()) {
+                                Text(meta, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                            }
                         }
-                    }
-                    if (msg.content.isNotBlank()) {
-                        Text(msg.content, style = MaterialTheme.typography.body2, color = muted)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (task.status.isNotBlank()) {
+                                PluginBadge(text = task.status, tone = PluginBadgeTone.WARNING)
+                            }
+                            PluginButton(
+                                text = "打开",
+                                onClick = {
+                                    onOpenUrl(task.url?.takeIf { it.isNotBlank() } ?: AffairsServiceKind.FUWU_HIT.homeUrl, task.title)
+                                },
+                                variant = PluginButtonVariant.OUTLINE,
+                                height = 28.dp,
+                            )
+                        }
                     }
                 }
             }
         }
     }
-}
 
-@Composable
-private fun SectionCard(
-    title: String,
-    surface: Color,
-    border: Color,
-    content: @Composable () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(surface, RoundedCornerShape(10.dp))
-            .border(1.dp, border, RoundedCornerShape(10.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.subtitle1,
-            fontWeight = FontWeight.SemiBold,
-        )
-        content()
+    PluginSectionCard(title = "我的申请（共 ${snapshot.sessionTotal} 项 · 在办 ${snapshot.runningCount} 项）") {
+        if (snapshot.sessions.isEmpty()) {
+            Text("暂无申请记录。", fontSize = 12.sp, color = t.textMuted)
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                snapshot.sessions.forEachIndexed { idx, sess ->
+                    if (idx > 0) Divider(color = t.border)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(sess.appName, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = t.textPrimary)
+                            if (sess.createTime.isNotBlank()) {
+                                Text(sess.createTime, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val isRunning = sess.status.equals("running", ignoreCase = true) || sess.status == "审批中"
+                            if (sess.status.isNotBlank()) {
+                                PluginBadge(
+                                    text = if (sess.status.equals("running", true)) "审批中" else sess.status,
+                                    tone = if (isRunning) PluginBadgeTone.INFO else PluginBadgeTone.SUCCESS,
+                                )
+                            }
+                            PluginButton(
+                                text = "打开",
+                                onClick = {
+                                    onOpenUrl(sess.url?.takeIf { it.isNotBlank() } ?: AffairsServiceKind.FUWU_HIT.homeUrl, sess.appName)
+                                },
+                                variant = PluginButtonVariant.OUTLINE,
+                                height = 28.dp,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    PluginSectionCard(title = "办事消息（${snapshot.messageTotal}）") {
+        if (snapshot.messages.isEmpty()) {
+            Text("暂无消息通知。", fontSize = 12.sp, color = t.textMuted)
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp)),
+            ) {
+                snapshot.messages.forEachIndexed { idx, msg ->
+                    if (idx > 0) Divider(color = t.border)
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                msg.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = t.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (msg.createTime.isNotBlank()) {
+                                Text(msg.createTime, fontSize = 11.sp, style = TnumTextStyle, color = t.textMuted)
+                            }
+                        }
+                        if (msg.content.isNotBlank()) {
+                            Text(msg.content, fontSize = 12.sp, color = t.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1129,39 +1091,15 @@ private fun SectionCard(
 private fun EmptySectionCard(
     title: String,
     subtitle: String,
-    surface: Color,
-    border: Color,
-    muted: Color,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(surface, RoundedCornerShape(10.dp))
-            .border(1.dp, border, RoundedCornerShape(10.dp))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.subtitle1, fontWeight = FontWeight.SemiBold)
-        Text(subtitle, style = MaterialTheme.typography.body2, color = muted)
-    }
-}
-
-@Composable
-private fun StatusBadge(
-    text: String,
-    color: Color,
-) {
-    Box(
-        modifier = Modifier
-            .background(color.copy(alpha = 0.14f), RoundedCornerShape(6.dp))
-            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-        )
+    val t = pluginUiTokens()
+    PluginSectionCard {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = t.textPrimary)
+            Text(subtitle, fontSize = 12.sp, lineHeight = 18.sp, color = t.textSecondary)
+        }
     }
 }

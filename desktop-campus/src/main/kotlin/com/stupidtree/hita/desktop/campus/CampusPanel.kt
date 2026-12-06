@@ -1,14 +1,47 @@
 package com.stupidtree.hita.desktop.campus
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.AlertDialog
+import androidx.compose.material.Checkbox
+import androidx.compose.material.Divider
+import androidx.compose.material.DropdownMenu
+import androidx.compose.material.DropdownMenuItem
+import androidx.compose.material.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
@@ -38,6 +71,7 @@ internal fun CampusPanel(
     webLogin: DesktopWebLoginService? = null,
     sharedSessions: DesktopSharedSessionStore? = null,
 ) {
+    val t = pluginUiTokens()
     var panel by remember { mutableStateOf(Panel.ROOM) }
     var access by remember {
         val initialEas = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)?.accessToken.orEmpty()
@@ -74,6 +108,7 @@ internal fun CampusPanel(
     val roomCache = remember { mutableStateMapOf<RoomQuery, Sample<List<Room>>>() }
     var library by remember { mutableStateOf<Sample<Library>?>(null) }
     val podCache = remember { mutableStateMapOf<LocalDate, Sample<List<Pod>>>() }
+
     fun <T> refresh(tab: Panel, fetch: () -> T, receive: (T) -> Unit) {
         if (busy) return
         busy = true
@@ -97,157 +132,367 @@ internal fun CampusPanel(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("校园服务", style = MaterialTheme.typography.h5)
-                Text("深圳校区 / 大学城图书馆 · 只读查询", style = MaterialTheme.typography.caption)
-            }
-            OutlinedButton(enabled = !busy, onClick = { showAccess = true }) { Text("连接设置") }
-        }
-        TabRow(panel.ordinal) {
-            Panel.entries.forEach { tab ->
-                Tab(panel == tab, { panel = tab }, text = { Text(tab.label) })
-            }
-        }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-        errors[panel]?.let { Text(it, color = MaterialTheme.colors.error) }
-        fun loginLibraryInPopup(gateway: Boolean, onCaptured: (String) -> Unit) {
-            val service = webLogin
-            if (busy || service == null || !service.available) return
-            busy = true
-            errors.remove(panel)
-            scope.launch {
-                try {
-                    val result = withContext(Dispatchers.IO) {
-                        service.login(buildLibraryLoginRequest(gateway))
-                    }
-                    when (result) {
-                        is DesktopWebLoginResult.Completed -> {
-                            val header = result.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                            access = QueryAccess(access.eas, header, gateway)
-                            roomCache.clear(); podCache.clear(); library = null; errors.clear()
-                            onCaptured(header)
-                        }
-                        DesktopWebLoginResult.Cancelled -> Unit
-                        is DesktopWebLoginResult.Unavailable -> errors[panel] = result.reason
-                        is DesktopWebLoginResult.Failed -> errors[panel] = result.reason
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    errors[panel] = "图书馆独立登录失败，可改用系统浏览器手动复制 Cookie。"
-                } finally {
-                    busy = false
+    fun loginLibraryInPopup(gateway: Boolean, onCaptured: (String) -> Unit) {
+        val service = webLogin
+        if (busy || service == null || !service.available) return
+        busy = true
+        errors.remove(panel)
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    service.login(buildLibraryLoginRequest(gateway))
                 }
+                when (result) {
+                    is DesktopWebLoginResult.Completed -> {
+                        val header = result.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                        access = QueryAccess(access.eas, header, gateway)
+                        roomCache.clear(); podCache.clear(); library = null; errors.clear()
+                        onCaptured(header)
+                    }
+                    DesktopWebLoginResult.Cancelled -> Unit
+                    is DesktopWebLoginResult.Unavailable -> errors[panel] = result.reason
+                    is DesktopWebLoginResult.Failed -> errors[panel] = result.reason
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                errors[panel] = "图书馆独立登录失败，可改用系统浏览器手动复制 Cookie。"
+            } finally {
+                busy = false
             }
         }
+    }
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // 顶部粘性工具栏：连接状态 + Segmented Tabs + 2.dp 非抖动进度条
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(t.subtleSurface, RoundedCornerShape(10.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "深圳校区 · 大学城图书馆",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = t.textSecondary,
+                    )
+                    PluginBadge(
+                        text = if (access.eas.isNotBlank()) "教务已连" else "教务未连",
+                        tone = if (access.eas.isNotBlank()) PluginBadgeTone.SUCCESS else PluginBadgeTone.NEUTRAL,
+                        showDot = true,
+                    )
+                    PluginBadge(
+                        text = if (access.portal.isNotBlank()) "图书馆已连" else "图书馆未连",
+                        tone = if (access.portal.isNotBlank()) PluginBadgeTone.SUCCESS else PluginBadgeTone.NEUTRAL,
+                        showDot = true,
+                    )
+                }
+                PluginButton(
+                    text = "连接设置",
+                    onClick = { showAccess = true },
+                    variant = PluginButtonVariant.OUTLINE,
+                    enabled = !busy,
+                    height = 28.dp,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PluginSegmentedTabs(
+                    items = remember { Panel.entries.map { SegmentedTabItem(it, it.label) } },
+                    selected = panel,
+                    onSelect = { panel = it },
+                )
+                Text(
+                    text = "只读实时查询",
+                    fontSize = 11.sp,
+                    color = t.textMuted,
+                )
+            }
+
+            PluginAsyncProgressLine(busy = busy)
+        }
+
+        errors[panel]?.let {
+            PluginBanner(text = it, tone = PluginBadgeTone.DANGER)
+        }
+
         when (panel) {
             Panel.ROOM -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(enabled = !busy, onClick = {
-                        val current = access
-                        refresh(Panel.ROOM, { backend.buildings(current) }) { results ->
-                            buildings = results
-                            building = results.firstOrNull { it.id == building?.id } ?: results.firstOrNull()
-                        }
-                    }) { Text("读取教学楼") }
-                    Choice(building?.name ?: "选择教学楼", buildings, Building::name, !busy) { building = it }
-                    DatePicker(date, today, !busy) { date = it }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Choice("第 $first 节起", (1..12).toList(), { "第 $it 节" }, !busy) {
-                        first = it
-                        last = maxOf(first, last)
-                    }
-                    Choice("至第 $last 节", (first..12).toList(), { "第 $it 节" }, !busy) { last = it }
-                    Button(enabled = !busy && building != null, onClick = {
-                        val key = RoomQuery(date, building ?: return@Button)
-                        val current = access
-                        refresh(Panel.ROOM, { backend.rooms(current, key.date, key.building) }) {
-                            if (roomCache.size >= 20 && !roomCache.containsKey(key)) {
-                                roomCache.minByOrNull { row -> row.value.checked }?.key?.let(roomCache::remove)
-                            }
-                            roomCache[key] = Sample(it)
-                        }
-                    }) { Text("查询空教室") }
-                }
-                OutlinedTextField(
-                    keyword, { if (it.length <= 60) keyword = it }, Modifier.fillMaxWidth(),
-                    label = { Text("按教室名称筛选") }, singleLine = true,
-                )
-                val result = building?.let { roomCache[RoomQuery(date, it)] }
-                if (result == null) Text("先读取教学楼，再选星期与节次查询。")
-                else {
-                    val shown = availableRooms(result.data, first, last, keyword)
-                    Timestamp(result, errors.containsKey(Panel.ROOM))
-                    Text(if (shown.isEmpty()) "所选条件下没有已确认空闲的教室。" else "找到 ${shown.size} 间教室")
-                    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(shown, key = Room::name) { room ->
-                            CampusCard(room.name, "可用节次：${room.free.sorted().joinToString("、")}")
-                        }
-                    }
-                }
-            }
-            Panel.LIBRARY -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(enabled = !busy, onClick = {
-                        val current = access
-                        refresh(Panel.LIBRARY, { backend.library(current) }) { library = Sample(it) }
-                    }) { Text("刷新图书馆") }
-                    if (webLogin?.available == true) {
-                        OutlinedButton(enabled = !busy, onClick = {
-                            loginLibraryInPopup(access.gateway) {
-                                val updated = access
-                                refresh(Panel.LIBRARY, { backend.library(updated) }) { library = Sample(it) }
-                            }
-                        }) { Text("一键弹窗登录图书馆") }
-                    }
-                }
-                val result = library
-                if (result == null) Text("点击刷新读取智慧墙；如提示需要登录，可一键弹窗登录或在连接设置更新会话。")
-                else {
-                    Timestamp(result, errors.containsKey(Panel.LIBRARY))
-                    CampusCard("图书馆在馆人数", "当前 ${result.data.inLibrary} 人 · 今日到馆 ${result.data.visitedToday} 人次")
-                    CampusCard("智慧墙座位 / 静音舱占用", "已占用 ${result.data.occupied} · 可用 ${result.data.available}")
-                }
-            }
-            Panel.PODS -> {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DatePicker(date, today, !busy) { date = it }
-                    Button(enabled = !busy, onClick = {
-                        val day = date
-                        val current = access
-                        refresh(Panel.PODS, { backend.pods(current, day) }) {
-                            if (podCache.size >= 14 && !podCache.containsKey(day)) {
-                                podCache.minByOrNull { row -> row.value.checked }?.key?.let(podCache::remove)
-                            }
-                            podCache[day] = Sample(it)
-                        }
-                    }) { Text("刷新静音舱") }
-                    if (webLogin?.available == true) {
-                        OutlinedButton(enabled = !busy, onClick = {
-                            val day = date
-                            loginLibraryInPopup(access.gateway) {
-                                val updated = access
-                                refresh(Panel.PODS, { backend.pods(updated, day) }) {
-                                    podCache[day] = Sample(it)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(t.card, RoundedCornerShape(10.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PluginButton(
+                            text = "读取教学楼",
+                            onClick = {
+                                val current = access
+                                refresh(Panel.ROOM, { backend.buildings(current) }) { results ->
+                                    buildings = results
+                                    building = results.firstOrNull { it.id == building?.id } ?: results.firstOrNull()
                                 }
-                            }
-                        }) { Text("一键弹窗登录图书馆") }
+                            },
+                            variant = PluginButtonVariant.OUTLINE,
+                            enabled = !busy,
+                        )
+                        Choice(building?.name ?: "选择教学楼", buildings, Building::name, !busy) { building = it }
+                        Spacer(Modifier.weight(1f))
+                        DatePicker(date, today, !busy) { date = it }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Choice("第 $first 节起", (1..12).toList(), { "第 $it 节" }, !busy) {
+                            first = it
+                            last = maxOf(first, last)
+                        }
+                        Choice("至第 $last 节", (first..12).toList(), { "第 $it 节" }, !busy) { last = it }
+                        PluginTextField(
+                            value = keyword,
+                            onValueChange = { if (it.length <= 60) keyword = it },
+                            placeholder = "按教室名称筛选（如 B108）",
+                            modifier = Modifier.weight(1f),
+                            height = 32.dp,
+                            allowClear = true,
+                        )
+                        PluginButton(
+                            text = "查询空教室",
+                            onClick = {
+                                val selected = building ?: return@PluginButton
+                                val key = RoomQuery(date, selected)
+                                val current = access
+                                refresh(Panel.ROOM, { backend.rooms(current, key.date, key.building) }) {
+                                    if (roomCache.size >= 20 && !roomCache.containsKey(key)) {
+                                        roomCache.minByOrNull { row -> row.value.checked }?.key?.let(roomCache::remove)
+                                    }
+                                    roomCache[key] = Sample(it)
+                                }
+                            },
+                            variant = PluginButtonVariant.PRIMARY,
+                            enabled = !busy && building != null,
+                        )
                     }
                 }
+
+                val result = building?.let { roomCache[RoomQuery(date, it)] }
+                if (result == null) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(t.subtleSurface, RoundedCornerShape(10.dp))
+                            .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "先读取教学楼，再选星期与节次查询。",
+                            fontSize = 13.sp,
+                            color = t.textSecondary,
+                        )
+                    }
+                } else {
+                    val shown = availableRooms(result.data, first, last, keyword)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (shown.isEmpty()) "所选条件下没有已确认空闲的教室。" else "找到 ${shown.size} 间教室",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            color = t.textPrimary,
+                        )
+                        Timestamp(result, errors.containsKey(Panel.ROOM))
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(shown, key = Room::name) { room ->
+                            CampusCard(
+                                title = room.name,
+                                detail = "可用节次：${room.free.sorted().joinToString("、")}",
+                            )
+                        }
+                    }
+                }
+            }
+
+            Panel.LIBRARY -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PluginButton(
+                        text = "刷新图书馆",
+                        onClick = {
+                            val current = access
+                            refresh(Panel.LIBRARY, { backend.library(current) }) { library = Sample(it) }
+                        },
+                        variant = PluginButtonVariant.PRIMARY,
+                        enabled = !busy,
+                    )
+                    if (webLogin?.available == true) {
+                        PluginButton(
+                            text = "一键弹窗登录图书馆",
+                            onClick = {
+                                loginLibraryInPopup(access.gateway) {
+                                    val updated = access
+                                    refresh(Panel.LIBRARY, { backend.library(updated) }) { library = Sample(it) }
+                                }
+                            },
+                            variant = PluginButtonVariant.OUTLINE,
+                            enabled = !busy,
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val result = library
+                    if (result == null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(t.subtleSurface, RoundedCornerShape(10.dp))
+                                .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "点击刷新读取智慧墙；如提示需要登录，可一键弹窗登录或在连接设置更新会话。",
+                                fontSize = 13.sp,
+                                color = t.textSecondary,
+                            )
+                        }
+                    } else {
+                        Timestamp(result, errors.containsKey(Panel.LIBRARY))
+                        CampusCard(
+                            title = "图书馆在馆人数",
+                            detail = "当前 ${result.data.inLibrary} 人 · 今日到馆 ${result.data.visitedToday} 人次",
+                        )
+                        CampusCard(
+                            title = "智慧墙座位 / 静音舱占用",
+                            detail = "已占用 ${result.data.occupied} · 可用 ${result.data.available}",
+                        )
+                    }
+                }
+            }
+
+            Panel.PODS -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DatePicker(date, today, !busy) { date = it }
+                    Spacer(Modifier.weight(1f))
+                    if (webLogin?.available == true) {
+                        PluginButton(
+                            text = "一键弹窗登录图书馆",
+                            onClick = {
+                                val day = date
+                                loginLibraryInPopup(access.gateway) {
+                                    val updated = access
+                                    refresh(Panel.PODS, { backend.pods(updated, day) }) {
+                                        podCache[day] = Sample(it)
+                                    }
+                                }
+                            },
+                            variant = PluginButtonVariant.OUTLINE,
+                            enabled = !busy,
+                        )
+                    }
+                    PluginButton(
+                        text = "刷新静音舱",
+                        onClick = {
+                            val day = date
+                            val current = access
+                            refresh(Panel.PODS, { backend.pods(current, day) }) {
+                                if (podCache.size >= 14 && !podCache.containsKey(day)) {
+                                    podCache.minByOrNull { row -> row.value.checked }?.key?.let(podCache::remove)
+                                }
+                                podCache[day] = Sample(it)
+                            }
+                        },
+                        variant = PluginButtonVariant.PRIMARY,
+                        enabled = !busy,
+                    )
+                }
+
                 val result = podCache[date]
-                if (result == null) Text("需登录图书馆门户；可点击「一键弹窗登录图书馆」自动获取会话。仅支持查询，不支持预约。")
-                else {
-                    Timestamp(result, errors.containsKey(Panel.PODS))
-                    Text(if (result.data.isEmpty()) "当天没有可显示的静音舱。" else "时段以馆方实际开放情况为准。")
-                    LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (result == null) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(t.subtleSurface, RoundedCornerShape(10.dp))
+                            .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "需登录图书馆门户；可点击「一键弹窗登录图书馆」自动获取会话。仅支持查询，不支持预约。",
+                            fontSize = 13.sp,
+                            color = t.textSecondary,
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (result.data.isEmpty()) "当天没有可显示的静音舱。" else "时段以馆方实际开放情况为准。",
+                            fontSize = 12.sp,
+                            color = t.textSecondary,
+                        )
+                        Timestamp(result, errors.containsKey(Panel.PODS))
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         items(result.data, key = Pod::id) { pod ->
                             CampusCard(
-                                listOf(pod.area, pod.name).filter(String::isNotBlank).joinToString(" · "),
-                                pod.windows.joinToString("　").ifEmpty { "没有已确认的空闲时段" },
+                                title = listOf(pod.area, pod.name).filter(String::isNotBlank).joinToString(" · "),
+                                detail = pod.windows.joinToString("　").ifEmpty { "没有已确认的空闲时段" },
                             )
                         }
                     }
@@ -255,6 +500,7 @@ internal fun CampusPanel(
             }
         }
     }
+
     if (showAccess) {
         AccessDialog(
             value = access,
@@ -274,10 +520,22 @@ internal fun CampusPanel(
 private fun <T> Choice(title: String, items: List<T>, label: (T) -> String, enabled: Boolean, choose: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { expanded = true }, enabled = enabled && items.isNotEmpty()) { Text(title) }
+        PluginButton(
+            text = title,
+            onClick = { expanded = true },
+            variant = PluginButtonVariant.OUTLINE,
+            enabled = enabled && items.isNotEmpty(),
+            height = 32.dp,
+        )
         DropdownMenu(expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             items.forEach { item ->
-                DropdownMenuItem(onClick = { expanded = false; choose(item) }) { Text(label(item)) }
+                DropdownMenuItem(onClick = { expanded = false; choose(item) }) {
+                    Text(
+                        text = label(item),
+                        fontSize = 13.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
             }
         }
     }
@@ -288,29 +546,43 @@ private fun DatePicker(date: LocalDate, today: LocalDate, enabled: Boolean, sele
     val monday = date.minusDays((date.dayOfWeek.value - 1).toLong())
     val days = List(7) { monday.plusDays(it.toLong()) }
     val format = DateTimeFormatter.ofPattern("MM-dd EEE", java.util.Locale.SIMPLIFIED_CHINESE)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(enabled = enabled, onClick = { select(date.minusWeeks(1)) }) { Text("上周") }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        PluginButton(text = "上周", onClick = { select(date.minusWeeks(1)) }, variant = PluginButtonVariant.GHOST, enabled = enabled)
         Choice(date.format(format), days, { it.format(format) }, enabled, select)
-        TextButton(enabled = enabled, onClick = { select(date.plusWeeks(1)) }) { Text("下周") }
-        TextButton(enabled = enabled && date != today, onClick = { select(today) }) { Text("今天") }
+        PluginButton(text = "下周", onClick = { select(date.plusWeeks(1)) }, variant = PluginButtonVariant.GHOST, enabled = enabled)
+        PluginButton(text = "今天", onClick = { select(today) }, variant = PluginButtonVariant.SUBTLE, enabled = enabled && date != today)
     }
 }
 
 @Composable
 private fun CampusCard(title: String, detail: String) {
-    Card(Modifier.fillMaxWidth(), elevation = 1.dp) {
-        Column(Modifier.padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.subtitle1)
-            Text(detail, style = MaterialTheme.typography.body2)
-        }
+    val t = pluginUiTokens()
+    PluginCard(padding = 12.dp) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = t.textPrimary,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = detail,
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            color = t.textSecondary,
+        )
     }
 }
 
 @Composable
 private fun Timestamp(sample: Sample<*>, stale: Boolean) {
+    val t = pluginUiTokens()
     Text(
-        (if (stale) "刷新失败，显示上次结果 · " else "") + "更新于 ${updatedFormat.format(sample.checked)}（北京时间）",
-        style = MaterialTheme.typography.caption,
+        text = (if (stale) "刷新失败，显示上次结果 · " else "") + "更新于 ${updatedFormat.format(sample.checked)}（北京时间）",
+        fontSize = 11.sp,
+        style = TextStyle(fontFeatureSettings = "tnum"),
+        color = if (stale) t.warningText else t.textMuted,
     )
 }
 
@@ -321,6 +593,7 @@ private fun AccessDialog(
     onDismiss: () -> Unit,
     onSave: (QueryAccess) -> Unit,
 ) {
+    val t = pluginUiTokens()
     // 不使用 rememberSaveable、宿主配置或日志。会话只在打开本面板期间保留。
     var eas by remember { mutableStateOf(value.eas) }
     var portal by remember { mutableStateOf(value.portal) }
@@ -330,25 +603,48 @@ private fun AccessDialog(
     val dialogScope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("连接校园服务") },
+        backgroundColor = t.card,
+        contentColor = t.textPrimary,
+        title = {
+            Text("连接校园服务", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.textPrimary)
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("只使用你已授权的会话。输入仅留在本面板内存，不写入磁盘。")
-                OutlinedTextField(
-                    eas, { if (it.length <= 4096) eas = it }, label = { Text("空教室：教务应用会话") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "只使用你已授权的会话。输入仅留在本面板内存，不写入磁盘。",
+                    fontSize = 12.sp,
+                    color = t.textSecondary,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                PluginTextField(
+                    value = eas,
+                    onValueChange = { if (it.length <= 4096) eas = it },
+                    label = "空教室：教务应用会话",
+                    placeholder = "自动同步或粘贴授权令牌",
+                    height = 36.dp,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                Divider(color = t.border)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.clickable { gateway = !gateway; portal = ""; loginStatus = null },
+                ) {
                     Checkbox(gateway, { gateway = it; portal = ""; loginStatus = null })
-                    Text("使用学校 aTrust 图书馆入口")
+                    Text("使用学校 aTrust 图书馆入口", fontSize = 13.sp, color = t.textPrimary)
                 }
-                OutlinedTextField(
-                    portal, { if (it.length <= 4096) portal = it }, label = { Text("图书馆：所选门户的会话") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                PluginTextField(
+                    value = portal,
+                    onValueChange = { if (it.length <= 4096) portal = it },
+                    label = "图书馆：所选门户的会话",
+                    placeholder = "点击下方一键登录或粘贴门户 Cookie",
+                    height = 36.dp,
+                    visualTransformation = PasswordVisualTransformation(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (webLogin?.available == true) {
-                        Button(
+                        PluginButton(
+                            text = if (loginBusy) "等待登录…" else "一键弹窗登录图书馆",
+                            variant = PluginButtonVariant.PRIMARY,
                             enabled = !loginBusy,
                             onClick = {
                                 loginBusy = true
@@ -373,22 +669,47 @@ private fun AccessDialog(
                                     }
                                 }
                             },
-                        ) { Text(if (loginBusy) "等待登录…" else "一键弹窗登录图书馆") }
+                        )
                     }
-                    TextButton(enabled = !loginBusy, onClick = { browse(libraryOrigin(gateway)) }) {
-                        Text("在浏览器打开图书馆门户")
-                    }
+                    PluginButton(
+                        text = "在浏览器打开图书馆门户",
+                        variant = PluginButtonVariant.OUTLINE,
+                        enabled = !loginBusy,
+                        onClick = { browse(libraryOrigin(gateway)) },
+                    )
                 }
-                loginStatus?.let { Text(it, style = MaterialTheme.typography.caption) }
+                loginStatus?.let {
+                    Text(it, fontSize = 12.sp, color = t.textSecondary)
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = !loginBusy, onClick = { onSave(QueryAccess(eas, portal, gateway)) }) { Text("应用") }
+            Row(modifier = Modifier.padding(end = 8.dp, bottom = 8.dp)) {
+                PluginButton(
+                    text = "应用",
+                    variant = PluginButtonVariant.PRIMARY,
+                    enabled = !loginBusy,
+                    onClick = { onSave(QueryAccess(eas, portal, gateway)) },
+                )
+            }
         },
         dismissButton = {
-            Row {
-                TextButton(enabled = !loginBusy, onClick = { onSave(QueryAccess()) }) { Text("清除会话") }
-                TextButton(enabled = !loginBusy, onClick = onDismiss) { Text("取消") }
+            Row(
+                modifier = Modifier.padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PluginButton(
+                    text = "清除会话",
+                    variant = PluginButtonVariant.DANGER_OUTLINE,
+                    enabled = !loginBusy,
+                    onClick = { onSave(QueryAccess()) },
+                )
+                PluginButton(
+                    text = "取消",
+                    variant = PluginButtonVariant.GHOST,
+                    enabled = !loginBusy,
+                    onClick = onDismiss,
+                )
             }
         },
     )

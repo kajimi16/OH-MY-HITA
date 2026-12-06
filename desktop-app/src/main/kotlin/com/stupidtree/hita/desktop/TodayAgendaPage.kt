@@ -3,6 +3,9 @@ package com.stupidtree.hita.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -300,6 +303,18 @@ private fun formatAgendaDue(
 }
 
 private const val COMPACT_URGENT_DDL_PREVIEW_LIMIT = 3
+private const val URGENT_WINDOW_MILLIS = 24L * 60L * 60L * 1000L
+
+internal fun isUrgentWithin24h(
+    entry: TodayAgendaEntry,
+    nowMillis: Long,
+): Boolean {
+    if (entry.effectiveStatus == DesktopAgendaStatus.DONE || entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) {
+        return false
+    }
+    val remaining = entry.item.dueMillis - nowMillis
+    return remaining in 0L..URGENT_WINDOW_MILLIS
+}
 
 /**
  * 紧凑置顶小窗中的 DDL 紧急度排序：已逾期 > 进行中 > 待完成 > 已完成，同级别按截止时间升序。
@@ -308,6 +323,19 @@ internal fun prioritizeAgendaEntriesForCompact(
     entries: List<TodayAgendaEntry>,
 ): List<TodayAgendaEntry> = entries.sortedWith(
     compareBy<TodayAgendaEntry> { urgencyRank(it.effectiveStatus) }
+        .thenBy { it.item.dueMillis }
+        .thenBy { it.item.id }
+        .thenBy { it.pluginId },
+)
+
+/**
+ * 今日日程主视图 DDL 优先级排序：已逾期 > 24h 内紧急 > 进行中 > 待完成 > 已完成，同级按截止时间升序。
+ */
+internal fun prioritizeAgendaForFullView(
+    entries: List<TodayAgendaEntry>,
+    nowMillis: Long,
+): List<TodayAgendaEntry> = entries.sortedWith(
+    compareBy<TodayAgendaEntry> { fullViewUrgencyRank(it, nowMillis) }
         .thenBy { it.item.dueMillis }
         .thenBy { it.item.id }
         .thenBy { it.pluginId },
@@ -325,6 +353,14 @@ private fun urgencyRank(status: DesktopAgendaStatus): Int = when (status) {
     DesktopAgendaStatus.DONE -> 3
 }
 
+private fun fullViewUrgencyRank(entry: TodayAgendaEntry, nowMillis: Long): Int = when {
+    entry.effectiveStatus == DesktopAgendaStatus.OVERDUE -> 0
+    isUrgentWithin24h(entry, nowMillis) -> 1
+    entry.effectiveStatus == DesktopAgendaStatus.IN_PROGRESS -> 2
+    entry.effectiveStatus == DesktopAgendaStatus.PENDING -> 3
+    else -> 4
+}
+
 @Composable
 internal fun TodayAgendaPage(
     all: TimetableBundle,
@@ -337,6 +373,7 @@ internal fun TodayAgendaPage(
     compactPinMode: Boolean = false,
     onToggleAlwaysOnTop: () -> Unit = {},
     onToggleCompactPin: () -> Unit = {},
+    onOpenPlugin: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val snapshot = remember(all, preferredTimetableId, contributedAgenda, nowMillis) {
@@ -355,11 +392,21 @@ internal fun TodayAgendaPage(
             onExitCompactPin = onToggleCompactPin,
             onJumpToTimetable = onJumpToTimetable,
             onJumpToPlugins = onJumpToPlugins,
+            onOpenPlugin = onOpenPlugin,
             modifier = modifier,
         )
         return
     }
     val palette = DesktopDesign.palette
+    val prioritizedEntries = remember(snapshot.agendaEntries, nowMillis) {
+        prioritizeAgendaForFullView(snapshot.agendaEntries, nowMillis)
+    }
+    val overdueEntries = remember(prioritizedEntries) {
+        prioritizedEntries.filter { it.effectiveStatus == DesktopAgendaStatus.OVERDUE }
+    }
+    val urgentEntries = remember(prioritizedEntries, nowMillis) {
+        prioritizedEntries.filter { isUrgentWithin24h(it, nowMillis) }
+    }
     val pendingDdlCount = snapshot.agendaEntries.count { it.effectiveStatus != DesktopAgendaStatus.DONE }
     val remainingCoursesCount = snapshot.courses.count { it.status != TodayCourseStatus.FINISHED }
 
@@ -367,15 +414,15 @@ internal fun TodayAgendaPage(
         val wideLayout = maxWidth >= 680.dp
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 顶部编辑风日期栏与快捷操作
+            // 顶部日期栏与快捷操作
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -383,12 +430,18 @@ internal fun TodayAgendaPage(
                         Text(
                             text = "${snapshot.dateLabel} · ${snapshot.weekdayLabel}",
                             fontSize = 22.sp,
+                            lineHeight = 30.sp,
                             fontWeight = FontWeight.Bold,
+                            style = TabularNumeralStyle,
                             color = palette.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        DesktopBadge(text = snapshot.weekLabel, accent = palette.primary)
+                        DesktopBadge(
+                            text = snapshot.weekLabel,
+                            accent = palette.infoText,
+                            backgroundColor = palette.infoBg,
+                        )
                     }
                     Text(
                         text = snapshot.timetableName?.let { "当前课表：$it" } ?: "尚未选择或导入课表",
@@ -423,6 +476,15 @@ internal fun TodayAgendaPage(
                 onJumpToTimetable = onJumpToTimetable,
             )
 
+            // <24h / 已逾期 DDL 紧急提醒条
+            if (overdueEntries.isNotEmpty() || urgentEntries.isNotEmpty()) {
+                TodayDdlUrgencyStrip(
+                    overdueEntries = overdueEntries,
+                    urgentEntries = urgentEntries,
+                    onOpenPlugin = onOpenPlugin,
+                )
+            }
+
             // 响应式双栏 Bento 布局（宽屏 60% / 40% 分栏，窄屏纵向堆叠）
             if (wideLayout) {
                 Row(
@@ -444,8 +506,10 @@ internal fun TodayAgendaPage(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         TodayAgendaDdlColumn(
-                            snapshot = snapshot,
+                            entries = prioritizedEntries,
+                            nowMillis = nowMillis,
                             onJumpToPlugins = onJumpToPlugins,
+                            onOpenPlugin = onOpenPlugin,
                         )
                     }
                 }
@@ -458,12 +522,69 @@ internal fun TodayAgendaPage(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     TodayAgendaDdlColumn(
-                        snapshot = snapshot,
+                        entries = prioritizedEntries,
+                        nowMillis = nowMillis,
                         onJumpToPlugins = onJumpToPlugins,
+                        onOpenPlugin = onOpenPlugin,
                     )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TodayDdlUrgencyStrip(
+    overdueEntries: List<TodayAgendaEntry>,
+    urgentEntries: List<TodayAgendaEntry>,
+    onOpenPlugin: (String) -> Unit,
+) {
+    val palette = DesktopDesign.palette
+    val hasOverdue = overdueEntries.isNotEmpty()
+    val lead = overdueEntries.firstOrNull() ?: urgentEntries.first()
+    val bg = if (hasOverdue) palette.dangerBg else palette.urgentBg
+    val fg = if (hasOverdue) palette.dangerText else palette.urgentText
+    val dot = if (hasOverdue) palette.dangerDot else palette.urgentDot
+    val summary = buildString {
+        if (overdueEntries.isNotEmpty()) append("已逾期 ${overdueEntries.size} 项")
+        if (overdueEntries.isNotEmpty() && urgentEntries.isNotEmpty()) append(" · ")
+        if (urgentEntries.isNotEmpty()) append("24 小时内到期 ${urgentEntries.size} 项")
+        append(" · 最近：${lead.item.title}（${lead.dueLabel}）")
+    }
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.dp, fg.copy(alpha = 0.28f), shape)
+            .clickable { onOpenPlugin(lead.pluginId) }
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .background(dot, androidx.compose.foundation.shape.CircleShape),
+        )
+        Text(
+            text = summary,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+            style = TabularNumeralStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "前往处理 →",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            maxLines = 1,
+        )
     }
 }
 
@@ -479,37 +600,45 @@ private fun TodayHeroBanner(
     val shape = RoundedCornerShape(14.dp)
 
     if (highlight != null) {
-        val accent = if (highlight.isOngoing) palette.secondary else palette.primary
-        val startTint = accent.copy(alpha = if (palette.isDark) 0.22f else 0.12f)
-        val endTint = accent.copy(alpha = if (palette.isDark) 0.08f else 0.03f)
+        val accent = if (highlight.isOngoing) palette.successDot else palette.primary
+        val badgeText = if (highlight.isOngoing) palette.successText else palette.infoText
+        val badgeBg = if (highlight.isOngoing) palette.successBg else palette.infoBg
+        val startTint = accent.copy(alpha = if (palette.isDark) 0.18f else 0.08f)
+        val endTint = accent.copy(alpha = if (palette.isDark) 0.06f else 0.02f)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
                 .background(Brush.horizontalGradient(listOf(startTint, endTint)), shape)
-                .border(1.dp, accent.copy(alpha = 0.34f), shape)
+                .border(1.dp, accent.copy(alpha = 0.28f), shape)
                 .clickable(onClick = onJumpToTimetable)
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    DesktopBadge(text = highlight.badge, accent = accent)
+                    DesktopBadge(
+                        text = highlight.badge,
+                        accent = badgeText,
+                        backgroundColor = badgeBg,
+                        dotColor = accent,
+                    )
                     Text(
                         text = highlight.timeRangeLabel,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
+                        style = TabularNumeralStyle,
                         color = palette.textSecondary,
                     )
                 }
                 Text(
                     text = highlight.title,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -517,14 +646,15 @@ private fun TodayHeroBanner(
                 Text(
                     text = highlight.subtitle,
                     fontSize = 13.sp,
+                    style = TabularNumeralStyle,
                     color = palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MiniMetricChip(label = "今日待上", value = "$remainingCoursesCount 节", accent = accent)
-                MiniMetricChip(label = "待办 DDL", value = "$pendingDdlCount 项", accent = palette.textSecondary)
+                MiniMetricChip(label = "今日待上", value = "$remainingCoursesCount 节", accent = badgeText)
+                MiniMetricChip(label = "待办 DDL", value = "$pendingDdlCount 项", accent = palette.textPrimary)
             }
         }
     } else {
@@ -594,7 +724,14 @@ private fun MiniMetricChip(label: String, value: String, accent: Color) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = accent, maxLines = 1)
+        Text(
+            text = value,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            style = TabularNumeralStyle,
+            color = accent,
+            maxLines = 1,
+        )
         Text(label, fontSize = 11.sp, color = palette.textMuted, maxLines = 1)
     }
 }
@@ -632,16 +769,18 @@ private fun TodayCoursesColumn(
 
 @Composable
 private fun TodayAgendaDdlColumn(
-    snapshot: TodayAgendaSnapshot,
+    entries: List<TodayAgendaEntry>,
+    nowMillis: Long,
     onJumpToPlugins: () -> Unit,
+    onOpenPlugin: (String) -> Unit,
 ) {
     SectionHeader(
         title = "插件待办 / DDL",
-        countLabel = "${snapshot.agendaEntries.size} 项",
+        countLabel = "${entries.size} 项",
         actionLabel = "管理插件",
         onAction = onJumpToPlugins,
     )
-    if (snapshot.agendaEntries.isEmpty()) {
+    if (entries.isEmpty()) {
         DesktopEmptyState(
             icon = DesktopIcons.Plugins,
             title = "暂无待办 DDL",
@@ -651,8 +790,12 @@ private fun TodayAgendaDdlColumn(
         )
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (entry in snapshot.agendaEntries) {
-                TodayAgendaItemCard(entry = entry)
+            for (entry in entries) {
+                TodayAgendaItemCard(
+                    entry = entry,
+                    nowMillis = nowMillis,
+                    onClick = { onOpenPlugin(entry.pluginId) },
+                )
             }
         }
     }
@@ -692,10 +835,25 @@ private fun TodayCourseCard(
     val courseSwatch = courseColorFor(course.event.name, palette.isDark)
     val finished = course.status == TodayCourseStatus.FINISHED
     val ongoing = course.status == TodayCourseStatus.ONGOING
-    val statusAccent = when (course.status) {
-        TodayCourseStatus.ONGOING -> palette.secondary
+    val statusBarColor = when (course.status) {
+        TodayCourseStatus.ONGOING -> palette.successDot
         TodayCourseStatus.UPCOMING -> courseSwatch.accentBar
+        TodayCourseStatus.FINISHED -> palette.borderStrong
+    }
+    val statusBadgeText = when (course.status) {
+        TodayCourseStatus.ONGOING -> palette.successText
+        TodayCourseStatus.UPCOMING -> palette.infoText
         TodayCourseStatus.FINISHED -> palette.textMuted
+    }
+    val statusBadgeBg = when (course.status) {
+        TodayCourseStatus.ONGOING -> palette.successBg
+        TodayCourseStatus.UPCOMING -> palette.infoBg
+        TodayCourseStatus.FINISHED -> palette.subtleSurface
+    }
+    val statusDotColor = when (course.status) {
+        TodayCourseStatus.ONGOING -> palette.successDot
+        TodayCourseStatus.UPCOMING -> palette.infoDot
+        TodayCourseStatus.FINISHED -> null
     }
     val cardBg = if (ongoing) courseSwatch.background else palette.card
     val cardBorder = if (ongoing) courseSwatch.border else palette.border
@@ -703,7 +861,7 @@ private fun TodayCourseCard(
     DesktopCard(
         backgroundColor = cardBg,
         borderColor = cardBorder,
-        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
         onClick = onClick,
     ) {
         Row(
@@ -711,41 +869,42 @@ private fun TodayCourseCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(
-                        color = if (finished) palette.borderStrong else statusAccent,
-                        shape = RoundedCornerShape(999.dp),
-                    ),
-            )
             Column(
                 modifier = Modifier.width(86.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = course.timeRangeLabel,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
+                    style = TabularNumeralStyle,
                     color = if (finished) palette.textMuted else palette.textPrimary,
                     maxLines = 1,
                 )
                 course.periodLabel?.let {
-                    Text(it, fontSize = 11.sp, color = palette.textMuted, maxLines = 1)
+                    Text(it, fontSize = 11.sp, style = TabularNumeralStyle, color = palette.textMuted, maxLines = 1)
                 }
             }
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .fillMaxHeight()
+                    .background(
+                        color = statusBarColor,
+                        shape = RoundedCornerShape(999.dp),
+                    ),
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = course.event.name,
-                    fontSize = 14.5.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (finished) palette.textMuted else palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val meta = listOfNotNull(
-                    course.event.place?.takeIf { it.isNotBlank() },
+                    course.event.place?.takeIf { it.isNotBlank() }?.let { "@$it" },
                     course.event.teacher?.takeIf { it.isNotBlank() },
                     course.detailHint,
                 ).joinToString(" · ")
@@ -753,35 +912,80 @@ private fun TodayCourseCard(
                     Text(
                         text = meta,
                         fontSize = 12.sp,
+                        style = TabularNumeralStyle,
                         color = palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            DesktopBadge(text = course.statusLabel, accent = statusAccent)
+            DesktopBadge(
+                text = course.statusLabel,
+                accent = statusBadgeText,
+                backgroundColor = statusBadgeBg,
+                dotColor = statusDotColor,
+            )
         }
     }
 }
 
 @Composable
-private fun TodayAgendaItemCard(entry: TodayAgendaEntry) {
+private fun TodayAgendaItemCard(
+    entry: TodayAgendaEntry,
+    nowMillis: Long,
+    onClick: () -> Unit,
+) {
     val palette = DesktopDesign.palette
-    val accent = when (entry.effectiveStatus) {
-        DesktopAgendaStatus.OVERDUE -> palette.danger
-        DesktopAgendaStatus.IN_PROGRESS -> palette.secondary
-        DesktopAgendaStatus.PENDING -> palette.primary
-        DesktopAgendaStatus.DONE -> palette.textMuted
+    val urgent24h = isUrgentWithin24h(entry, nowMillis)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val badgeFg: Color
+    val badgeBg: Color
+    val badgeDot: Color?
+    val badgeLabel: String
+    when {
+        entry.effectiveStatus == DesktopAgendaStatus.OVERDUE -> {
+            badgeFg = palette.dangerText
+            badgeBg = palette.dangerBg
+            badgeDot = palette.dangerDot
+            badgeLabel = entry.statusLabel
+        }
+        urgent24h -> {
+            badgeFg = palette.urgentText
+            badgeBg = palette.urgentBg
+            badgeDot = palette.urgentDot
+            badgeLabel = "24h 内"
+        }
+        entry.effectiveStatus == DesktopAgendaStatus.IN_PROGRESS -> {
+            badgeFg = palette.infoText
+            badgeBg = palette.infoBg
+            badgeDot = palette.infoDot
+            badgeLabel = entry.statusLabel
+        }
+        entry.effectiveStatus == DesktopAgendaStatus.PENDING -> {
+            badgeFg = palette.infoText
+            badgeBg = palette.infoBg
+            badgeDot = null
+            badgeLabel = entry.statusLabel
+        }
+        else -> {
+            badgeFg = palette.textMuted
+            badgeBg = palette.subtleSurface
+            badgeDot = null
+            badgeLabel = entry.statusLabel
+        }
     }
-    val cardBorder = if (entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) {
-        palette.danger.copy(alpha = 0.42f)
-    } else {
-        palette.border
+    val cardBorder = when {
+        entry.effectiveStatus == DesktopAgendaStatus.OVERDUE -> palette.dangerText.copy(alpha = 0.38f)
+        urgent24h -> palette.urgentText.copy(alpha = 0.34f)
+        else -> palette.border
     }
 
     DesktopCard(
-        borderColor = cardBorder,
-        padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        borderColor = if (hovered) palette.borderStrong else cardBorder,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+        onClick = onClick,
+        modifier = Modifier.hoverable(interaction),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -798,26 +1002,56 @@ private fun TodayAgendaItemCard(entry: TodayAgendaEntry) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                DesktopBadge(text = entry.item.sourceLabel, accent = palette.textSecondary)
-                DesktopBadge(text = entry.statusLabel, accent = accent)
+                DesktopBadge(
+                    text = entry.item.sourceLabel,
+                    accent = palette.textSecondary,
+                    backgroundColor = palette.subtleSurface,
+                )
+                DesktopBadge(
+                    text = badgeLabel,
+                    accent = badgeFg,
+                    backgroundColor = badgeBg,
+                    dotColor = badgeDot,
+                )
             }
             entry.item.subtitle?.takeIf { it.isNotBlank() }?.let { subtitle ->
                 Text(
                     text = subtitle,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     color = palette.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = "截止：${entry.dueLabel}",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) palette.danger else palette.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "截止：${entry.dueLabel}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TabularNumeralStyle,
+                    color = when {
+                        entry.effectiveStatus == DesktopAgendaStatus.OVERDUE -> palette.dangerText
+                        urgent24h -> palette.urgentText
+                        else -> palette.textMuted
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (hovered) {
+                    Text(
+                        text = "前往处理 →",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -830,6 +1064,7 @@ private fun CompactTodayAgendaContent(
     onExitCompactPin: () -> Unit,
     onJumpToTimetable: () -> Unit,
     onJumpToPlugins: () -> Unit,
+    onOpenPlugin: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val palette = DesktopDesign.palette
@@ -1025,7 +1260,10 @@ private fun CompactTodayAgendaContent(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (entry in visibleAgenda) {
-                        CompactTodayAgendaRow(entry = entry)
+                        CompactTodayAgendaRow(
+                            entry = entry,
+                            onClick = { onOpenPlugin(entry.pluginId) },
+                        )
                     }
                 }
             }
@@ -1132,21 +1370,30 @@ private fun CompactTodayCourseRow(
 }
 
 @Composable
-private fun CompactTodayAgendaRow(entry: TodayAgendaEntry) {
+private fun CompactTodayAgendaRow(
+    entry: TodayAgendaEntry,
+    onClick: () -> Unit,
+) {
     val palette = DesktopDesign.palette
     val accent = when (entry.effectiveStatus) {
-        DesktopAgendaStatus.OVERDUE -> palette.danger
-        DesktopAgendaStatus.IN_PROGRESS -> palette.secondary
-        DesktopAgendaStatus.PENDING -> palette.primary
+        DesktopAgendaStatus.OVERDUE -> palette.dangerText
+        DesktopAgendaStatus.IN_PROGRESS -> palette.infoText
+        DesktopAgendaStatus.PENDING -> palette.infoText
         DesktopAgendaStatus.DONE -> palette.textMuted
+    }
+    val badgeBg = when (entry.effectiveStatus) {
+        DesktopAgendaStatus.OVERDUE -> palette.dangerBg
+        DesktopAgendaStatus.IN_PROGRESS, DesktopAgendaStatus.PENDING -> palette.infoBg
+        DesktopAgendaStatus.DONE -> palette.subtleSurface
     }
     DesktopCard(
         borderColor = if (entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) {
-            palette.danger.copy(alpha = 0.42f)
+            palette.dangerText.copy(alpha = 0.42f)
         } else {
             palette.border
         },
         padding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        onClick = onClick,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
@@ -1163,12 +1410,13 @@ private fun CompactTodayAgendaRow(entry: TodayAgendaEntry) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                DesktopBadge(text = entry.statusLabel, accent = accent)
+                DesktopBadge(text = entry.statusLabel, accent = accent, backgroundColor = badgeBg)
             }
             Text(
                 text = "${entry.item.sourceLabel} · ${entry.dueLabel}",
                 fontSize = 11.5.sp,
-                color = if (entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) palette.danger else palette.textSecondary,
+                style = TabularNumeralStyle,
+                color = if (entry.effectiveStatus == DesktopAgendaStatus.OVERDUE) palette.dangerText else palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

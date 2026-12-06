@@ -136,6 +136,18 @@ class TimetableNavigationTest {
         assertNull(
             resolveShortcutAction(Key.T, false, false, true, false, DesktopConfig.TAB_TIMETABLE),
         )
+        assertEquals(
+            TimetableShortcutAction.SWITCH_RECENT_PANEL,
+            resolveShortcutAction(Key.Four, true, false, false, false, DesktopConfig.TAB_TIMETABLE),
+        )
+        assertEquals(
+            TimetableShortcutAction.QUICK_JUMP,
+            resolveShortcutAction(Key.K, true, false, false, false, DesktopConfig.TAB_PLUGINS),
+        )
+        assertEquals(
+            TimetableShortcutAction.TOGGLE_SIDEBAR,
+            resolveShortcutAction(Key.B, false, true, false, false, DesktopConfig.TAB_TODAY),
+        )
     }
 
     @Test

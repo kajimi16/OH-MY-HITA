@@ -4,12 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,14 +26,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Button
 import androidx.compose.material.Divider
-import androidx.compose.material.LinearProgressIndicator
-import androidx.compose.material.MaterialTheme
-import androidx.compose.material.OutlinedButton
-import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Text
-import androidx.compose.material.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.homework.AttachmentDownloadState
 import com.stupidtree.hita.desktop.homework.HomeworkController
 import com.stupidtree.hita.desktop.homework.HomeworkUiState
+import com.stupidtree.hita.desktop.homework.SubmitErrorInfo
 import com.stupidtree.hita.desktop.homework.grader.GraderSessionPolicy
 import com.stupidtree.hita.desktop.homework.model.HomeworkAttachment
 import com.stupidtree.hita.desktop.homework.model.HomeworkException
@@ -101,33 +100,6 @@ private enum class WorkspaceTab {
 private val DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 private val SHORT_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 private const val TWENTY_FOUR_HOURS_MILLIS = 24L * 60 * 60 * 1000
-
-internal data class HomeworkVisualTokens(
-    val border: Color,
-    val muted: Color,
-    val primary: Color,
-    val error: Color,
-    val warning: Color,
-    val urgent: Color,
-    val success: Color,
-    val subtleSurface: Color,
-)
-
-@Composable
-private fun rememberHomeworkVisualTokens(): HomeworkVisualTokens {
-    val isLight = MaterialTheme.colors.isLight
-    val onSurface = MaterialTheme.colors.onSurface
-    return HomeworkVisualTokens(
-        border = onSurface.copy(alpha = 0.14f),
-        muted = onSurface.copy(alpha = 0.64f),
-        primary = MaterialTheme.colors.primary,
-        error = MaterialTheme.colors.error,
-        warning = if (isLight) Color(0xFFB45309) else Color(0xFFFBBF24),
-        urgent = if (isLight) Color(0xFFEA580C) else Color(0xFFFB923C),
-        success = if (isLight) Color(0xFF15803D) else Color(0xFF4ADE80),
-        subtleSurface = onSurface.copy(alpha = 0.035f),
-    )
-}
 
 /**
  * Grader & GeniusTA 桌面端交互式 Compose 工作台面板。
@@ -185,7 +157,7 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
     var submitNote by remember { mutableStateOf("") }
     var browserHint by remember { mutableStateOf<String?>(null) }
 
-    val tokens = rememberHomeworkVisualTokens()
+    val t = pluginUiTokens()
     val now = System.currentTimeMillis()
 
     val pendingCount = remember(uiState.items) { uiState.pendingUpcomingCount(now) }
@@ -271,12 +243,11 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .let { mod -> if (splitWorkspace) mod else mod.verticalScroll(rememberScrollState()) }
-                .padding(8.dp),
+                .let { mod -> if (splitWorkspace) mod else mod.verticalScroll(rememberScrollState()) },
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. 顶部工具栏：标题 + 双视图切换 + 双平台会话状态胶囊 + 刷新
-            WorkspaceHeaderBar(
+            // 1. 顶部无框控制栏（36dp）+ 固定 2dp 异步进度条
+            WorkspaceTopBar(
                 uiState = uiState,
                 workspaceTab = workspaceTab,
                 onSelectTab = { workspaceTab = it },
@@ -284,7 +255,7 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                 overdueUnsubmittedCount = overdueUnsubmittedCount,
                 lateSubmittedCount = lateSubmittedCount,
                 showAccountPanel = showAccountPanel,
-                tokens = tokens,
+                compact = !splitWorkspace,
                 onToggleAccounts = { showAccountPanel = !showAccountPanel },
                 onClickGraderPill = {
                     showAccountPanel = true
@@ -300,32 +271,19 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
             // 提示 / 异常横幅
             val activeBanner = browserHint ?: uiState.bannerMessage
             if (!activeBanner.isNullOrBlank()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tokens.primary.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                        .border(1.dp, tokens.primary.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        activeBanner,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.body2,
-                        color = MaterialTheme.colors.onSurface,
-                    )
-                    if (browserHint != null) {
-                        TextButton(onClick = { browserHint = null }) { Text("关闭") }
-                    }
-                }
+                PluginCalloutBanner(
+                    text = activeBanner,
+                    tone = PluginBadgeTone.INFO,
+                    actionLabel = if (browserHint != null) "关闭" else null,
+                    onAction = if (browserHint != null) ({ browserHint = null }) else null,
+                )
             }
 
-            // 2. 折叠式账号与登录面板（未连接任意平台或点击「账号管理」时展开）
+            // 2. 折叠式账号与登录面板
             if (showAccountPanel) {
                 AccountsAndLoginDrawer(
                     controller = controller,
                     uiState = uiState,
-                    tokens = tokens,
                     showGraderConnect = showGraderConnect,
                     onToggleGraderConnect = { showGraderConnect = !showGraderConnect },
                     showGeniusTaConnect = showGeniusTaConnect,
@@ -356,7 +314,6 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                     controller = controller,
                     uiState = uiState,
                     splitWorkspace = splitWorkspace,
-                    tokens = tokens,
                     modifier = if (splitWorkspace) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
                     onOpenGeniusTaLogin = {
                         showAccountPanel = true
@@ -365,224 +322,256 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                     onOpenInBrowser = { url -> browserHint = openExternalBrowser(url) },
                 )
             } else {
-            // 3. 四象限状态概览 KPI 卡片（点击直接切换对应状态视图，清晰区分「逾期未提交」vs「逾期已提交」）
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SummaryKpiCard(
-                    modifier = Modifier.weight(1f),
-                    title = "待提交",
-                    count = pendingCount,
-                    hint = if (urgentSoonCount > 0) "$urgentSoonCount 项 24h 内截止" else "尚未过期",
-                    accent = tokens.primary,
-                    selected = statusFilter == StatusFilter.PENDING,
-                    tokens = tokens,
-                    onClick = {
-                        userPickedStatusFilter = true
-                        statusFilter = StatusFilter.PENDING
-                    },
-                )
-                SummaryKpiCard(
-                    modifier = Modifier.weight(1f),
-                    title = "逾期未提交",
-                    count = overdueUnsubmittedCount,
-                    hint = if (overdueUnsubmittedCount > 0) "已超截止时间且未交" else "无逾期未交",
-                    accent = tokens.error,
-                    selected = statusFilter == StatusFilter.OVERDUE_UNSUBMITTED,
-                    tokens = tokens,
-                    onClick = {
-                        userPickedStatusFilter = true
-                        statusFilter = StatusFilter.OVERDUE_UNSUBMITTED
-                    },
-                )
-                SummaryKpiCard(
-                    modifier = Modifier.weight(1f),
-                    title = "逾期已提交",
-                    count = lateSubmittedCount,
-                    hint = "超截止时间后补交",
-                    accent = tokens.warning,
-                    selected = statusFilter == StatusFilter.LATE_SUBMITTED,
-                    tokens = tokens,
-                    onClick = {
-                        userPickedStatusFilter = true
-                        statusFilter = StatusFilter.LATE_SUBMITTED
-                    },
-                )
-                SummaryKpiCard(
-                    modifier = Modifier.weight(1f),
-                    title = "按时已提交",
-                    count = onTimeSubmittedCount,
-                    hint = "截止前已完成提交",
-                    accent = tokens.success,
-                    selected = statusFilter == StatusFilter.ON_TIME_SUBMITTED,
-                    tokens = tokens,
-                    onClick = {
-                        userPickedStatusFilter = true
-                        statusFilter = StatusFilter.ON_TIME_SUBMITTED
-                    },
-                )
-            }
-
-            // 4. 筛选与搜索栏（全量课程可横向滚动，避免只截前 6 门课）
-            FilterAndSearchToolbar(
-                searchQuery = searchQuery,
-                onSearchQueryChange = { searchQuery = it },
-                platformFilter = platformFilter,
-                onPlatformFilterChange = { platformFilter = it },
-                statusFilter = statusFilter,
-                onStatusFilterChange = { next ->
-                    userPickedStatusFilter = true
-                    statusFilter = next
-                },
-                selectedCourse = selectedCourse,
-                onCourseSelect = { selectedCourse = it },
-                courseCounts = courseCounts,
-                totalInStatus = statusScopedBase.size,
-                tokens = tokens,
-            )
-
-            // 5. 作业与实验主体内容区：宽屏左列表 + 右详情双栏，窄屏紧凑单栏
-            if (!uiState.graderConnected && !uiState.geniusTaConnected && uiState.items.isEmpty()) {
-                EmptyBox(
-                    title = "尚未连接任何作业平台",
-                    description = "在上方展开并登录 Grader 或 GeniusTA 后，可一站式管理待交作业、查看逾期区分、下载附件并直接提交实验报告。",
-                    tokens = tokens,
-                    actionLabel = if (!showAccountPanel) "展开账号登录" else null,
-                    onAction = if (!showAccountPanel) ({ showAccountPanel = true }) else null,
-                )
-            } else if (filteredItems.isEmpty()) {
-                val emptyTitle = when (statusFilter) {
-                    StatusFilter.PENDING -> "当前没有待提交作业"
-                    StatusFilter.OVERDUE_UNSUBMITTED -> "没有逾期未提交的作业"
-                    StatusFilter.LATE_SUBMITTED -> "没有逾期已提交的作业"
-                    StatusFilter.ON_TIME_SUBMITTED -> "没有按时已提交的作业"
-                    StatusFilter.ALL -> "当前筛选条件下暂无作业"
-                }
-                EmptyBox(
-                    title = emptyTitle,
-                    description = if (uiState.items.isNotEmpty()) {
-                        "可以点击上方状态卡片切换查看其他分组，或清空搜索词与课程筛选。"
-                    } else {
-                        "已连接平台暂无已发布作业记录，可点击右上角「刷新全部」重试。"
-                    },
-                    tokens = tokens,
-                    actionLabel = if (selectedCourse != null || searchQuery.isNotBlank() || statusFilter != StatusFilter.ALL) {
-                        "查看全部作业"
-                    } else {
-                        null
-                    },
-                    onAction = {
-                        selectedCourse = null
-                        searchQuery = ""
-                        userPickedStatusFilter = true
-                        statusFilter = StatusFilter.ALL
-                    },
-                )
-            } else if (splitWorkspace) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    // 左栏：紧凑可扫视的作业卡片列表
-                    Column(
-                        modifier = Modifier
-                            .weight(0.43f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                // 3. 四象限状态概览 KPI 卡片
+                if (splitWorkspace) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        for (item in filteredItems) {
-                            CompactHomeworkRowCard(
-                                item = item,
-                                selected = selectedItem?.uniqueKey == item.uniqueKey,
-                                nowMillis = now,
-                                tokens = tokens,
-                                onClick = { selectedItemKey = item.uniqueKey },
+                        KpiRowContent(
+                            modifierForTile = { Modifier.weight(1f) },
+                            pendingCount = pendingCount,
+                            urgentSoonCount = urgentSoonCount,
+                            overdueUnsubmittedCount = overdueUnsubmittedCount,
+                            lateSubmittedCount = lateSubmittedCount,
+                            onTimeSubmittedCount = onTimeSubmittedCount,
+                            statusFilter = statusFilter,
+                            onSelectStatus = { next ->
+                                userPickedStatusFilter = true
+                                statusFilter = next
+                            },
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PluginKpiTile(
+                                title = "待提交",
+                                count = pendingCount,
+                                hint = if (urgentSoonCount > 0) "$urgentSoonCount 项 24h 内截止" else "尚未过期",
+                                accentBar = t.primary,
+                                accentInk = t.primary,
+                                selected = statusFilter == StatusFilter.PENDING,
+                                onClick = {
+                                    userPickedStatusFilter = true
+                                    statusFilter = StatusFilter.PENDING
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PluginKpiTile(
+                                title = "逾期未提交",
+                                count = overdueUnsubmittedCount,
+                                hint = if (overdueUnsubmittedCount > 0) "已超截止时间且未交" else "无逾期未交",
+                                accentBar = t.dangerDot,
+                                accentInk = t.dangerText,
+                                selected = statusFilter == StatusFilter.OVERDUE_UNSUBMITTED,
+                                onClick = {
+                                    userPickedStatusFilter = true
+                                    statusFilter = StatusFilter.OVERDUE_UNSUBMITTED
+                                },
+                                modifier = Modifier.weight(1f),
                             )
                         }
-                    }
-
-                    // 右栏：当前选中作业的完整详情、附件与提交工作区
-                    Box(
-                        modifier = Modifier
-                            .weight(0.57f)
-                            .fillMaxHeight()
-                            .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-                            .border(1.dp, tokens.border, RoundedCornerShape(10.dp)),
-                    ) {
-                        val active = selectedItem
-                        if (active != null) {
-                            HomeworkDetailPane(
-                                item = active,
-                                uiState = uiState,
-                                nowMillis = now,
-                                tokens = tokens,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(16.dp),
-                                onDownloadAttachment = { attachment ->
-                                    val dir = chooseSaveDirectory("选择附件保存目录")
-                                    if (dir != null) {
-                                        controller.downloadAttachmentAsync(active, attachment, dir)
-                                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PluginKpiTile(
+                                title = "逾期已提交",
+                                count = lateSubmittedCount,
+                                hint = "超截止时间后补交",
+                                accentBar = t.warningDot,
+                                accentInk = t.warningText,
+                                selected = statusFilter == StatusFilter.LATE_SUBMITTED,
+                                onClick = {
+                                    userPickedStatusFilter = true
+                                    statusFilter = StatusFilter.LATE_SUBMITTED
                                 },
-                                onOpenSubmit = {
-                                    controller.clearSubmitFeedback()
-                                    submitTarget = active
-                                    selectedUploadFile = null
-                                    uploadValidationError = null
-                                    submitNote = ""
+                                modifier = Modifier.weight(1f),
+                            )
+                            PluginKpiTile(
+                                title = "按时已提交",
+                                count = onTimeSubmittedCount,
+                                hint = "截止前已完成提交",
+                                accentBar = t.successDot,
+                                accentInk = t.successText,
+                                selected = statusFilter == StatusFilter.ON_TIME_SUBMITTED,
+                                onClick = {
+                                    userPickedStatusFilter = true
+                                    statusFilter = StatusFilter.ON_TIME_SUBMITTED
                                 },
-                                onOpenInBrowser = { url ->
-                                    browserHint = openExternalBrowser(url)
-                                },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
                 }
-            } else {
-                // 窄窗口回退为紧凑垂直详情列表
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (item in filteredItems) {
+
+                // 4. 紧凑筛选与 32dp 搜索栏
+                FilterAndSearchToolbar(
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = { searchQuery = it },
+                    platformFilter = platformFilter,
+                    onPlatformFilterChange = { platformFilter = it },
+                    statusFilter = statusFilter,
+                    onStatusFilterChange = { next ->
+                        userPickedStatusFilter = true
+                        statusFilter = next
+                    },
+                    selectedCourse = selectedCourse,
+                    onCourseSelect = { selectedCourse = it },
+                    courseCounts = courseCounts,
+                    totalInStatus = statusScopedBase.size,
+                    compact = !splitWorkspace,
+                )
+
+                // 5. 作业与实验主体内容区：Master-Detail 1dp 垂直分割线
+                if (!uiState.graderConnected && !uiState.geniusTaConnected && uiState.items.isEmpty()) {
+                    PluginEmptyState(
+                        title = "尚未连接任何作业平台",
+                        description = "在上方展开并登录 Grader 或 GeniusTA 后，可一站式管理待交作业、查看逾期区分、下载附件并直接提交实验报告。",
+                        actionLabel = if (!showAccountPanel) "展开账号登录" else null,
+                        onAction = if (!showAccountPanel) ({ showAccountPanel = true }) else null,
+                    )
+                } else if (filteredItems.isEmpty()) {
+                    val emptyTitle = when (statusFilter) {
+                        StatusFilter.PENDING -> "当前没有待提交作业"
+                        StatusFilter.OVERDUE_UNSUBMITTED -> "没有逾期未提交的作业"
+                        StatusFilter.LATE_SUBMITTED -> "没有逾期已提交的作业"
+                        StatusFilter.ON_TIME_SUBMITTED -> "没有按时已提交的作业"
+                        StatusFilter.ALL -> "当前筛选条件下暂无作业"
+                    }
+                    PluginEmptyState(
+                        title = emptyTitle,
+                        description = if (uiState.items.isNotEmpty()) {
+                            "可以点击上方状态卡片切换查看其他分组，或清空搜索词与课程筛选。"
+                        } else {
+                            "已连接平台暂无已发布作业记录，可点击右上角「刷新全部」重试。"
+                        },
+                        actionLabel = if (selectedCourse != null || searchQuery.isNotBlank() || statusFilter != StatusFilter.ALL) {
+                            "查看全部作业"
+                        } else {
+                            null
+                        },
+                        onAction = {
+                            selectedCourse = null
+                            searchQuery = ""
+                            userPickedStatusFilter = true
+                            statusFilter = StatusFilter.ALL
+                        },
+                    )
+                } else if (splitWorkspace) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(t.card, RoundedCornerShape(10.dp))
+                            .border(1.dp, t.border, RoundedCornerShape(10.dp)),
+                    ) {
+                        // 左栏：紧凑可扫视的无边框软选中作业列表
+                        Column(
+                            modifier = Modifier
+                                .weight(0.40f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            for (item in filteredItems) {
+                                CompactHomeworkRowCard(
+                                    item = item,
+                                    selected = selectedItem?.uniqueKey == item.uniqueKey,
+                                    nowMillis = now,
+                                    onClick = { selectedItemKey = item.uniqueKey },
+                                )
+                            }
+                        }
+
+                        // 1.dp 垂直分割线
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-                                .border(1.dp, tokens.border, RoundedCornerShape(10.dp)),
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(t.border),
+                        )
+
+                        // 右栏：当前选中作业的完整详情、附件与提交工作区
+                        Box(
+                            modifier = Modifier
+                                .weight(0.60f)
+                                .fillMaxHeight(),
                         ) {
-                            HomeworkDetailPane(
-                                item = item,
-                                uiState = uiState,
-                                nowMillis = now,
-                                tokens = tokens,
+                            val active = selectedItem
+                            if (active != null) {
+                                HomeworkDetailPane(
+                                    item = active,
+                                    uiState = uiState,
+                                    nowMillis = now,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(18.dp),
+                                    onDownloadAttachment = { attachment ->
+                                        val dir = chooseSaveDirectory("选择附件保存目录")
+                                        if (dir != null) {
+                                            controller.downloadAttachmentAsync(active, attachment, dir)
+                                        }
+                                    },
+                                    onOpenSubmit = {
+                                        controller.clearSubmitFeedback()
+                                        submitTarget = active
+                                        selectedUploadFile = null
+                                        uploadValidationError = null
+                                        submitNote = ""
+                                    },
+                                    onOpenInBrowser = { url ->
+                                        browserHint = openExternalBrowser(url)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // 窄窗口回退为紧凑垂直详情列表
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (item in filteredItems) {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(14.dp),
-                                onDownloadAttachment = { attachment ->
-                                    val dir = chooseSaveDirectory("选择附件保存目录")
-                                    if (dir != null) {
-                                        controller.downloadAttachmentAsync(item, attachment, dir)
-                                    }
-                                },
-                                onOpenSubmit = {
-                                    controller.clearSubmitFeedback()
-                                    submitTarget = item
-                                    selectedUploadFile = null
-                                    uploadValidationError = null
-                                    submitNote = ""
-                                },
-                                onOpenInBrowser = { url ->
-                                    browserHint = openExternalBrowser(url)
-                                },
-                            )
+                                    .background(t.card, RoundedCornerShape(10.dp))
+                                    .border(1.dp, t.border, RoundedCornerShape(10.dp)),
+                            ) {
+                                HomeworkDetailPane(
+                                    item = item,
+                                    uiState = uiState,
+                                    nowMillis = now,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    onDownloadAttachment = { attachment ->
+                                        val dir = chooseSaveDirectory("选择附件保存目录")
+                                        if (dir != null) {
+                                            controller.downloadAttachmentAsync(item, attachment, dir)
+                                        }
+                                    },
+                                    onOpenSubmit = {
+                                        controller.clearSubmitFeedback()
+                                        submitTarget = item
+                                        selectedUploadFile = null
+                                        uploadValidationError = null
+                                        submitNote = ""
+                                    },
+                                    onOpenInBrowser = { url ->
+                                        browserHint = openExternalBrowser(url)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
-            }
             }
         }
 
@@ -597,7 +586,6 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                 submitting = uiState.submittingAssignmentKey == target.uniqueKey,
                 receipt = uiState.lastReceipt?.takeIf { it.assignmentId == target.id && it.platform == target.platform },
                 submitError = uiState.submitError?.takeIf { it.assignmentKey == target.uniqueKey },
-                tokens = tokens,
                 onNoteChanged = { submitNote = it },
                 onPickFile = {
                     val picked = chooseUploadFile("选择实验报告文件或压缩包")
@@ -637,7 +625,61 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
 }
 
 @Composable
-private fun WorkspaceHeaderBar(
+private fun KpiRowContent(
+    modifierForTile: () -> Modifier,
+    pendingCount: Int,
+    urgentSoonCount: Int,
+    overdueUnsubmittedCount: Int,
+    lateSubmittedCount: Int,
+    onTimeSubmittedCount: Int,
+    statusFilter: StatusFilter,
+    onSelectStatus: (StatusFilter) -> Unit,
+) {
+    val t = pluginUiTokens()
+    PluginKpiTile(
+        title = "待提交",
+        count = pendingCount,
+        hint = if (urgentSoonCount > 0) "$urgentSoonCount 项 24h 内截止" else "尚未过期",
+        accentBar = t.primary,
+        accentInk = t.primary,
+        selected = statusFilter == StatusFilter.PENDING,
+        onClick = { onSelectStatus(StatusFilter.PENDING) },
+        modifier = modifierForTile(),
+    )
+    PluginKpiTile(
+        title = "逾期未提交",
+        count = overdueUnsubmittedCount,
+        hint = if (overdueUnsubmittedCount > 0) "已超截止时间且未交" else "无逾期未交",
+        accentBar = t.dangerDot,
+        accentInk = t.dangerText,
+        selected = statusFilter == StatusFilter.OVERDUE_UNSUBMITTED,
+        onClick = { onSelectStatus(StatusFilter.OVERDUE_UNSUBMITTED) },
+        modifier = modifierForTile(),
+    )
+    PluginKpiTile(
+        title = "逾期已提交",
+        count = lateSubmittedCount,
+        hint = "超截止时间后补交",
+        accentBar = t.warningDot,
+        accentInk = t.warningText,
+        selected = statusFilter == StatusFilter.LATE_SUBMITTED,
+        onClick = { onSelectStatus(StatusFilter.LATE_SUBMITTED) },
+        modifier = modifierForTile(),
+    )
+    PluginKpiTile(
+        title = "按时已提交",
+        count = onTimeSubmittedCount,
+        hint = "截止前已完成提交",
+        accentBar = t.successDot,
+        accentInk = t.successText,
+        selected = statusFilter == StatusFilter.ON_TIME_SUBMITTED,
+        onClick = { onSelectStatus(StatusFilter.ON_TIME_SUBMITTED) },
+        modifier = modifierForTile(),
+    )
+}
+
+@Composable
+private fun WorkspaceTopBar(
     uiState: HomeworkUiState,
     workspaceTab: WorkspaceTab,
     onSelectTab: (WorkspaceTab) -> Unit,
@@ -645,97 +687,145 @@ private fun WorkspaceHeaderBar(
     overdueUnsubmittedCount: Int,
     lateSubmittedCount: Int,
     showAccountPanel: Boolean,
-    tokens: HomeworkVisualTokens,
+    compact: Boolean,
     onToggleAccounts: () -> Unit,
     onClickGraderPill: () -> Unit,
     onClickGeniusTaPill: () -> Unit,
     onRefreshAll: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val t = pluginUiTokens()
+    val docsLabel = if (uiState.geniusTaCourses.isNotEmpty()) {
+        "课程资料 (${uiState.geniusTaCourses.size})"
+    } else {
+        "课程资料"
+    }
+    val tabItems = remember(docsLabel) {
+        listOf(
+            SegmentedTabItem(WorkspaceTab.HOMEWORK, "作业与实验"),
+            SegmentedTabItem(WorkspaceTab.COURSE_DOCS, docsLabel),
+        )
+    }
+    val isSyncing = uiState.graderSyncing || uiState.geniusTaSyncing
+    val statsSummary = if (workspaceTab == WorkspaceTab.COURSE_DOCS) {
+        "已加入 ${uiState.geniusTaCourses.size} 门课程"
+    } else {
+        "待交 $pendingCount · 逾期 $overdueUnsubmittedCount · 补交 $lateSubmittedCount · 日程 ${uiState.agendaCandidateCount()}"
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (!compact) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(36.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    "作业与实验工作台",
-                    style = MaterialTheme.typography.h6,
-                    fontWeight = FontWeight.SemiBold,
+                PluginSegmentedTabs(
+                    items = tabItems,
+                    selected = workspaceTab,
+                    onSelect = onSelectTab,
                 )
+                Text(
+                    text = statsSummary,
+                    style = tnumTextStyle(
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = t.textSecondary,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                AccountStatusPill(
+                    platform = "Grader",
+                    connected = uiState.graderConnected,
+                    accountName = uiState.graderAccountName,
+                    syncing = uiState.graderSyncing,
+                    hasError = !uiState.graderError.isNullOrBlank(),
+                    onClick = onClickGraderPill,
+                )
+                AccountStatusPill(
+                    platform = "GeniusTA",
+                    connected = uiState.geniusTaConnected,
+                    accountName = uiState.geniusTaAccountName,
+                    syncing = uiState.geniusTaSyncing,
+                    hasError = !uiState.geniusTaError.isNullOrBlank(),
+                    onClick = onClickGeniusTaPill,
+                )
+                PluginButton(
+                    text = if (showAccountPanel) "收起账号" else "账号管理",
+                    onClick = onToggleAccounts,
+                    variant = PluginButtonVariant.OUTLINE,
+                    height = 32.dp,
+                )
+                PluginButton(
+                    text = if (isSyncing) "同步中…" else "刷新全部",
+                    onClick = onRefreshAll,
+                    variant = PluginButtonVariant.PRIMARY,
+                    enabled = (uiState.graderConnected || uiState.geniusTaConnected) && !isSyncing,
+                    height = 32.dp,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    PluginSegmentedTabs(
+                        items = tabItems,
+                        selected = workspaceTab,
+                        onSelect = onSelectTab,
+                    )
+                    PluginButton(
+                        text = if (isSyncing) "同步中…" else "刷新全部",
+                        onClick = onRefreshAll,
+                        variant = PluginButtonVariant.PRIMARY,
+                        enabled = (uiState.graderConnected || uiState.geniusTaConnected) && !isSyncing,
+                        height = 32.dp,
+                    )
+                }
                 Row(
                     modifier = Modifier
-                        .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                        .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    WorkspaceTabChip(
-                        label = "作业与实验",
-                        selected = workspaceTab == WorkspaceTab.HOMEWORK,
-                        tokens = tokens,
-                        onClick = { onSelectTab(WorkspaceTab.HOMEWORK) },
+                    AccountStatusPill(
+                        platform = "Grader",
+                        connected = uiState.graderConnected,
+                        accountName = uiState.graderAccountName,
+                        syncing = uiState.graderSyncing,
+                        hasError = !uiState.graderError.isNullOrBlank(),
+                        onClick = onClickGraderPill,
                     )
-                    WorkspaceTabChip(
-                        label = if (uiState.geniusTaCourses.isNotEmpty()) {
-                            "课程资料 (${uiState.geniusTaCourses.size})"
-                        } else {
-                            "课程资料"
-                        },
-                        selected = workspaceTab == WorkspaceTab.COURSE_DOCS,
-                        tokens = tokens,
-                        onClick = { onSelectTab(WorkspaceTab.COURSE_DOCS) },
+                    AccountStatusPill(
+                        platform = "GeniusTA",
+                        connected = uiState.geniusTaConnected,
+                        accountName = uiState.geniusTaAccountName,
+                        syncing = uiState.geniusTaSyncing,
+                        hasError = !uiState.geniusTaError.isNullOrBlank(),
+                        onClick = onClickGeniusTaPill,
+                    )
+                    PluginButton(
+                        text = if (showAccountPanel) "收起账号" else "账号管理",
+                        onClick = onToggleAccounts,
+                        variant = PluginButtonVariant.OUTLINE,
+                        height = 28.dp,
                     )
                 }
             }
-            Text(
-                if (workspaceTab == WorkspaceTab.COURSE_DOCS) {
-                    "GeniusTA 课程文档与学习资料 · 共 ${uiState.geniusTaCourses.size} 门已加入课程"
-                } else {
-                    "共 ${uiState.items.size} 项 · 待提交 $pendingCount · 逾期未提交 $overdueUnsubmittedCount · 逾期已提交 $lateSubmittedCount · 日程 DDL ${uiState.agendaCandidateCount()} 条"
-                },
-                style = MaterialTheme.typography.caption,
-                color = tokens.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
 
-        AccountStatusPill(
-            platform = "Grader",
-            connected = uiState.graderConnected,
-            accountName = uiState.graderAccountName,
-            syncing = uiState.graderSyncing,
-            hasError = !uiState.graderError.isNullOrBlank(),
-            tokens = tokens,
-            onClick = onClickGraderPill,
-        )
-        AccountStatusPill(
-            platform = "GeniusTA",
-            connected = uiState.geniusTaConnected,
-            accountName = uiState.geniusTaAccountName,
-            syncing = uiState.geniusTaSyncing,
-            hasError = !uiState.geniusTaError.isNullOrBlank(),
-            tokens = tokens,
-            onClick = onClickGeniusTaPill,
-        )
-        OutlinedButton(onClick = onToggleAccounts) {
-            Text(if (showAccountPanel) "收起账号" else "账号管理")
-        }
-        Button(
-            onClick = onRefreshAll,
-            enabled = (uiState.graderConnected || uiState.geniusTaConnected) &&
-                !uiState.graderSyncing && !uiState.geniusTaSyncing,
-        ) {
-            Text(if (uiState.graderSyncing || uiState.geniusTaSyncing) "同步中…" else "刷新全部")
-        }
+        Spacer(Modifier.height(4.dp))
+        PluginAsyncProgressLine(busy = isSyncing)
+        Divider(color = t.border)
     }
 }
 
@@ -746,14 +836,17 @@ private fun AccountStatusPill(
     accountName: String?,
     syncing: Boolean,
     hasError: Boolean,
-    tokens: HomeworkVisualTokens,
     onClick: () -> Unit,
 ) {
-    val dotColor = when {
-        hasError -> tokens.error
-        syncing -> tokens.primary
-        connected -> tokens.success
-        else -> tokens.muted.copy(alpha = 0.45f)
+    val t = pluginUiTokens()
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    val (bg, fg, dot) = when {
+        hasError -> Triple(t.dangerBg, t.dangerText, t.dangerDot)
+        syncing -> Triple(t.infoBg, t.infoText, t.infoDot)
+        connected -> Triple(t.successBg, t.successText, t.successDot)
+        else -> Triple(t.subtleSurface, t.textSecondary, t.textMuted.copy(alpha = 0.65f))
     }
     val text = when {
         syncing -> "$platform 同步中"
@@ -763,19 +856,24 @@ private fun AccountStatusPill(
     }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
-            .background(tokens.subtleSurface, RoundedCornerShape(99.dp))
-            .border(1.dp, if (hasError) tokens.error.copy(alpha = 0.5f) else tokens.border, RoundedCornerShape(99.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .defaultMinSize(minHeight = 26.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (hovered) t.hoverSurface else bg, RoundedCornerShape(999.dp))
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Box(modifier = Modifier.size(7.dp).background(dotColor, CircleShape))
+        Box(modifier = Modifier.size(6.dp).background(dot, CircleShape))
         Text(
             text = text,
-            style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.Medium,
+            style = tnumTextStyle(
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -786,7 +884,6 @@ private fun AccountStatusPill(
 private fun AccountsAndLoginDrawer(
     controller: HomeworkController,
     uiState: HomeworkUiState,
-    tokens: HomeworkVisualTokens,
     showGraderConnect: Boolean,
     onToggleGraderConnect: () -> Unit,
     showGeniusTaConnect: Boolean,
@@ -810,12 +907,13 @@ private fun AccountsAndLoginDrawer(
     onBrowserHint: (String) -> Unit,
     onCloseDrawer: () -> Unit,
 ) {
+    val t = pluginUiTokens()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
-            .padding(12.dp),
+            .background(t.card, RoundedCornerShape(10.dp))
+            .border(1.dp, t.border, RoundedCornerShape(10.dp))
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
@@ -824,13 +922,19 @@ private fun AccountsAndLoginDrawer(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                "平台账号与连接",
-                style = MaterialTheme.typography.subtitle2,
+                text = "平台账号与连接",
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
+                color = t.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             if (uiState.graderConnected || uiState.geniusTaConnected) {
-                TextButton(onClick = onCloseDrawer) { Text("收起账号栏") }
+                PluginButton(
+                    text = "收起账号栏",
+                    onClick = onCloseDrawer,
+                    variant = PluginButtonVariant.GHOST,
+                    height = 28.dp,
+                )
             }
         }
 
@@ -847,7 +951,6 @@ private fun AccountsAndLoginDrawer(
                 syncing = uiState.graderSyncing,
                 lastSyncMillis = uiState.graderLastSyncMillis,
                 error = uiState.graderError,
-                tokens = tokens,
                 onConnectClick = onToggleGraderConnect,
                 onRefreshClick = { controller.refreshGraderAsync() },
                 onDisconnectClick = {
@@ -879,7 +982,6 @@ private fun AccountsAndLoginDrawer(
                 syncing = uiState.geniusTaSyncing,
                 lastSyncMillis = uiState.geniusTaLastSyncMillis,
                 error = uiState.geniusTaError,
-                tokens = tokens,
                 onConnectClick = onToggleGeniusTaConnect,
                 onRefreshClick = { controller.refreshGeniusTaAsync() },
                 onDisconnectClick = {
@@ -895,55 +997,70 @@ private fun AccountsAndLoginDrawer(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                    .border(1.dp, tokens.primary.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "连接 Grader",
-                        style = MaterialTheme.typography.subtitle2,
+                        text = "连接 Grader",
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = t.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
                     GraderAuthMode.values().forEach { mode ->
-                        FilterChipButton(
+                        PluginFilterChip(
                             label = mode.label,
                             selected = graderAuthMode == mode,
-                            tokens = tokens,
                             onClick = { onGraderAuthModeChange(mode) },
                         )
                     }
                 }
                 if (graderAuthMode == GraderAuthMode.SSO) {
                     Text(
-                        "使用学校统一身份认证（ids.hit.edu.cn）学号与密码直连换取 Grader 会话，明文密码仅本次鉴权使用，绝不落盘。",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.muted,
+                        text = "使用学校统一身份认证（ids.hit.edu.cn）学号与密码直连换取 Grader 会话，明文密码仅本次鉴权使用，绝不落盘。",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = t.textSecondary,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PluginTextField(
                             value = graderUsername,
                             onValueChange = onGraderUsernameChange,
-                            label = { Text("学号 / 工号") },
-                            singleLine = true,
+                            label = "学号 / 工号",
+                            placeholder = "请输入学号或工号",
+                            height = 36.dp,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
+                        PluginTextField(
                             value = graderPassword,
                             onValueChange = onGraderPasswordChange,
-                            label = { Text("统一身份认证密码") },
-                            singleLine = true,
+                            label = "统一身份认证密码",
+                            placeholder = "请输入统一身份认证密码",
+                            height = 36.dp,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.weight(1f),
+                            onSubmit = {
+                                if (graderUsername.isNotBlank() && graderPassword.isNotEmpty() && !uiState.graderSyncing) {
+                                    controller.loginGraderWithCasAsync(graderUsername.trim(), graderPassword) { res ->
+                                        if (res.isSuccess) {
+                                            onGraderPasswordChange("")
+                                            onGraderCookieInputChange("")
+                                            if (showGraderConnect) onToggleGraderConnect()
+                                        }
+                                    }
+                                }
+                            },
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        PluginButton(
+                            text = if (uiState.graderSyncing) "认证中…" else "统一身份认证登录并同步",
                             onClick = {
                                 controller.loginGraderWithCasAsync(graderUsername.trim(), graderPassword) { res ->
                                     if (res.isSuccess) {
@@ -953,14 +1070,15 @@ private fun AccountsAndLoginDrawer(
                                     }
                                 }
                             },
+                            variant = PluginButtonVariant.PRIMARY,
                             enabled = graderUsername.isNotBlank() &&
                                 graderPassword.isNotEmpty() &&
                                 !uiState.graderSyncing,
-                        ) {
-                            Text(if (uiState.graderSyncing) "认证中…" else "统一身份认证登录并同步")
-                        }
+                            height = 32.dp,
+                        )
                         if (controller.webLoginAvailable) {
-                            OutlinedButton(
+                            PluginButton(
+                                text = if (uiState.graderSyncing) "等待登录中…" else "一键弹窗登录",
                                 onClick = {
                                     controller.openGraderAutoLoginAsync { res ->
                                         if (res.isSuccess) {
@@ -970,29 +1088,47 @@ private fun AccountsAndLoginDrawer(
                                         }
                                     }
                                 },
+                                variant = PluginButtonVariant.OUTLINE,
                                 enabled = !uiState.graderSyncing,
-                            ) {
-                                Text(if (uiState.graderSyncing) "等待登录中…" else "一键弹窗登录")
-                            }
+                                height = 32.dp,
+                            )
                         }
-                        OutlinedButton(onClick = onToggleGraderConnect) { Text("收起") }
+                        PluginButton(
+                            text = "收起",
+                            onClick = onToggleGraderConnect,
+                            variant = PluginButtonVariant.GHOST,
+                            height = 32.dp,
+                        )
                     }
                 } else {
                     Text(
-                        "请先在浏览器登录 https://grader.hitsz.edu.cn，复制 sessionid 的值，或粘贴 sessionid=... / Cookie: sessionid=... 到下方。凭据仅保存在插件私有目录且限制权限。",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.muted,
+                        text = "请先在浏览器登录 https://grader.hitsz.edu.cn，复制 sessionid 的值，或粘贴 sessionid=... 到下方。凭据仅保存在插件私有目录且限制权限。",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = t.textSecondary,
                     )
-                    OutlinedTextField(
+                    PluginTextField(
                         value = graderCookieInput,
                         onValueChange = onGraderCookieInputChange,
-                        label = { Text("Grader sessionid 或 Cookie（sessionid=...）") },
-                        singleLine = true,
+                        label = "Grader sessionid 或 Cookie（sessionid=...）",
+                        placeholder = "粘贴 sessionid 值或完整 Cookie",
+                        height = 36.dp,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
+                        onSubmit = {
+                            if (graderCookieInput.isNotBlank() && !uiState.graderSyncing) {
+                                controller.connectGraderAsync(graderCookieInput.trim()) { res ->
+                                    if (res.isSuccess) {
+                                        onGraderCookieInputChange("")
+                                        if (showGraderConnect) onToggleGraderConnect()
+                                    }
+                                }
+                            }
+                        },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        PluginButton(
+                            text = if (uiState.graderSyncing) "验证中…" else "验证并同步",
                             onClick = {
                                 controller.connectGraderAsync(graderCookieInput.trim()) { res ->
                                     if (res.isSuccess) {
@@ -1001,11 +1137,16 @@ private fun AccountsAndLoginDrawer(
                                     }
                                 }
                             },
+                            variant = PluginButtonVariant.PRIMARY,
                             enabled = graderCookieInput.isNotBlank() && !uiState.graderSyncing,
-                        ) {
-                            Text(if (uiState.graderSyncing) "验证中…" else "验证并同步")
-                        }
-                        OutlinedButton(onClick = onToggleGraderConnect) { Text("收起") }
+                            height = 32.dp,
+                        )
+                        PluginButton(
+                            text = "收起",
+                            onClick = onToggleGraderConnect,
+                            variant = PluginButtonVariant.GHOST,
+                            height = 32.dp,
+                        )
                     }
                 }
             }
@@ -1015,55 +1156,69 @@ private fun AccountsAndLoginDrawer(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                    .border(1.dp, tokens.primary.copy(alpha = 0.28f), RoundedCornerShape(8.dp))
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(8.dp))
                     .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "连接 GeniusTA",
-                        style = MaterialTheme.typography.subtitle2,
+                        text = "连接 GeniusTA",
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = t.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
                     GeniusTaAuthMode.values().forEach { mode ->
-                        FilterChipButton(
+                        PluginFilterChip(
                             label = mode.label,
                             selected = geniusTaAuthMode == mode,
-                            tokens = tokens,
                             onClick = { onGeniusTaAuthModeChange(mode) },
                         )
                     }
                 }
                 if (geniusTaAuthMode == GeniusTaAuthMode.CREDENTIALS) {
                     Text(
-                        "仅向 https://geniusta.hitsz.edu.cn:10086/api/v1/auth/login 发送认证换取独立会话，明文密码不会落盘保存。",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.muted,
+                        text = "向 https://geniusta.hitsz.edu.cn:10086/api/v1/auth/login 发送认证换取独立会话，明文密码不会落盘保存。",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = t.textSecondary,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PluginTextField(
                             value = geniusTaUsername,
                             onValueChange = onGeniusTaUsernameChange,
-                            label = { Text("学号 / 邮箱") },
-                            singleLine = true,
+                            label = "学号 / 邮箱",
+                            placeholder = "请输入学号或邮箱",
+                            height = 36.dp,
                             modifier = Modifier.weight(1f),
                         )
-                        OutlinedTextField(
+                        PluginTextField(
                             value = geniusTaPassword,
                             onValueChange = onGeniusTaPasswordChange,
-                            label = { Text("密码") },
-                            singleLine = true,
+                            label = "密码",
+                            placeholder = "请输入登录密码",
+                            height = 36.dp,
                             visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.weight(1f),
+                            onSubmit = {
+                                if (geniusTaUsername.isNotBlank() && geniusTaPassword.isNotEmpty() && !uiState.geniusTaSyncing) {
+                                    controller.loginGeniusTaAsync(geniusTaUsername.trim(), geniusTaPassword) { res ->
+                                        if (res.isSuccess) {
+                                            onGeniusTaPasswordChange("")
+                                            if (showGeniusTaConnect) onToggleGeniusTaConnect()
+                                        }
+                                    }
+                                }
+                            },
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        PluginButton(
+                            text = if (uiState.geniusTaSyncing) "登录中…" else "登录并同步",
                             onClick = {
                                 controller.loginGeniusTaAsync(geniusTaUsername.trim(), geniusTaPassword) { res ->
                                     if (res.isSuccess) {
@@ -1072,30 +1227,48 @@ private fun AccountsAndLoginDrawer(
                                     }
                                 }
                             },
+                            variant = PluginButtonVariant.PRIMARY,
                             enabled = geniusTaUsername.isNotBlank() &&
                                 geniusTaPassword.isNotEmpty() &&
                                 !uiState.geniusTaSyncing,
-                        ) {
-                            Text(if (uiState.geniusTaSyncing) "登录中…" else "登录并同步")
-                        }
-                        OutlinedButton(onClick = onToggleGeniusTaConnect) { Text("收起") }
+                            height = 32.dp,
+                        )
+                        PluginButton(
+                            text = "收起",
+                            onClick = onToggleGeniusTaConnect,
+                            variant = PluginButtonVariant.GHOST,
+                            height = 32.dp,
+                        )
                     }
                 } else {
                     Text(
-                        "粘贴包含 gta_prod_session_<会话ID>=<值> 的浏览器 Cookie。",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.muted,
+                        text = "粘贴包含 gta_prod_session_<会话ID>=<值> 的浏览器 Cookie。",
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        color = t.textSecondary,
                     )
-                    OutlinedTextField(
+                    PluginTextField(
                         value = geniusTaCookieInput,
                         onValueChange = onGeniusTaCookieInputChange,
-                        label = { Text("GeniusTA Cookie（gta_prod_session_...）") },
-                        singleLine = true,
+                        label = "GeniusTA Cookie（gta_prod_session_...）",
+                        placeholder = "粘贴浏览器 Cookie",
+                        height = 36.dp,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
+                        onSubmit = {
+                            if (geniusTaCookieInput.isNotBlank() && !uiState.geniusTaSyncing) {
+                                controller.connectGeniusTaCookieAsync(geniusTaCookieInput.trim()) { res ->
+                                    if (res.isSuccess) {
+                                        onGeniusTaCookieInputChange("")
+                                        if (showGeniusTaConnect) onToggleGeniusTaConnect()
+                                    }
+                                }
+                            }
+                        },
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                        PluginButton(
+                            text = if (uiState.geniusTaSyncing) "验证中…" else "验证并同步",
                             onClick = {
                                 controller.connectGeniusTaCookieAsync(geniusTaCookieInput.trim()) { res ->
                                     if (res.isSuccess) {
@@ -1104,11 +1277,16 @@ private fun AccountsAndLoginDrawer(
                                     }
                                 }
                             },
+                            variant = PluginButtonVariant.PRIMARY,
                             enabled = geniusTaCookieInput.isNotBlank() && !uiState.geniusTaSyncing,
-                        ) {
-                            Text(if (uiState.geniusTaSyncing) "验证中…" else "验证并同步")
-                        }
-                        OutlinedButton(onClick = onToggleGeniusTaConnect) { Text("收起") }
+                            height = 32.dp,
+                        )
+                        PluginButton(
+                            text = "收起",
+                            onClick = onToggleGeniusTaConnect,
+                            variant = PluginButtonVariant.GHOST,
+                            height = 32.dp,
+                        )
                     }
                 }
             }
@@ -1126,7 +1304,6 @@ private fun PlatformConnectionCard(
     syncing: Boolean,
     lastSyncMillis: Long?,
     error: String?,
-    tokens: HomeworkVisualTokens,
     onConnectClick: () -> Unit,
     onRefreshClick: () -> Unit,
     onDisconnectClick: () -> Unit,
@@ -1134,13 +1311,13 @@ private fun PlatformConnectionCard(
     extraActionLabel: String? = null,
     onExtraAction: (() -> Unit)? = null,
 ) {
-    val badgeAccent = if (connected) tokens.success else tokens.muted
+    val t = pluginUiTokens()
     Column(
         modifier = modifier
-            .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .background(t.subtleSurface, RoundedCornerShape(8.dp))
+            .border(1.dp, t.border, RoundedCornerShape(8.dp))
+            .padding(11.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1148,109 +1325,76 @@ private fun PlatformConnectionCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                title,
-                style = MaterialTheme.typography.subtitle2,
+                text = title,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
+                color = t.textPrimary,
                 modifier = Modifier.weight(1f),
             )
-            StatusBadge(text = if (connected) "已连接" else "未连接", accent = badgeAccent)
+            PluginBadge(
+                text = if (connected) "已连接" else "未连接",
+                tone = if (connected) PluginBadgeTone.SUCCESS else PluginBadgeTone.NEUTRAL,
+                showDot = true,
+            )
         }
         Text(
-            if (connected && !accountName.isNullOrBlank()) {
+            text = if (connected && !accountName.isNullOrBlank()) {
                 val syncText = lastSyncMillis?.let { " · 同步于 ${formatDateTime(it)}" } ?: ""
                 "账号：$accountName$syncText"
             } else {
                 subtitle
             },
-            style = MaterialTheme.typography.caption,
-            color = tokens.muted,
+            style = tnumTextStyle(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = t.textSecondary,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (syncing) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().height(3.dp))
-        }
+        PluginAsyncProgressLine(busy = syncing)
         if (!error.isNullOrBlank()) {
             Text(
-                error,
-                style = MaterialTheme.typography.caption,
-                color = tokens.error,
+                text = error,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = t.dangerText,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = onConnectClick, enabled = !syncing) {
-                Text(if (connected) "更新会话" else (connectLabel ?: "连接"))
-            }
-            if (connected) {
-                OutlinedButton(onClick = onRefreshClick, enabled = !syncing) { Text("刷新") }
-                TextButton(onClick = onDisconnectClick, enabled = !syncing) {
-                    Text("退出", color = tokens.error)
-                }
-            } else if (extraActionLabel != null && onExtraAction != null) {
-                TextButton(onClick = onExtraAction, enabled = !syncing) { Text(extraActionLabel) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SummaryKpiCard(
-    modifier: Modifier,
-    title: String,
-    count: Int,
-    hint: String,
-    accent: Color,
-    selected: Boolean,
-    tokens: HomeworkVisualTokens,
-    onClick: () -> Unit,
-) {
-    val bg = if (selected) accent.copy(alpha = 0.11f) else MaterialTheme.colors.surface
-    val borderColor = if (selected) accent else tokens.border
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(bg, RoundedCornerShape(10.dp))
-            .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .height(34.dp)
-                .background(accent, RoundedCornerShape(99.dp)),
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.caption,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) accent else tokens.muted,
-                    maxLines = 1,
-                )
-                Text(
-                    count.toString(),
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                )
-            }
-            Text(
-                hint,
-                style = MaterialTheme.typography.caption,
-                color = tokens.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            PluginButton(
+                text = if (connected) "更新会话" else (connectLabel ?: "连接"),
+                onClick = onConnectClick,
+                variant = PluginButtonVariant.OUTLINE,
+                enabled = !syncing,
+                height = 30.dp,
             )
+            if (connected) {
+                PluginButton(
+                    text = "刷新",
+                    onClick = onRefreshClick,
+                    variant = PluginButtonVariant.OUTLINE,
+                    enabled = !syncing,
+                    height = 30.dp,
+                )
+                PluginButton(
+                    text = "退出",
+                    onClick = onDisconnectClick,
+                    variant = PluginButtonVariant.DANGER_OUTLINE,
+                    enabled = !syncing,
+                    height = 30.dp,
+                )
+            } else if (extraActionLabel != null && onExtraAction != null) {
+                PluginButton(
+                    text = extraActionLabel,
+                    onClick = onExtraAction,
+                    variant = PluginButtonVariant.GHOST,
+                    enabled = !syncing,
+                    height = 30.dp,
+                )
+            }
         }
     }
 }
@@ -1267,60 +1411,93 @@ private fun FilterAndSearchToolbar(
     onCourseSelect: (String?) -> Unit,
     courseCounts: List<Map.Entry<String, Int>>,
     totalInStatus: Int,
-    tokens: HomeworkVisualTokens,
+    compact: Boolean,
 ) {
+    val t = pluginUiTokens()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .background(t.subtleSurface, RoundedCornerShape(10.dp))
+            .border(1.dp, t.border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        if (!compact) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("状态", style = MaterialTheme.typography.caption, color = tokens.muted)
-                StatusFilter.values().forEach { sf ->
-                    FilterChipButton(
-                        label = sf.label,
-                        selected = statusFilter == sf,
-                        tokens = tokens,
-                        onClick = { onStatusFilterChange(sf) },
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text("状态", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = t.textMuted)
+                    StatusFilter.values().forEach { sf ->
+                        PluginFilterChip(
+                            label = sf.label,
+                            selected = statusFilter == sf,
+                            onClick = { onStatusFilterChange(sf) },
+                        )
+                    }
                 }
-            }
-            Divider(modifier = Modifier.height(18.dp).width(1.dp), color = tokens.border)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("平台", style = MaterialTheme.typography.caption, color = tokens.muted)
-                PlatformFilter.values().forEach { pf ->
-                    FilterChipButton(
-                        label = pf.label,
-                        selected = platformFilter == pf,
-                        tokens = tokens,
-                        onClick = { onPlatformFilterChange(pf) },
-                    )
+                Box(modifier = Modifier.height(16.dp).width(1.dp).background(t.border))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text("平台", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = t.textMuted)
+                    PlatformFilter.values().forEach { pf ->
+                        PluginFilterChip(
+                            label = pf.label,
+                            selected = platformFilter == pf,
+                            onClick = { onPlatformFilterChange(pf) },
+                        )
+                    }
                 }
+                Spacer(Modifier.weight(1f))
+                PluginTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = "搜索标题、课程或说明…",
+                    height = 32.dp,
+                    allowClear = true,
+                    modifier = Modifier.width(230.dp),
+                )
             }
-            Spacer(Modifier.weight(1f))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text("搜索标题、课程或说明…", fontSize = 12.sp) },
-                singleLine = true,
-                modifier = Modifier.width(230.dp),
-            )
-            if (searchQuery.isNotEmpty()) {
-                TextButton(onClick = { onSearchQueryChange("") }) { Text("清空") }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PluginTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    placeholder = "搜索标题、课程或说明…",
+                    height = 32.dp,
+                    allowClear = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    StatusFilter.values().forEach { sf ->
+                        PluginFilterChip(
+                            label = sf.label,
+                            selected = statusFilter == sf,
+                            onClick = { onStatusFilterChange(sf) },
+                        )
+                    }
+                    Box(modifier = Modifier.height(16.dp).width(1.dp).background(t.border))
+                    PlatformFilter.values().forEach { pf ->
+                        PluginFilterChip(
+                            label = pf.label,
+                            selected = platformFilter == pf,
+                            onClick = { onPlatformFilterChange(pf) },
+                        )
+                    }
+                }
             }
         }
 
@@ -1330,21 +1507,21 @@ private fun FilterAndSearchToolbar(
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text("课程", style = MaterialTheme.typography.caption, color = tokens.muted)
-                FilterChipButton(
+                Text("课程", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = t.textMuted)
+                PluginFilterChip(
                     label = "全部课程 ($totalInStatus)",
                     selected = selectedCourse == null,
-                    tokens = tokens,
                     onClick = { onCourseSelect(null) },
+                    tabular = true,
                 )
                 for ((course, count) in courseCounts) {
-                    FilterChipButton(
+                    PluginFilterChip(
                         label = "$course ($count)",
                         selected = selectedCourse == course,
-                        tokens = tokens,
                         onClick = { onCourseSelect(if (selectedCourse == course) null else course) },
+                        tabular = true,
                     )
                 }
             }
@@ -1357,33 +1534,44 @@ private fun CompactHomeworkRowCard(
     item: HomeworkItem,
     selected: Boolean,
     nowMillis: Long,
-    tokens: HomeworkVisualTokens,
     onClick: () -> Unit,
 ) {
-    val accent = statusAccentFor(item, nowMillis, tokens)
-    val bg = if (selected) accent.copy(alpha = 0.08f) else MaterialTheme.colors.surface
-    val border = if (selected) accent else tokens.border
+    val t = pluginUiTokens()
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    val accentBar = statusAccentBarFor(item, nowMillis, t)
+    val tone = statusBadgeToneFor(item, nowMillis)
     val statusLabel = item.displayStatusLabel(nowMillis)
     val isUrgentSoon = item.isPendingUpcoming(nowMillis) &&
         item.dueAtMillis != null &&
         item.dueAtMillis - nowMillis <= TWENTY_FOUR_HOURS_MILLIS
+
+    val bg = when {
+        selected -> t.selectedSurface
+        hovered -> t.hoverSurface.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(bg, RoundedCornerShape(8.dp))
-            .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height(42.dp)
-                .background(accent, RoundedCornerShape(99.dp)),
+                .height(40.dp)
+                .background(
+                    if (selected) accentBar else accentBar.copy(alpha = 0.68f),
+                    RoundedCornerShape(999.dp),
+                ),
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -1397,15 +1585,17 @@ private fun CompactHomeworkRowCard(
                 Text(
                     text = item.title,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.body1,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
                     fontWeight = FontWeight.SemiBold,
+                    color = t.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (isUrgentSoon) {
-                    StatusBadge(text = "24h 内", accent = tokens.urgent)
+                    PluginBadge(text = "24h 内", tone = PluginBadgeTone.URGENT, tabular = true)
                 }
-                StatusBadge(text = statusLabel, accent = accent)
+                PluginBadge(text = statusLabel, tone = tone)
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1415,28 +1605,42 @@ private fun CompactHomeworkRowCard(
                 Text(
                     text = item.courseTitle,
                     modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.caption,
-                    color = tokens.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = t.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (item.attachments.isNotEmpty()) {
                     Text(
                         text = "${item.attachments.size} 附件",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.primary,
+                        style = tnumTextStyle(
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = t.primary,
+                        ),
                     )
                 }
                 Text(
                     text = item.platform.displayName,
-                    style = MaterialTheme.typography.caption,
-                    color = tokens.muted,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = t.textMuted,
                 )
+            }
+            val timelineColor = when {
+                item.isOverdueUnsubmitted(nowMillis) -> t.dangerText
+                isUrgentSoon -> t.urgentText
+                else -> t.textMuted
             }
             Text(
                 text = compactTimelineText(item, nowMillis),
-                style = MaterialTheme.typography.caption,
-                color = if (item.isOverdueUnsubmitted(nowMillis) || isUrgentSoon) accent else tokens.muted,
+                style = tnumTextStyle(
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = timelineColor,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1449,62 +1653,64 @@ private fun HomeworkDetailPane(
     item: HomeworkItem,
     uiState: HomeworkUiState,
     nowMillis: Long,
-    tokens: HomeworkVisualTokens,
     modifier: Modifier,
     onDownloadAttachment: (HomeworkAttachment) -> Unit,
     onOpenSubmit: () -> Unit,
     onOpenInBrowser: (String) -> Unit,
 ) {
-    val accent = statusAccentFor(item, nowMillis, tokens)
+    val t = pluginUiTokens()
+    val tone = statusBadgeToneFor(item, nowMillis)
     val statusLabel = item.displayStatusLabel(nowMillis)
     val statusDescription = detailedStatusSummary(item, nowMillis)
+    val statusInk = when (tone) {
+        PluginBadgeTone.SUCCESS -> t.successText
+        PluginBadgeTone.WARNING -> t.warningText
+        PluginBadgeTone.URGENT -> t.urgentText
+        PluginBadgeTone.DANGER -> t.dangerText
+        PluginBadgeTone.INFO -> t.infoText
+        PluginBadgeTone.NEUTRAL -> t.textSecondary
+    }
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // 标题与平台/状态标签
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusBadge(text = item.platform.displayName, accent = tokens.primary)
-                StatusBadge(text = statusLabel, accent = accent)
+                PluginBadge(text = item.platform.displayName, tone = PluginBadgeTone.INFO)
+                PluginBadge(text = statusLabel, tone = tone, showDot = true)
                 item.submissionId?.let { subId ->
-                    StatusBadge(text = "提交 #$subId", accent = tokens.muted)
+                    PluginBadge(text = "提交 #$subId", tone = PluginBadgeTone.NEUTRAL, tabular = true)
                 }
             }
             Text(
                 text = item.title,
-                style = MaterialTheme.typography.h6,
+                fontSize = 18.sp,
+                lineHeight = 25.sp,
                 fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.2).sp,
+                color = t.textPrimary,
             )
             Text(
                 text = item.courseTitle,
-                style = MaterialTheme.typography.body2,
-                color = tokens.muted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                color = t.textSecondary,
             )
         }
 
         // 状态说明横幅（重点区分「逾期未提交」和「逾期已提交」）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(accent.copy(alpha = 0.09f), RoundedCornerShape(8.dp))
-                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-        ) {
-            Text(
-                text = statusDescription,
-                style = MaterialTheme.typography.body2,
-                fontWeight = FontWeight.Medium,
-                color = accent,
-            )
-        }
+        PluginCalloutBanner(
+            text = statusDescription,
+            tone = tone,
+        )
 
-        // 2x2 结构化元信息卡
+        // 2x2 无框 subtleSurface 结构化元信息卡
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1514,14 +1720,12 @@ private fun HomeworkDetailPane(
                     modifier = Modifier.weight(1f),
                     label = "截止时间",
                     value = item.dueAtMillis?.let(::formatDateTime) ?: "未设置截止时间",
-                    tokens = tokens,
                 )
                 MetadataTile(
                     modifier = Modifier.weight(1f),
                     label = "当前状态",
                     value = statusLabel,
-                    valueColor = accent,
-                    tokens = tokens,
+                    valueColor = statusInk,
                 )
             }
             Row(
@@ -1533,13 +1737,11 @@ private fun HomeworkDetailPane(
                     label = "提交时间",
                     value = item.submittedAtMillis?.let(::formatDateTime)
                         ?: if (item.submitted) "服务端未返回提交时间" else "尚未提交",
-                    tokens = tokens,
                 )
                 MetadataTile(
                     modifier = Modifier.weight(1f),
                     label = "所属平台与编号",
                     value = "${item.platform.displayName} · 作业 #${item.id}",
-                    tokens = tokens,
                 )
             }
         }
@@ -1548,21 +1750,21 @@ private fun HomeworkDetailPane(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-                .padding(12.dp),
+                .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                "作业与实验说明",
-                style = MaterialTheme.typography.caption,
+                text = "作业与实验说明",
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = tokens.muted,
+                color = t.textSecondary,
             )
             Text(
                 text = item.description?.takeIf { it.isNotBlank() } ?: "平台未填写文字说明。",
-                style = MaterialTheme.typography.body2,
-                color = if (item.description.isNullOrBlank()) tokens.muted else MaterialTheme.colors.onSurface,
+                fontSize = 14.sp,
+                lineHeight = 23.sp,
+                color = if (item.description.isNullOrBlank()) t.textMuted else t.textPrimary,
             )
         }
 
@@ -1570,10 +1772,12 @@ private fun HomeworkDetailPane(
         if (item.attachments.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    "附件与实验资料（${item.attachments.size}）",
-                    style = MaterialTheme.typography.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.muted,
+                    text = "附件与实验资料（${item.attachments.size}）",
+                    style = tnumTextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = t.textSecondary,
+                    ),
                 )
                 for (att in item.attachments) {
                     val dlKey = HomeworkController.downloadKey(item, att)
@@ -1581,18 +1785,22 @@ private fun HomeworkDetailPane(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-                            .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                            .border(1.dp, t.border, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             val sizeLabel = att.sizeBytes?.let { " (${SafeFileSupport.formatByteSize(it)})" } ?: ""
                             Text(
-                                "${att.name}$sizeLabel",
-                                style = MaterialTheme.typography.body2,
-                                fontWeight = FontWeight.Medium,
+                                text = "${att.name}$sizeLabel",
+                                style = tnumTextStyle(
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = t.textPrimary,
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -1604,22 +1812,25 @@ private fun HomeworkDetailPane(
                                     } else {
                                         "下载中 ${SafeFileSupport.formatByteSize(dlState.downloadedBytes)}"
                                     }
-                                    Text(progressText, style = MaterialTheme.typography.caption, color = tokens.primary)
+                                    Text(
+                                        text = progressText,
+                                        style = tnumTextStyle(fontSize = 11.sp, color = t.primary),
+                                    )
                                 }
                                 is AttachmentDownloadState.Saved -> {
                                     Text(
-                                        "已保存：${dlState.savedPath}",
-                                        style = MaterialTheme.typography.caption,
-                                        color = tokens.success,
+                                        text = "已保存：${dlState.savedPath}",
+                                        fontSize = 11.sp,
+                                        color = t.successText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 is AttachmentDownloadState.Failed -> {
                                     Text(
-                                        dlState.message,
-                                        style = MaterialTheme.typography.caption,
-                                        color = tokens.error,
+                                        text = dlState.message,
+                                        fontSize = 11.sp,
+                                        color = t.dangerText,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -1627,40 +1838,47 @@ private fun HomeworkDetailPane(
                                 null -> Unit
                             }
                         }
-                        OutlinedButton(
+                        PluginButton(
+                            text = if (dlState is AttachmentDownloadState.Failed) "重试下载" else "下载附件",
                             onClick = { onDownloadAttachment(att) },
+                            variant = PluginButtonVariant.OUTLINE,
                             enabled = dlState !is AttachmentDownloadState.Downloading,
-                        ) {
-                            Text(if (dlState is AttachmentDownloadState.Failed) "重试下载" else "下载附件")
-                        }
+                            height = 30.dp,
+                        )
                     }
                 }
             }
         }
 
         // 操作区
-        Divider(color = tokens.border)
+        Divider(color = t.border)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (item.canSubmit) {
-                Button(onClick = onOpenSubmit) {
-                    Text(if (item.submitted) "重新提交实验报告" else "提交实验报告")
-                }
+                PluginButton(
+                    text = if (item.submitted) "重新提交实验报告" else "提交实验报告",
+                    onClick = onOpenSubmit,
+                    variant = PluginButtonVariant.PRIMARY,
+                    height = 32.dp,
+                )
             } else {
                 Text(
-                    "该作业当前已关闭提交通道",
-                    style = MaterialTheme.typography.caption,
-                    color = tokens.muted,
+                    text = "该作业当前已关闭提交通道",
+                    fontSize = 12.sp,
+                    color = t.textMuted,
                 )
             }
             Spacer(Modifier.weight(1f))
             item.webUrl?.let { url ->
-                OutlinedButton(onClick = { onOpenInBrowser(url) }) {
-                    Text("在浏览器打开")
-                }
+                PluginButton(
+                    text = "在浏览器打开",
+                    onClick = { onOpenInBrowser(url) },
+                    variant = PluginButtonVariant.OUTLINE,
+                    height = 32.dp,
+                )
             }
         }
     }
@@ -1671,22 +1889,29 @@ private fun MetadataTile(
     modifier: Modifier,
     label: String,
     value: String,
-    tokens: HomeworkVisualTokens,
-    valueColor: Color = MaterialTheme.colors.onSurface,
+    valueColor: Color = pluginUiTokens().textPrimary,
 ) {
+    val t = pluginUiTokens()
     Column(
         modifier = modifier
-            .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .background(t.subtleSurface, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.caption, color = tokens.muted)
         Text(
-            value,
-            style = MaterialTheme.typography.body2,
-            fontWeight = FontWeight.SemiBold,
-            color = valueColor,
+            text = label,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            color = t.textMuted,
+        )
+        Text(
+            text = value,
+            style = tnumTextStyle(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = valueColor,
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1701,14 +1926,14 @@ private fun SubmitReportOverlay(
     note: String,
     submitting: Boolean,
     receipt: SubmissionReceipt?,
-    submitError: com.stupidtree.hita.desktop.homework.SubmitErrorInfo?,
-    tokens: HomeworkVisualTokens,
+    submitError: SubmitErrorInfo?,
     onNoteChanged: (String) -> Unit,
     onPickFile: () -> Unit,
     onConfirmSubmit: () -> Unit,
     onReauthRequested: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val t = pluginUiTokens()
     val now = System.currentTimeMillis()
     val deadlineWarning = item.dueAtMillis?.let { due ->
         when {
@@ -1731,44 +1956,48 @@ private fun SubmitReportOverlay(
                 .fillMaxWidth(0.85f)
                 .heightIn(max = 620.dp)
                 .verticalScroll(rememberScrollState())
-                .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-                .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
+                .background(t.elevated, RoundedCornerShape(12.dp))
+                .border(1.dp, t.border, RoundedCornerShape(12.dp))
                 .clickable(enabled = false, onClick = {})
                 .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "提交实验报告确认",
-                style = MaterialTheme.typography.h6,
+                text = "提交实验报告确认",
+                fontSize = 16.sp,
+                lineHeight = 22.sp,
                 fontWeight = FontWeight.SemiBold,
+                color = t.textPrimary,
             )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(tokens.subtleSurface, RoundedCornerShape(6.dp))
-                    .padding(10.dp),
+                    .background(t.subtleSurface, RoundedCornerShape(8.dp))
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("目标平台：${item.platform.displayName}", style = MaterialTheme.typography.body2)
-                Text("所属课程：${item.courseTitle}", style = MaterialTheme.typography.body2)
-                Text("目标作业：${item.title}", style = MaterialTheme.typography.body2, fontWeight = FontWeight.Medium)
+                Text("目标平台：${item.platform.displayName}", fontSize = 13.sp, color = t.textPrimary)
+                Text("所属课程：${item.courseTitle}", fontSize = 13.sp, color = t.textPrimary)
                 Text(
-                    "截止时间：${item.dueAtMillis?.let(::formatDateTime) ?: "未设置"}",
-                    style = MaterialTheme.typography.body2,
-                    color = tokens.muted,
+                    "目标作业：${item.title}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = t.textPrimary,
+                )
+                Text(
+                    text = "截止时间：${item.dueAtMillis?.let(::formatDateTime) ?: "未设置"}",
+                    style = tnumTextStyle(fontSize = 12.sp, color = t.textSecondary),
                 )
             }
 
             if (deadlineWarning != null) {
-                Text(
-                    deadlineWarning,
-                    style = MaterialTheme.typography.caption,
-                    color = tokens.error,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(tokens.error.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                        .border(1.dp, tokens.error.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                        .padding(8.dp),
+                PluginCalloutBanner(
+                    text = deadlineWarning,
+                    tone = if (item.dueAtMillis != null && item.dueAtMillis < now) {
+                        PluginBadgeTone.DANGER
+                    } else {
+                        PluginBadgeTone.URGENT
+                    },
                 )
             }
 
@@ -1777,79 +2006,91 @@ private fun SubmitReportOverlay(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(onClick = onPickFile, enabled = !submitting) {
-                    Text(if (selectedFile == null) "选择本地文件" else "重新选择文件")
-                }
-                Column(modifier = Modifier.weight(1f)) {
+                PluginButton(
+                    text = if (selectedFile == null) "选择本地文件" else "重新选择文件",
+                    onClick = onPickFile,
+                    variant = PluginButtonVariant.OUTLINE,
+                    enabled = !submitting,
+                    height = 32.dp,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     if (selectedFile != null) {
                         Text(
-                            "${selectedFile.name}（${SafeFileSupport.formatByteSize(selectedFile.length())}）",
-                            style = MaterialTheme.typography.body2,
-                            fontWeight = FontWeight.Medium,
+                            text = "${selectedFile.name}（${SafeFileSupport.formatByteSize(selectedFile.length())}）",
+                            style = tnumTextStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = t.textPrimary,
+                            ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            selectedFile.absolutePath,
-                            style = MaterialTheme.typography.caption,
-                            color = tokens.muted,
+                            text = selectedFile.absolutePath,
+                            fontSize = 11.sp,
+                            color = t.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     } else {
                         Text(
-                            "支持 PDF、Markdown、ZIP / TAR.GZ 等实验报告与归档文件（单文件上限 50 MB）",
-                            style = MaterialTheme.typography.caption,
-                            color = tokens.muted,
+                            text = "支持 PDF、Markdown、ZIP / TAR.GZ 等实验报告与归档文件（单文件上限 50 MB）",
+                            style = tnumTextStyle(fontSize = 12.sp, color = t.textMuted),
                         )
                     }
                 }
             }
 
             if (!validationError.isNullOrBlank()) {
-                Text(validationError, style = MaterialTheme.typography.caption, color = tokens.error)
+                Text(validationError, fontSize = 12.sp, color = t.dangerText)
             }
 
-            OutlinedTextField(
+            PluginTextField(
                 value = note,
                 onValueChange = onNoteChanged,
-                label = { Text("提交备注（可选）") },
-                singleLine = true,
+                label = "提交备注（可选）",
+                placeholder = "可填写本次实验报告补充说明",
                 enabled = !submitting,
+                height = 36.dp,
                 visualTransformation = VisualTransformation.None,
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            PluginAsyncProgressLine(busy = submitting)
             if (submitting) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text("正在上传提交实验报告，请稍候…", style = MaterialTheme.typography.caption, color = tokens.muted)
+                Text("正在上传提交实验报告，请稍候…", fontSize = 12.sp, color = t.textSecondary)
             }
 
             if (receipt != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.success.copy(alpha = 0.10f), RoundedCornerShape(6.dp))
-                        .border(1.dp, tokens.success.copy(alpha = 0.40f), RoundedCornerShape(6.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                        .background(t.successBg, RoundedCornerShape(8.dp))
+                        .border(1.dp, t.successText.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        "提交成功回执",
-                        style = MaterialTheme.typography.subtitle2,
+                        text = "提交成功回执",
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = tokens.success,
+                        color = t.successText,
                     )
-                    Text("提交编号：#${receipt.submissionId}", style = MaterialTheme.typography.body2)
-                    Text("服务端时间：${formatDateTime(receipt.submittedAtMillis)}", style = MaterialTheme.typography.body2)
-                    Text("提交状态：${receipt.status}", style = MaterialTheme.typography.body2)
                     Text(
-                        "文件：${receipt.fileName}（${SafeFileSupport.formatByteSize(receipt.fileSizeBytes)}）",
-                        style = MaterialTheme.typography.caption,
-                        color = tokens.muted,
+                        text = "提交编号：#${receipt.submissionId}",
+                        style = tnumTextStyle(fontSize = 12.sp, color = t.textPrimary),
+                    )
+                    Text(
+                        text = "服务端时间：${formatDateTime(receipt.submittedAtMillis)}",
+                        style = tnumTextStyle(fontSize = 12.sp, color = t.textPrimary),
+                    )
+                    Text("提交状态：${receipt.status}", fontSize = 12.sp, color = t.textPrimary)
+                    Text(
+                        text = "文件：${receipt.fileName}（${SafeFileSupport.formatByteSize(receipt.fileSizeBytes)}）",
+                        style = tnumTextStyle(fontSize = 11.sp, color = t.textSecondary),
                     )
                     receipt.message?.let {
-                        Text("说明：$it", style = MaterialTheme.typography.caption, color = tokens.muted)
+                        Text("说明：$it", fontSize = 11.sp, color = t.textSecondary)
                     }
                 }
             }
@@ -1858,20 +2099,23 @@ private fun SubmitReportOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(tokens.error.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                        .border(1.dp, tokens.error.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .background(t.dangerBg, RoundedCornerShape(8.dp))
+                        .border(1.dp, t.dangerText.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        "提交失败：${submitError.message}",
-                        style = MaterialTheme.typography.body2,
-                        color = tokens.error,
+                        text = "提交失败：${submitError.message}",
+                        fontSize = 12.sp,
+                        color = t.dangerText,
                     )
                     if (submitError.requiresReauth) {
-                        OutlinedButton(onClick = onReauthRequested) {
-                            Text("前往重新连接 ${item.platform.displayName}")
-                        }
+                        PluginButton(
+                            text = "前往重新连接 ${item.platform.displayName}",
+                            onClick = onReauthRequested,
+                            variant = PluginButtonVariant.DANGER_OUTLINE,
+                            height = 30.dp,
+                        )
                     }
                 }
             }
@@ -1881,129 +2125,44 @@ private fun SubmitReportOverlay(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss, enabled = !submitting) {
-                    Text(if (receipt != null) "完成" else "取消")
-                }
+                PluginButton(
+                    text = if (receipt != null) "完成" else "取消",
+                    onClick = onDismiss,
+                    variant = PluginButtonVariant.GHOST,
+                    enabled = !submitting,
+                    height = 32.dp,
+                )
                 Spacer(Modifier.width(8.dp))
-                Button(
+                PluginButton(
+                    text = if (submitError != null) "重试提交" else "确认提交实验报告",
                     onClick = onConfirmSubmit,
+                    variant = PluginButtonVariant.PRIMARY,
                     enabled = !submitting && selectedFile != null && validationError == null,
-                ) {
-                    Text(if (submitError != null) "重试提交" else "确认提交实验报告")
-                }
+                    height = 32.dp,
+                )
             }
         }
     }
 }
 
-@Composable
-private fun WorkspaceTabChip(
-    label: String,
-    selected: Boolean,
-    tokens: HomeworkVisualTokens,
-    onClick: () -> Unit,
-) {
-    val bg = if (selected) tokens.primary else Color.Transparent
-    val fg = if (selected) Color.White else MaterialTheme.colors.onSurface
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(bg, RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.caption,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-        )
-    }
+private fun statusBadgeToneFor(item: HomeworkItem, nowMillis: Long): PluginBadgeTone = when {
+    item.isLateSubmitted() -> PluginBadgeTone.WARNING
+    item.submitted -> PluginBadgeTone.SUCCESS
+    item.isOverdueUnsubmitted(nowMillis) -> PluginBadgeTone.DANGER
+    item.dueAtMillis != null && item.dueAtMillis - nowMillis <= TWENTY_FOUR_HOURS_MILLIS -> PluginBadgeTone.URGENT
+    else -> PluginBadgeTone.INFO
 }
 
-@Composable
-internal fun FilterChipButton(
-    label: String,
-    selected: Boolean,
-    tokens: HomeworkVisualTokens,
-    onClick: () -> Unit,
-) {
-    val bg = if (selected) tokens.primary.copy(alpha = 0.13f) else Color.Transparent
-    val border = if (selected) tokens.primary else tokens.border
-    val fg = if (selected) tokens.primary else MaterialTheme.colors.onSurface
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(bg, RoundedCornerShape(6.dp))
-            .border(1.dp, border, RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.caption,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-internal fun StatusBadge(text: String, accent: Color) {
-    Box(
-        modifier = Modifier
-            .background(accent.copy(alpha = 0.13f), RoundedCornerShape(4.dp))
-            .border(0.5.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.Medium,
-            color = accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-internal fun EmptyBox(
-    title: String,
-    description: String,
-    tokens: HomeworkVisualTokens,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(10.dp))
-            .border(1.dp, tokens.border, RoundedCornerShape(10.dp))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(title, style = MaterialTheme.typography.subtitle1, fontWeight = FontWeight.SemiBold)
-        Text(description, style = MaterialTheme.typography.body2, color = tokens.muted)
-        if (actionLabel != null && onAction != null) {
-            OutlinedButton(onClick = onAction) { Text(actionLabel) }
-        }
-    }
-}
-
-private fun statusAccentFor(
+private fun statusAccentBarFor(
     item: HomeworkItem,
     nowMillis: Long,
-    tokens: HomeworkVisualTokens,
+    t: PluginUiTokens,
 ): Color = when {
-    item.isLateSubmitted() -> tokens.warning
-    item.submitted -> tokens.success
-    item.isOverdueUnsubmitted(nowMillis) -> tokens.error
-    item.dueAtMillis != null && item.dueAtMillis - nowMillis <= TWENTY_FOUR_HOURS_MILLIS -> tokens.urgent
-    else -> tokens.primary
+    item.isLateSubmitted() -> t.warningDot
+    item.submitted -> t.successDot
+    item.isOverdueUnsubmitted(nowMillis) -> t.dangerDot
+    item.dueAtMillis != null && item.dueAtMillis - nowMillis <= TWENTY_FOUR_HOURS_MILLIS -> t.urgentDot
+    else -> t.primary
 }
 
 private fun sortItemsForFilter(

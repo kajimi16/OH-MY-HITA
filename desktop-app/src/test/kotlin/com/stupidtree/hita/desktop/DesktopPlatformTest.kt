@@ -215,4 +215,28 @@ class DesktopPlatformTest {
         assertEquals(600, headless.height)
         assertTrue(headless.usedDefaultCenter)
     }
+
+    @Test
+    fun resolvesSemiboldAndMediumFontVariantsWhenPresent() {
+        val winDir = temp.newFolder("win-sb")
+        val winReg = File(winDir, "msyh.ttc").apply { writeText("stub-reg") }
+        val winSb = File(winDir, "msyhsb.ttc").apply { writeText("stub-sb") }
+        val winBd = File(winDir, "msyhbd.ttc").apply { writeText("stub-bd") }
+        val winResolved = resolveCjkFontFiles("Windows 11", emptyMap(), listOf(winDir), useSystemDirs = false)
+        assertEquals(CjkFontFiles(regular = winReg, bold = winBd, semibold = winSb), winResolved)
+
+        val macDir = temp.newFolder("mac-med")
+        val macReg = File(macDir, "PingFangSC-Regular.otf").apply { writeText("stub-reg") }
+        val macMed = File(macDir, "PingFangSC-Medium.otf").apply { writeText("stub-med") }
+        val macSb = File(macDir, "PingFangSC-Semibold.otf").apply { writeText("stub-sb") }
+        val macResolved = resolveCjkFontFiles("Darwin", emptyMap(), listOf(macDir), useSystemDirs = false)
+        assertEquals(CjkFontFiles(regular = macReg, bold = macSb, semibold = macMed), macResolved)
+
+        val linuxDir = temp.newFolder("linux-med")
+        val linuxReg = File(linuxDir, "NotoSansCJK-Regular.ttc").apply { writeText("stub-reg") }
+        val linuxMed = File(linuxDir, "NotoSansCJK-Medium.ttc").apply { writeText("stub-med") }
+        val linuxBd = File(linuxDir, "NotoSansCJK-Bold.ttc").apply { writeText("stub-bd") }
+        val linuxResolved = resolveCjkFontFiles("Linux", emptyMap(), listOf(linuxDir), useSystemDirs = false)
+        assertEquals(CjkFontFiles(regular = linuxReg, bold = linuxBd, semibold = linuxMed), linuxResolved)
+    }
 }
