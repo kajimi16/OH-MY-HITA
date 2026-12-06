@@ -100,6 +100,17 @@ class TodayAgendaAndV2HostTest {
                     status = DesktopAgendaStatus.DONE,
                 ),
             ),
+            ContributedAgendaItem(
+                pluginId = "com.example.grader",
+                providerId = "grader.ddl",
+                item = DesktopAgendaItem(
+                    id = "ddl-explicit-overdue",
+                    title = "显式逾期作业",
+                    dueMillis = millis(2026, 12, 4, 18, 0),
+                    sourceLabel = "Grader",
+                    status = DesktopAgendaStatus.OVERDUE,
+                ),
+            ),
         )
 
         val snapshot = buildTodayAgendaSnapshot(
@@ -124,16 +135,16 @@ class TodayAgendaAndV2HostTest {
         assertTrue(snapshot.highlight!!.isOngoing)
         assertEquals("操作系统", snapshot.highlight!!.title)
 
-        // 插件待办按截止时间升序，过期未完成自动标为 OVERDUE，已完成保持 DONE。
-        assertEquals(listOf("ddl-3", "ddl-1", "ddl-2"), snapshot.agendaEntries.map { it.item.id })
+        // 插件待办按截止时间升序；逾期未完成项（包括已过截止时间与显式 OVERDUE）不在今日日程展示，已完成保持 DONE。
+        assertEquals(listOf("ddl-3", "ddl-2"), snapshot.agendaEntries.map { it.item.id })
         assertEquals(
-            listOf(DesktopAgendaStatus.DONE, DesktopAgendaStatus.OVERDUE, DesktopAgendaStatus.PENDING),
+            listOf(DesktopAgendaStatus.DONE, DesktopAgendaStatus.PENDING),
             snapshot.agendaEntries.map { it.effectiveStatus },
         )
 
-        // 主视图优先级排序：已逾期 -> 24h 内紧急 -> 进行中 -> 待完成 -> 已完成。
+        // 主视图优先级排序：24h 内紧急 -> 进行中 -> 待完成 -> 已完成。
         val fullViewOrder = prioritizeAgendaForFullView(snapshot.agendaEntries, now)
-        assertEquals(listOf("ddl-1", "ddl-2", "ddl-3"), fullViewOrder.map { it.item.id })
+        assertEquals(listOf("ddl-2", "ddl-3"), fullViewOrder.map { it.item.id })
     }
 
     @Test
@@ -519,9 +530,10 @@ class TodayAgendaAndV2HostTest {
         )
 
         val snapshot = buildTodayAgendaSnapshot(bundle, "tt-fall", agenda, now, zone)
+        assertTrue(snapshot.agendaEntries.none { it.item.id == "ddl-overdue" })
         val urgentTop3 = selectCompactUrgentAgendaEntries(snapshot.agendaEntries, maxCount = 3)
         assertEquals(
-            listOf("ddl-overdue", "ddl-in-progress", "ddl-pending-soon"),
+            listOf("ddl-in-progress", "ddl-pending-soon", "ddl-pending-later"),
             urgentTop3.map { it.item.id },
         )
 

@@ -170,16 +170,17 @@ class HomeworkControllerAndCredentialStoreTest {
             controller.loginGeniusTaSync("demo_user", "demo_pass")
 
             val agenda = controller.agendaItems(now)
-            // 仅包含未提交且带截止时间的 3 项，按 dueMillis 排序：203(逾期) -> gta-hw-1 -> 202
+            // 仅包含未逾期且待提交并带有截止时间的 2 项（逾期未提交的 203 不推送到今日日程），按 dueMillis 排序：gta-hw-1 -> 202
             assertEquals(
-                listOf("homework.grader.203", "homework.geniusta.gta-hw-1", "homework.grader.202"),
+                listOf("homework.geniusta.gta-hw-1", "homework.grader.202"),
                 agenda.map { it.id },
             )
-            assertEquals(DesktopAgendaStatus.OVERDUE, agenda[0].status)
-            assertEquals("Grader", agenda[0].sourceLabel)
+            assertEquals(DesktopAgendaStatus.PENDING, agenda[0].status)
+            assertEquals("GeniusTA", agenda[0].sourceLabel)
             assertEquals(DesktopAgendaStatus.PENDING, agenda[1].status)
-            assertEquals("GeniusTA", agenda[1].sourceLabel)
-            assertEquals(DesktopAgendaStatus.PENDING, agenda[2].status)
+            assertEquals("Grader", agenda[1].sourceLabel)
+            assertEquals(2, controller.currentState().agendaCandidateCount(now))
+            assertEquals(1, controller.currentState().overdueUnsubmittedCount(now))
             assertTrue(agendaChangeCount.get() >= 2)
 
             // 提交 202 实验报告后，立刻从今日日程 DDL 消失
@@ -190,7 +191,7 @@ class HomeworkControllerAndCredentialStoreTest {
             assertEquals("2", receipt.submissionId)
             assertTrue(agendaChangeCount.get() > prevChanges)
             assertEquals(
-                listOf("homework.grader.203", "homework.geniusta.gta-hw-1"),
+                listOf("homework.geniusta.gta-hw-1"),
                 controller.agendaItems(now).map { it.id },
             )
 

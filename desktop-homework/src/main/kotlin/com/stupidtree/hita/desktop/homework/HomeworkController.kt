@@ -87,7 +87,8 @@ data class HomeworkUiState(
 
     fun onTimeSubmittedCount(): Int = items.count { it.published && it.submitted && !it.isLateSubmitted() }
 
-    fun agendaCandidateCount(): Int = items.count { it.published && !it.submitted && it.dueAtMillis != null }
+    fun agendaCandidateCount(nowMillis: Long = System.currentTimeMillis()): Int =
+        items.count { it.published && it.isPendingUpcoming(nowMillis) && it.dueAtMillis != null }
 }
 
 /**
@@ -149,21 +150,16 @@ class HomeworkController(
     }
 
     /**
-     * 为宿主「今日日程」生成全部未完成且含截止时间的作业 / 实验 DDL 条目。
+     * 为宿主「今日日程」生成尚未截止且未完成的作业 / 实验 DDL 条目（不包含已逾期未提交项）。
      */
     fun agendaItems(nowMillis: Long = clock()): List<DesktopAgendaItem> {
         if (shutdownFlag.get()) return emptyList()
         val allItems = stateRef.get().items
         return allItems
             .asSequence()
-            .filter { it.published && !it.submitted && it.dueAtMillis != null }
+            .filter { it.published && it.isPendingUpcoming(nowMillis) && it.dueAtMillis != null }
             .map { item ->
                 val dueMillis = item.dueAtMillis!!
-                val status = when {
-                    item.submissionStatus == HomeworkSubmissionStatus.CLOSED_UNSUBMITTED -> DesktopAgendaStatus.OVERDUE
-                    dueMillis < nowMillis -> DesktopAgendaStatus.OVERDUE
-                    else -> DesktopAgendaStatus.PENDING
-                }
                 val subtitle = buildString {
                     append(item.courseTitle)
                     append(" · ")
@@ -175,7 +171,7 @@ class HomeworkController(
                     subtitle = subtitle,
                     dueMillis = dueMillis,
                     sourceLabel = item.platform.displayName,
-                    status = status,
+                    status = DesktopAgendaStatus.PENDING,
                     actionUrl = item.webUrl,
                 )
             }
