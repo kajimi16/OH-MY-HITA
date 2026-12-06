@@ -74,6 +74,9 @@ data class DesktopConfig(
     val writeActionsConsentVersion: Int = 0,
     val pinnedPanelIds: List<String> = emptyList(),
     val recentPanelIds: List<String> = emptyList(),
+    val userNickname: String = "",
+    val userBio: String = "",
+    val avatarUpdatedAtMillis: Long = 0L,
 ) {
     /** 将宽高、窗口坐标、Tab、提醒提前量、市场索引地址与快捷键绑定约束到安全区间，防止异常/手改配置导致窗口不可见或越界。 */
     fun normalized(): DesktopConfig {
@@ -102,6 +105,9 @@ data class DesktopConfig(
             writeActionsConsentVersion = writeActionsConsentVersion.coerceAtLeast(0),
             pinnedPanelIds = normalizePanelIds(pinnedPanelIds, MAX_PINNED_PANEL_IDS),
             recentPanelIds = normalizePanelIds(recentPanelIds, MAX_RECENT_PANEL_IDS),
+            userNickname = normalizeProfileText(userNickname, MAX_USER_NICKNAME_LENGTH),
+            userBio = normalizeProfileText(userBio, MAX_USER_BIO_LENGTH),
+            avatarUpdatedAtMillis = avatarUpdatedAtMillis.coerceAtLeast(0L),
         )
     }
 
@@ -119,6 +125,8 @@ data class DesktopConfig(
         const val MAX_PANEL_ID_LENGTH = 128
         const val MAX_PINNED_PANEL_IDS = 8
         const val MAX_RECENT_PANEL_IDS = 5
+        const val MAX_USER_NICKNAME_LENGTH = 32
+        const val MAX_USER_BIO_LENGTH = 80
 
         const val DEFAULT_REMINDER_LEAD_MINUTES = 10
         val REMINDER_LEAD_OPTIONS = listOf(1, 5, 10, 15, 20, 30)
@@ -174,6 +182,16 @@ data class DesktopConfig(
                 }
             }
             return result
+        }
+
+        fun normalizeProfileText(raw: String?, maxLength: Int): String {
+            if (raw.isNullOrEmpty() || maxLength <= 0) return ""
+            val cleaned = buildString(raw.length) {
+                for (ch in raw) {
+                    if (!ch.isISOControl()) append(ch)
+                }
+            }.trim()
+            return if (cleaned.length <= maxLength) cleaned else cleaned.take(maxLength).trimEnd()
         }
 
         private fun normalizeDimension(value: Int, defaultValue: Int, min: Int, max: Int): Int {
@@ -258,6 +276,9 @@ class DesktopConfigStore(private val configPath: Path) {
             writeActionsConsentVersion = parsed.writeActionsConsentVersion ?: 0,
             pinnedPanelIds = DesktopConfig.normalizePanelIds(parsed.pinnedPanelIds, DesktopConfig.MAX_PINNED_PANEL_IDS),
             recentPanelIds = DesktopConfig.normalizePanelIds(parsed.recentPanelIds, DesktopConfig.MAX_RECENT_PANEL_IDS),
+            userNickname = parsed.userNickname.orEmpty(),
+            userBio = parsed.userBio.orEmpty(),
+            avatarUpdatedAtMillis = parsed.avatarUpdatedAtMillis ?: 0L,
         ).normalized()
         return DesktopConfigLoadResult(config)
     }
@@ -292,6 +313,9 @@ class DesktopConfigStore(private val configPath: Path) {
                 writeActionsConsentVersion = normalized.writeActionsConsentVersion,
                 pinnedPanelIds = normalized.pinnedPanelIds.takeIf { it.isNotEmpty() },
                 recentPanelIds = normalized.recentPanelIds.takeIf { it.isNotEmpty() },
+                userNickname = normalized.userNickname.takeIf { it.isNotEmpty() },
+                userBio = normalized.userBio.takeIf { it.isNotEmpty() },
+                avatarUpdatedAtMillis = normalized.avatarUpdatedAtMillis.takeIf { it > 0L },
             )
             Files.writeString(temp, gson.toJson(wire), Charsets.UTF_8)
             try {
@@ -342,5 +366,8 @@ class DesktopConfigStore(private val configPath: Path) {
         val writeActionsConsentVersion: Int? = null,
         val pinnedPanelIds: List<String?>? = null,
         val recentPanelIds: List<String?>? = null,
+        val userNickname: String? = null,
+        val userBio: String? = null,
+        val avatarUpdatedAtMillis: Long? = null,
     )
 }

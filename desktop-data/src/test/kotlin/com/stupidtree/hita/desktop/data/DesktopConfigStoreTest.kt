@@ -430,4 +430,43 @@ class DesktopConfigStoreTest {
         DesktopConfigStore(roundTripPath).save(cfg)
         assertEquals(cfg, DesktopConfigStore(roundTripPath).load())
     }
+
+    @Test
+    fun profileFieldsRoundTripAreSanitizedAndStayBackwardsCompatible() {
+        val legacyPath = temp.root.toPath().resolve("legacy-profile.json")
+        Files.writeString(legacyPath, """{"themeMode":"dark"}""")
+        val legacy = DesktopConfigStore(legacyPath).load()
+        assertEquals("", legacy.userNickname)
+        assertEquals("", legacy.userBio)
+        assertEquals(0L, legacy.avatarUpdatedAtMillis)
+
+        val dirtyPath = temp.root.toPath().resolve("dirty-profile.json")
+        val longNickname = "  演示昵称\n\u0000" + "A".repeat(40) + "  "
+        val longBio = "\t计算机学院\r\n" + "B".repeat(100) + " "
+        val sanitizedConfig = DesktopConfig(
+            userNickname = longNickname,
+            userBio = longBio,
+            avatarUpdatedAtMillis = -42L,
+        ).normalized()
+        assertEquals(DesktopConfig.MAX_USER_NICKNAME_LENGTH, sanitizedConfig.userNickname.length)
+        assertFalse(sanitizedConfig.userNickname.any { it.isISOControl() })
+        assertTrue(sanitizedConfig.userNickname.startsWith("演示昵称AAAA"))
+        assertEquals(DesktopConfig.MAX_USER_BIO_LENGTH, sanitizedConfig.userBio.length)
+        assertFalse(sanitizedConfig.userBio.any { it.isISOControl() })
+        assertTrue(sanitizedConfig.userBio.startsWith("计算机学院BBBB"))
+        assertEquals(0L, sanitizedConfig.avatarUpdatedAtMillis)
+
+        DesktopConfigStore(dirtyPath).save(sanitizedConfig)
+        val reloadedSanitized = DesktopConfigStore(dirtyPath).load()
+        assertEquals(sanitizedConfig, reloadedSanitized)
+
+        val roundTripPath = temp.root.toPath().resolve("profile.json")
+        val expected = DesktopConfig(
+            userNickname = "小哈同学",
+            userBio = "2024级 · 计算机学院",
+            avatarUpdatedAtMillis = 1_760_000_123_456L,
+        )
+        DesktopConfigStore(roundTripPath).save(expected)
+        assertEquals(expected, DesktopConfigStore(roundTripPath).load())
+    }
 }

@@ -86,6 +86,7 @@ import kotlinx.coroutines.withContext
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import javax.swing.SwingUtilities
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -107,6 +108,7 @@ private sealed class ShellNavTarget {
     data object Today : ShellNavTarget()
     data object Timetable : ShellNavTarget()
     data object Plugins : ShellNavTarget()
+    data object Account : ShellNavTarget()
     data class PluginPanel(val panel: RegisteredDesktopPanel) : ShellNavTarget()
 }
 
@@ -167,6 +169,8 @@ internal fun Shell(
     recentPanelIds: List<String> = emptyList(),
     onPinnedPanelIdsChanged: (List<String>) -> Unit = {},
     onRecentPanelIdsChanged: (List<String>) -> Unit = {},
+    accountController: DesktopAccountController? = null,
+    onSetPinnedPanels: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val palette = DesktopDesign.palette
@@ -174,6 +178,8 @@ internal fun Shell(
     var showSettings by remember { mutableStateOf(false) }
     var settingsSection by remember { mutableStateOf(DesktopSettingsSection.GENERAL) }
     var showQuickJump by remember { mutableStateOf(false) }
+    var showManagePinnedDialog by remember { mutableStateOf(false) }
+    var showAccountPage by remember { mutableStateOf(false) }
     var sidebarCollapsedManual by remember { mutableStateOf(false) }
     var previousNavTarget by remember { mutableStateOf<ShellNavTarget>(ShellNavTarget.Plugins) }
     var installing by remember { mutableStateOf(false) }
@@ -185,7 +191,24 @@ internal fun Shell(
     val contributedAgenda = remember(revision, agendaRevision) { host.agendaItems() }
     val activePanel = pluginPanels.firstOrNull { it.entry.id == selectedPanelId }
     var clockMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    var accountUiState by remember(accountController) {
+        mutableStateOf(accountController?.currentState() ?: DesktopAccountUiState())
+    }
     val scope = rememberCoroutineScope()
+
+    if (accountController != null) {
+        DisposableEffect(accountController) {
+            accountUiState = accountController.currentState()
+            val unsubscribe = accountController.addListener { updated ->
+                if (SwingUtilities.isEventDispatchThread()) {
+                    accountUiState = updated
+                } else {
+                    SwingUtilities.invokeLater { accountUiState = updated }
+                }
+            }
+            onDispose { unsubscribe() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -195,9 +218,16 @@ internal fun Shell(
     }
 
     LaunchedEffect(selectedPanelId, pluginPanels) {
+        if (selectedPanelId != null) {
+            showAccountPage = false
+        }
         if (selectedPanelId != null && activePanel == null) {
             onPanelSelected(null)
         }
+    }
+
+    LaunchedEffect(tab) {
+        showAccountPage = false
     }
 
     LaunchedEffect(shortcutEvent) {
@@ -210,32 +240,68 @@ internal fun Shell(
 
     val activeTarget: ShellNavTarget = when {
         activePanel != null -> ShellNavTarget.PluginPanel(activePanel)
+        showAccountPage -> ShellNavTarget.Account
         tab == DesktopConfig.TAB_TODAY -> ShellNavTarget.Today
         tab == DesktopConfig.TAB_TIMETABLE -> ShellNavTarget.Timetable
         else -> ShellNavTarget.Plugins
     }
 
     LaunchedEffect(activeTarget) {
-        if (activeTarget !is ShellNavTarget.PluginPanel) {
+        if (activeTarget !is ShellNavTarget.PluginPanel && activeTarget !is ShellNavTarget.Account) {
             previousNavTarget = activeTarget
         }
     }
 
     fun openPanel(panelId: String, source: ShellNavTarget = activeTarget) {
-        if (source !is ShellNavTarget.PluginPanel) {
+        if (source !is ShellNavTarget.PluginPanel && source !is ShellNavTarget.Account) {
             previousNavTarget = source
         }
+        showAccountPage = false
         onRecentPanelIdsChanged(recordRecentPanelId(recentPanelIds, panelId))
         onPanelSelected(panelId)
     }
 
-    fun togglePinPanel(panelId: String) {
-        val next = if (panelId in pinnedPanelIds) {
-            pinnedPanelIds.filterNot { it == panelId }
-        } else {
-            (listOf(panelId) + pinnedPanelIds).take(DesktopConfig.MAX_PINNED_PANEL_IDS)
+    fun openAccountPage(source: ShellNavTarget = activeTarget) {
+        if (source !is ShellNavTarget.PluginPanel && source !is ShellNavTarget.Account) {
+            previousNavTarget = source
         }
-        onPinnedPanelIdsChanged(next)
+        onPanelSelected(null)
+        showAccountPage = true
+    }
+
+    fun setPinnedPanels(next: List<String>) {
+        val normalized = DesktopConfig.normalizePanelIds(next, DesktopConfig.MAX_PINNED_PANEL_IDS)
+        onSetPinnedPanels(normalized)
+        onPinnedPanelIdsChanged(normalized)
+    }
+
+    fun togglePinPanel(panelId: String) {
+        if (panelId in pinnedPanelIds) {
+            setPinnedPanels(pinnedPanelIds.filterNot { it == panelId })
+        } else {
+            if (pinnedPanelIds.size >= DesktopConfig.MAX_PINNED_PANEL_IDS) {
+                scope.launch {
+                    snackbar.showSnackbar("最多置顶 ${DesktopConfig.MAX_PINNED_PANEL_IDS} 个常用扩展，可在「管理置顶」中调整")
+                }
+                return
+            }
+            setPinnedPanels(pinnedPanelIds + panelId)
+        }
+    }
+
+    fun movePinnedPanel(panelId: String, delta: Int) {
+        val visibleIds = pinnedPanelIds.filter { id -> pluginPanels.any { it.entry.id == id } }
+        val idx = visibleIds.indexOf(panelId)
+        val targetIdx = idx + delta
+        if (idx < 0 || targetIdx !in visibleIds.indices) return
+        val updated = pinnedPanelIds.toMutableList()
+        val posA = updated.indexOf(visibleIds[idx])
+        val posB = updated.indexOf(visibleIds[targetIdx])
+        if (posA >= 0 && posB >= 0) {
+            updated[posA] = visibleIds[targetIdx]
+            updated[posB] = visibleIds[idx]
+            setPinnedPanels(updated)
+        }
     }
 
     fun installFrom(file: File) {
@@ -353,26 +419,32 @@ internal fun Shell(
                 installedCount = installed.size,
                 pluginPanels = pluginPanels,
                 pinnedPanelIds = pinnedPanelIds,
-                recentPanelIds = recentPanelIds,
+                accountState = accountUiState,
                 themeMode = themeMode,
                 alwaysOnTop = alwaysOnTop,
                 shortcutBindings = shortcutBindings,
                 onToggleCollapse = { sidebarCollapsedManual = !sidebarCollapsedManual },
                 onOpenQuickJump = { showQuickJump = true },
                 onSelectToday = {
+                    showAccountPage = false
                     onPanelSelected(null)
                     onTabSelected(DesktopConfig.TAB_TODAY)
                 },
                 onSelectTimetable = {
+                    showAccountPage = false
                     onPanelSelected(null)
                     onTabSelected(DesktopConfig.TAB_TIMETABLE)
                 },
                 onSelectPlugins = {
+                    showAccountPage = false
                     onPanelSelected(null)
                     onTabSelected(DesktopConfig.TAB_PLUGINS)
                 },
                 onSelectPanel = { panelId -> openPanel(panelId) },
                 onTogglePinPanel = { panelId -> togglePinPanel(panelId) },
+                onMovePinnedPanel = { panelId, delta -> movePinnedPanel(panelId, delta) },
+                onOpenManagePinned = { showManagePinnedDialog = true },
+                onSelectAccount = { openAccountPage() },
                 onToggleTheme = {
                     onThemeModeChanged(if (themeMode.isDark) DesktopThemeMode.LIGHT else DesktopThemeMode.DARK)
                 },
@@ -491,6 +563,113 @@ internal fun Shell(
                                 )
                             }
                         }
+                        activeTarget is ShellNavTarget.Account -> {
+                            val backLabel: String
+                            val backTab: Int
+                            when (previousNavTarget) {
+                                is ShellNavTarget.Today -> {
+                                    backLabel = "返回今日日程"
+                                    backTab = DesktopConfig.TAB_TODAY
+                                }
+                                is ShellNavTarget.Timetable -> {
+                                    backLabel = "返回学期课表"
+                                    backTab = DesktopConfig.TAB_TIMETABLE
+                                }
+                                else -> {
+                                    backLabel = "返回插件中心"
+                                    backTab = DesktopConfig.TAB_PLUGINS
+                                }
+                            }
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(46.dp)
+                                        .padding(horizontal = 18.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    DesktopIconButton(
+                                        icon = DesktopIcons.ArrowLeft,
+                                        contentDescription = backLabel,
+                                        size = 28.dp,
+                                        onClick = {
+                                            showAccountPage = false
+                                            onPanelSelected(null)
+                                            onTabSelected(backTab)
+                                        },
+                                    )
+                                    Text(
+                                        text = "账号中心",
+                                        fontSize = 13.sp,
+                                        color = palette.textMuted,
+                                    )
+                                    Text(
+                                        text = "/",
+                                        fontSize = 13.sp,
+                                        color = palette.textMuted,
+                                    )
+                                    DesktopUserAvatar(
+                                        avatar = accountUiState.avatarData,
+                                        displayName = accountUiState.effectiveDisplayName(),
+                                        connected = accountUiState.loggedIn && !accountUiState.sessionExpired,
+                                        size = 24.dp,
+                                        showStatusDot = false,
+                                    )
+                                    Text(
+                                        text = "校园账号与个人资料",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    DesktopGhostButton(
+                                        text = backLabel,
+                                        onClick = {
+                                            showAccountPage = false
+                                            onPanelSelected(null)
+                                            onTabSelected(backTab)
+                                        },
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(palette.border),
+                                )
+                                if (accountController != null) {
+                                    DesktopAccountView(
+                                        controller = accountController,
+                                        installedPlugins = installed,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 24.dp, vertical = 18.dp),
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 24.dp, vertical = 18.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        DesktopEmptyState(
+                                            icon = DesktopIcons.User,
+                                            title = "校园账号与个人资料",
+                                            subtitle = "当前预览模式未挂载账号控制器。",
+                                            actionLabel = backLabel,
+                                            onAction = {
+                                                showAccountPage = false
+                                                onPanelSelected(null)
+                                                onTabSelected(backTab)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         tab == DesktopConfig.TAB_TODAY -> Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -604,7 +783,16 @@ internal fun Shell(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val dotColor = if (nextCourse != null || activePanel != null) palette.successDot else palette.textMuted
+                    val accountConnected = accountUiState.loggedIn && !accountUiState.sessionExpired
+                    val dotColor = if (
+                        nextCourse != null ||
+                        activePanel != null ||
+                        (activeTarget is ShellNavTarget.Account && accountConnected)
+                    ) {
+                        palette.successDot
+                    } else {
+                        palette.textMuted
+                    }
                     Box(
                         modifier = Modifier
                             .size(6.dp)
@@ -616,6 +804,11 @@ internal fun Shell(
                                 "扩展面板 · ${activePanel.entry.title}"
                             } else {
                                 "${activePanel.pluginName} · ${activePanel.entry.title}"
+                            }
+                            activeTarget is ShellNavTarget.Account -> if (accountConnected) {
+                                "校园账号 · ${accountUiState.effectiveDisplayName()} · 已连接全局教务"
+                            } else {
+                                "校园账号与个人资料 · 未登录"
                             }
                             tab == DesktopConfig.TAB_TIMETABLE || tab == DesktopConfig.TAB_TODAY ->
                                 nextCourse?.let { "下节课：$it" } ?: "暂无即将开始的课程"
@@ -668,18 +861,25 @@ internal fun Shell(
             onDismiss = { showQuickJump = false },
             onSelectToday = {
                 showQuickJump = false
+                showAccountPage = false
                 onPanelSelected(null)
                 onTabSelected(DesktopConfig.TAB_TODAY)
             },
             onSelectTimetable = {
                 showQuickJump = false
+                showAccountPage = false
                 onPanelSelected(null)
                 onTabSelected(DesktopConfig.TAB_TIMETABLE)
             },
             onSelectPlugins = {
                 showQuickJump = false
+                showAccountPage = false
                 onPanelSelected(null)
                 onTabSelected(DesktopConfig.TAB_PLUGINS)
+            },
+            onSelectAccount = {
+                showQuickJump = false
+                openAccountPage()
             },
             onSelectSettings = {
                 showQuickJump = false
@@ -690,6 +890,19 @@ internal fun Shell(
                 showQuickJump = false
                 openPanel(panelId)
             },
+        )
+    }
+
+    if (showManagePinnedDialog) {
+        ManagePinnedPanelsDialog(
+            pluginPanels = pluginPanels,
+            pinnedPanelIds = pinnedPanelIds,
+            maxPinned = DesktopConfig.MAX_PINNED_PANEL_IDS,
+            onSave = { nextPinned ->
+                setPinnedPanels(nextPinned)
+                showManagePinnedDialog = false
+            },
+            onDismiss = { showManagePinnedDialog = false },
         )
     }
 
@@ -745,7 +958,7 @@ private fun DesktopSidebar(
     installedCount: Int,
     pluginPanels: List<RegisteredDesktopPanel>,
     pinnedPanelIds: List<String>,
-    recentPanelIds: List<String>,
+    accountState: DesktopAccountUiState,
     themeMode: DesktopThemeMode,
     alwaysOnTop: Boolean,
     shortcutBindings: DesktopShortcutBindings,
@@ -756,6 +969,9 @@ private fun DesktopSidebar(
     onSelectPlugins: () -> Unit,
     onSelectPanel: (String) -> Unit,
     onTogglePinPanel: (String) -> Unit,
+    onMovePinnedPanel: (String, Int) -> Unit,
+    onOpenManagePinned: () -> Unit,
+    onSelectAccount: () -> Unit,
     onToggleTheme: () -> Unit,
     onToggleAlwaysOnTop: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -765,19 +981,11 @@ private fun DesktopSidebar(
     val pinnedPanels = remember(pluginPanels, pinnedPanelIds) {
         pinnedPanelIds.mapNotNull { id -> pluginPanels.firstOrNull { it.entry.id == id } }
     }
-    val recentPanels = remember(pluginPanels, pinnedPanelIds, recentPanelIds) {
-        recentPanelIds.mapNotNull { id ->
-            pluginPanels.firstOrNull { it.entry.id == id && it.entry.id !in pinnedPanelIds }
-        }.take(DesktopConfig.MAX_RECENT_PANEL_IDS)
+    val pinnedSet = remember(pinnedPanels) { pinnedPanels.map { it.entry.id }.toSet() }
+    val unpinnedPanels = remember(pluginPanels, pinnedSet) {
+        pluginPanels.filterNot { it.entry.id in pinnedSet }
     }
-    val quickPanels = remember(pinnedPanels, recentPanels) { pinnedPanels + recentPanels }
-    val quickIds = remember(quickPanels) { quickPanels.map { it.entry.id }.toSet() }
-    val remainingPanels = remember(pluginPanels, quickIds) {
-        pluginPanels.filterNot { it.entry.id in quickIds }
-    }
-    var allExpanded by remember(pluginPanels.size, quickPanels.isEmpty()) {
-        mutableStateOf(pluginPanels.size <= 5 || quickPanels.isEmpty())
-    }
+    var allExpanded by remember { mutableStateOf(true) }
 
     Column(
         modifier = Modifier
@@ -919,25 +1127,70 @@ private fun DesktopSidebar(
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                if (quickPanels.isNotEmpty()) {
+                if (pinnedPanels.isNotEmpty()) {
                     if (!collapsed) {
-                        SidebarSectionTitle("置顶 / 常用面板")
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "已置顶",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.textMuted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "管理",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = palette.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .clickable(onClick = onOpenManagePinned)
+                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                            )
+                        }
                     }
-                    quickPanels.forEach { panel ->
+                    pinnedPanels.forEachIndexed { index, panel ->
                         val isSelected = activeTarget is ShellNavTarget.PluginPanel &&
                             activeTarget.panel.entry.id == panel.entry.id
                         SidebarPluginPanelItem(
                             panel = panel,
                             selected = isSelected,
-                            pinned = panel.entry.id in pinnedPanelIds,
+                            pinned = true,
                             collapsed = collapsed,
+                            canMoveUp = index > 0,
+                            canMoveDown = index < pinnedPanels.lastIndex,
                             onClick = { onSelectPanel(panel.entry.id) },
                             onTogglePin = { onTogglePinPanel(panel.entry.id) },
+                            onMoveUp = { onMovePinnedPanel(panel.entry.id, -1) },
+                            onMoveDown = { onMovePinnedPanel(panel.entry.id, 1) },
+                            onManagePinned = onOpenManagePinned,
+                        )
+                    }
+                } else if (!collapsed) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(7.dp))
+                            .clickable(onClick = onOpenManagePinned)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "暂无置顶 · 点击「管理置顶」添加常用扩展",
+                            fontSize = 10.5.sp,
+                            color = palette.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                if (remainingPanels.isNotEmpty()) {
-                    if (quickPanels.isNotEmpty()) {
+                if (unpinnedPanels.isNotEmpty()) {
+                    if (pinnedPanels.isNotEmpty() || !collapsed) {
                         Spacer(Modifier.height(4.dp))
                     }
                     if (!collapsed) {
@@ -951,7 +1204,7 @@ private fun DesktopSidebar(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Text(
-                                text = "全部扩展 (${pluginPanels.size})",
+                                text = "全部扩展 (${unpinnedPanels.size})",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 style = TabularNumeralStyle,
@@ -967,7 +1220,7 @@ private fun DesktopSidebar(
                         }
                     }
                     if (collapsed || allExpanded) {
-                        remainingPanels.forEach { panel ->
+                        unpinnedPanels.forEach { panel ->
                             val isSelected = activeTarget is ShellNavTarget.PluginPanel &&
                                 activeTarget.panel.entry.id == panel.entry.id
                             SidebarPluginPanelItem(
@@ -977,6 +1230,7 @@ private fun DesktopSidebar(
                                 collapsed = collapsed,
                                 onClick = { onSelectPanel(panel.entry.id) },
                                 onTogglePin = { onTogglePinPanel(panel.entry.id) },
+                                onManagePinned = onOpenManagePinned,
                             )
                         }
                     }
@@ -984,6 +1238,19 @@ private fun DesktopSidebar(
             }
         } else {
             Spacer(Modifier.weight(1f))
+        }
+
+        // 校园账号与头像入口（位于底部工具区分割线上方）
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = if (collapsed) Alignment.Center else Alignment.CenterStart,
+        ) {
+            SidebarUserProfileCard(
+                accountState = accountState,
+                collapsed = collapsed,
+                selected = activeTarget is ShellNavTarget.Account,
+                onClick = onSelectAccount,
+            )
         }
 
         // 底部工具操作区
@@ -1139,8 +1406,13 @@ private fun SidebarPluginPanelItem(
     selected: Boolean,
     pinned: Boolean,
     collapsed: Boolean,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
     onClick: () -> Unit,
     onTogglePin: () -> Unit,
+    onMoveUp: () -> Unit = {},
+    onMoveDown: () -> Unit = {},
+    onManagePinned: () -> Unit = {},
 ) {
     val palette = DesktopDesign.palette
     val shape = RoundedCornerShape(8.dp)
@@ -1153,9 +1425,16 @@ private fun SidebarPluginPanelItem(
     }
 
     ContextMenuArea(items = {
-        listOf(
-            ContextMenuItem(if (pinned) "取消置顶" else "置顶到侧边栏", onTogglePin),
-        )
+        buildList {
+            add(ContextMenuItem(if (pinned) "取消置顶" else "置顶到侧边栏", onTogglePin))
+            if (pinned && canMoveUp) {
+                add(ContextMenuItem("上移一位", onMoveUp))
+            }
+            if (pinned && canMoveDown) {
+                add(ContextMenuItem("下移一位", onMoveDown))
+            }
+            add(ContextMenuItem("管理置顶…", onManagePinned))
+        }
     }) {
         Row(
             modifier = Modifier
@@ -1204,6 +1483,7 @@ private sealed class QuickJumpTarget {
     data object Today : QuickJumpTarget()
     data object Timetable : QuickJumpTarget()
     data object Plugins : QuickJumpTarget()
+    data object Account : QuickJumpTarget()
     data object Settings : QuickJumpTarget()
     data class Panel(val panel: RegisteredDesktopPanel) : QuickJumpTarget()
 }
@@ -1222,6 +1502,7 @@ private fun QuickJumpPaletteDialog(
     onSelectToday: () -> Unit,
     onSelectTimetable: () -> Unit,
     onSelectPlugins: () -> Unit,
+    onSelectAccount: () -> Unit,
     onSelectSettings: () -> Unit,
     onSelectPanel: (String) -> Unit,
 ) {
@@ -1235,6 +1516,7 @@ private fun QuickJumpPaletteDialog(
             add(QuickJumpItem("今日日程", "工作台 · 今日课程与 DDL", "今日日程 today jrrc", QuickJumpTarget.Today))
             add(QuickJumpItem("学期课表", "工作台 · 周视图与课程管理", "学期课表 timetable xqkb", QuickJumpTarget.Timetable))
             add(QuickJumpItem("插件中心", "工作台 · 已安装与在线市场", "插件中心 plugins market cjzx", QuickJumpTarget.Plugins))
+            add(QuickJumpItem("校园账号与个人资料", "账号 · HITSZ 教务会话与头像设置", "校园账号与个人资料 account profile login zh", QuickJumpTarget.Account))
             add(QuickJumpItem("桌面设置", "常规、账号与快捷键", "桌面设置 settings sz", QuickJumpTarget.Settings))
             pluginPanels.forEach { panel ->
                 add(
@@ -1270,6 +1552,7 @@ private fun QuickJumpPaletteDialog(
             QuickJumpTarget.Today -> onSelectToday()
             QuickJumpTarget.Timetable -> onSelectTimetable()
             QuickJumpTarget.Plugins -> onSelectPlugins()
+            QuickJumpTarget.Account -> onSelectAccount()
             QuickJumpTarget.Settings -> onSelectSettings()
             is QuickJumpTarget.Panel -> onSelectPanel(t.panel.entry.id)
         }
@@ -1356,6 +1639,7 @@ private fun QuickJumpPaletteDialog(
                                             QuickJumpTarget.Today -> DesktopIcons.Today
                                             QuickJumpTarget.Timetable -> DesktopIcons.Timetable
                                             QuickJumpTarget.Plugins -> DesktopIcons.Plugins
+                                            QuickJumpTarget.Account -> DesktopIcons.User
                                             QuickJumpTarget.Settings -> DesktopIcons.Settings
                                             is QuickJumpTarget.Panel -> DesktopIcons.Plugins
                                         }

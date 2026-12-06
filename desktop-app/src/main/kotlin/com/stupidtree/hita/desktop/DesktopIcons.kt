@@ -922,6 +922,85 @@ internal object DesktopIcons {
         }
     }
 
+    val User: ImageVector by lazy {
+        strokeIcon("User") {
+            strokePath {
+                moveTo(15.6f, 8f)
+                arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.4f, 8f)
+                arcTo(3.6f, 3.6f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.6f, 8f)
+                close()
+                moveTo(19f, 20f)
+                verticalLineTo(18.2f)
+                quadTo(19f, 14.5f, 15.2f, 14.5f)
+                horizontalLineTo(8.8f)
+                quadTo(5f, 14.5f, 5f, 18.2f)
+                verticalLineTo(20f)
+            }
+        }
+    }
+
+    val Camera: ImageVector by lazy {
+        strokeIcon("Camera") {
+            strokePath {
+                moveTo(4.8f, 19.2f)
+                horizontalLineTo(19.2f)
+                quadTo(20.5f, 19.2f, 20.5f, 17.9f)
+                verticalLineTo(9f)
+                quadTo(20.5f, 7.7f, 19.2f, 7.7f)
+                horizontalLineTo(16.6f)
+                lineTo(15.1f, 5.2f)
+                quadTo(14.7f, 4.7f, 14f, 4.7f)
+                horizontalLineTo(10f)
+                quadTo(9.3f, 4.7f, 8.9f, 5.2f)
+                lineTo(7.4f, 7.7f)
+                horizontalLineTo(4.8f)
+                quadTo(3.5f, 7.7f, 3.5f, 9f)
+                verticalLineTo(17.9f)
+                quadTo(3.5f, 19.2f, 4.8f, 19.2f)
+                close()
+                moveTo(15.3f, 13.4f)
+                arcTo(3.3f, 3.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 8.7f, 13.4f)
+                arcTo(3.3f, 3.3f, 0f, isMoreThanHalf = true, isPositiveArc = true, 15.3f, 13.4f)
+                close()
+            }
+        }
+    }
+
+    val ShieldCheck: ImageVector by lazy {
+        strokeIcon("ShieldCheck") {
+            strokePath {
+                moveTo(12f, 3.4f)
+                lineTo(19.2f, 6.2f)
+                verticalLineTo(11.6f)
+                quadTo(19.2f, 17.2f, 12f, 20.6f)
+                quadTo(4.8f, 17.2f, 4.8f, 11.6f)
+                verticalLineTo(6.2f)
+                close()
+                moveTo(8.8f, 12.1f)
+                lineTo(11f, 14.3f)
+                lineTo(15.4f, 9.7f)
+            }
+        }
+    }
+
+    val LogOut: ImageVector by lazy {
+        strokeIcon("LogOut") {
+            strokePath {
+                moveTo(10f, 4.2f)
+                horizontalLineTo(5.8f)
+                quadTo(4.5f, 4.2f, 4.5f, 5.5f)
+                verticalLineTo(18.5f)
+                quadTo(4.5f, 19.8f, 5.8f, 19.8f)
+                horizontalLineTo(10f)
+                moveTo(15.5f, 8.2f)
+                lineTo(19.5f, 12f)
+                lineTo(15.5f, 15.8f)
+                moveTo(19.5f, 12f)
+                horizontalLineTo(9.5f)
+            }
+        }
+    }
+
     internal data class DesktopPluginIconSpec(
         val icon: ImageVector,
         val lightAccent: Color,
