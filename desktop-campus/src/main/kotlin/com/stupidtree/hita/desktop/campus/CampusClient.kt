@@ -5,7 +5,9 @@ import com.stupidtree.hita.plugin.campus.source.SilentPodSigner
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 
@@ -27,17 +29,62 @@ internal class CampusRequest(
     val url: URI,
     val headers: Map<String, String> = emptyMap(),
     val form: Map<String, String>? = null,
+    val jsonBody: String? = null,
 )
 internal fun interface CampusTransport { fun read(request: CampusRequest): String }
 
 internal class LiveCampusBackend(private val transport: CampusTransport = HttpsCampusTransport) : CampusBackend {
+    @Volatile
+    private var calendarCache: Pair<String, TermCalendar>? = null
+
     override fun buildings(access: QueryAccess): List<Building> = CampusPayload.buildings(
         eas("app/commapp/queryjxllist", access, emptyMap()),
     )
 
-    override fun rooms(access: QueryAccess, date: LocalDate, building: Building): List<Room> = CampusPayload.rooms(
-        eas("app/kbrcbyapp/querycdzyxx", access, mapOf("nyr" to date.toString(), "jxl" to building.id)),
-    )
+    override fun rooms(access: QueryAccess, date: LocalDate, building: Building): List<Room> {
+        val tokenHash = tokenDigest(easToken(access))
+        try {
+            val slot = resolveTermWeek(access, tokenHash, date)
+            if (slot != null) {
+                val zc = CharArray(48) { '0' }.apply { this[slot.week] = '1' }.concatToString()
+                val form = mapOf(
+                    "qsjsz" to slot.week.toString(),
+                    "pxn" to slot.xn,
+                    "pxq" to slot.xq,
+                    "jxl" to building.id,
+                    "zc" to zc,
+                    "pageSize" to "200",
+                    "pageNum" to "1",
+                )
+                val left = eas("cdkb/querycdzyleftzhou", access, form)
+                val right = eas("cdkb/querycdzyrightzhou", access, form)
+                return CampusPayload.detailedRooms(left, right, slot.dayOfWeek)
+            }
+        } catch (failure: CampusQueryException) {
+            if (failure.kind == CampusFailure.SESSION) throw failure
+        }
+        return CampusPayload.rooms(
+            eas("app/kbrcbyapp/querycdzyxx", access, mapOf("nyr" to date.toString(), "jxl" to building.id)),
+        )
+    }
+
+    private fun resolveTermWeek(access: QueryAccess, tokenHash: String, date: LocalDate): TermWeekSlot? {
+        val cached = calendarCache
+        val calendar = if (cached != null && cached.first == tokenHash) {
+            cached.second
+        } else {
+            val (xn, xq) = CampusPayload.currentTerm(eas("app/commapp/queryxnxqlist", access, emptyMap()))
+                ?: return null
+            val week1Json = easJson("app/Kbcx/query", access, """{"xn":"$xn","xq":"$xq","zc":"1","type":"json"}""")
+            val monday = CampusPayload.weekOneMonday(week1Json) ?: return null
+            TermCalendar(xn, xq, monday).also { calendarCache = tokenHash to it }
+        }
+        val days = ChronoUnit.DAYS.between(calendar.week1Monday, date)
+        if (days < 0L) return null
+        val week = (days / 7L).toInt() + 1
+        if (week !in 1..47) return null
+        return TermWeekSlot(calendar.xn, calendar.xq, week, date.dayOfWeek.value)
+    }
 
     override fun library(access: QueryAccess): Library {
         val base = "${libraryOrigin(access.gateway)}/smart-wall_api"
@@ -60,18 +107,36 @@ internal class LiveCampusBackend(private val transport: CampusTransport = HttpsC
         ), headers))
     }
 
-    private fun eas(path: String, access: QueryAccess, form: Map<String, String>): String {
+    private fun easToken(access: QueryAccess): String {
         val raw = headerInput(access.eas)
         val token = raw.replace(Regex("^Bearer +", RegexOption.IGNORE_CASE), "")
         if (token.isBlank() || !token.matches(Regex("[A-Za-z0-9._~+/=-]+"))) {
             throw CampusQueryException(CampusFailure.SESSION)
         }
+        return token
+    }
+
+    private fun eas(path: String, access: QueryAccess, form: Map<String, String>): String {
+        val token = easToken(access)
         return transport.read(CampusRequest(
             URI.create("https://$EAS_HOST/incoSpringBoot/$path"),
             mapOf("Authorization" to "Bearer $token", "rolecode" to "06", "_lang" to "cn"),
-            form,
+            form = form,
         ))
     }
+
+    private fun easJson(path: String, access: QueryAccess, jsonBody: String): String {
+        val token = easToken(access)
+        return transport.read(CampusRequest(
+            URI.create("https://$EAS_HOST/incoSpringBoot/$path"),
+            mapOf("Authorization" to "Bearer $token", "rolecode" to "06", "_lang" to "cn"),
+            jsonBody = jsonBody,
+        ))
+    }
+
+    private fun tokenDigest(token: String): String =
+        MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     private fun get(url: String, headers: Map<String, String>): String =
         transport.read(CampusRequest(URI.create(url), headers))
@@ -114,15 +179,23 @@ private object HttpsCampusTransport : CampusTransport {
         connection.setRequestProperty("X-Requested-With", "XMLHttpRequest")
         request.headers.forEach { (key, value) -> connection.setRequestProperty(key, value) }
         try {
-            request.form?.let { params ->
-                val bytes = params.entries.joinToString("&") { (key, value) ->
+            val jsonBytes = request.jsonBody?.toByteArray(Charsets.UTF_8)
+            val formBytes = if (jsonBytes == null) {
+                request.form?.entries?.joinToString("&") { (key, value) ->
                     "${encode(key)}=${encode(value)}"
-                }.toByteArray(Charsets.UTF_8)
-                connection.requestMethod = "POST" // 教务的查询接口使用表单 POST，不执行写操作。
+                }?.toByteArray(Charsets.UTF_8)
+            } else null
+            val bodyBytes = jsonBytes ?: formBytes
+            if (bodyBytes != null) {
+                connection.requestMethod = "POST" // 教务的查询接口使用 POST 查询，不执行写操作。
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
+                connection.setRequestProperty(
+                    "Content-Type",
+                    if (jsonBytes != null) "application/json; charset=UTF-8"
+                    else "application/x-www-form-urlencoded; charset=UTF-8",
+                )
+                connection.setFixedLengthStreamingMode(bodyBytes.size)
+                connection.outputStream.use { it.write(bodyBytes) }
             }
             val code = connection.responseCode
             if (code == 401 || code == 403 || code in 300..399) throw CampusQueryException(CampusFailure.SESSION)

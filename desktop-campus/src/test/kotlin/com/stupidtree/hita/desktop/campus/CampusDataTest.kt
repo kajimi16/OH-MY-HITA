@@ -10,6 +10,20 @@ internal const val DEMO_ROOMS = """{"content":[
     {"CDMC":"B102","DJ1":0,"DJ2":"0","DJ3":"occupied"},
     {"CDMC":"B108","DJ1":"0","DJ2":"0","DJ3":0}
 ]}"""
+internal const val DEMO_TERMS = """{"code":200,"content":[{"SFDQXQ":"0","XN":"2029-2030","XQ":"1"},{"SFDQXQ":"1","XN":"2029-2030","XQ":"2"}]}"""
+internal const val DEMO_WEEK1 = """{"code":200,"content":[{"rqList":[{"XQDM":1,"RQ":"2030-01-21"},{"XQDM":4,"RQ":"2030-01-24"}]}]}"""
+internal const val DEMO_LEFT_ZHOU = """{"total":3,"list":[
+    {"DM":"H301","MC":"H301","ZWS":78,"SFKJ":"1"},
+    {"DM":"H302","MC":"H302","ZWS":40,"SFKJ":"1"},
+    {"DM":"H408","MC":"H408","ZWS":60,"SFKJ":"0"}
+]}"""
+internal const val DEMO_RIGHT_ZHOU = """[
+    {"XQJ":1,"XJ":1,"CDDM":"H301","JYBJ":null,"PKBJ":"排","PKJYBJ":"0","JYSB":"0","PKSB":"0"},
+    {"XQJ":4,"XJ":5,"CDDM":"H302","JYBJ":null,"PKBJ":"排","PKJYBJ":"0","JYSB":"0","PKSB":"0"},
+    {"XQJ":4,"XJ":8,"CDDM":"H302","JYBJ":null,"PKBJ":"排","PKJYBJ":"0","JYSB":"0","PKSB":"0"},
+    {"XQJ":4,"XJ":9,"CDDM":"H302","JYBJ":"借","PKBJ":null,"PKJYBJ":"0","JYSB":"1","PKSB":"0"},
+    {"XQJ":4,"XJ":9,"CDDM":"H408","JYBJ":null,"PKBJ":"考","PKJYBJ":"0","JYSB":"0","PKSB":"0"}
+]"""
 internal const val DEMO_PEOPLE = """{"success":true,"model":{"curInNum":"127","todayInNum":318}}"""
 internal const val DEMO_SEATS = """{"success":true,"model":{"haveUse":18,"useAble":"12"}}"""
 internal const val DEMO_PODS = """{"errorList":[],"data":[
@@ -50,33 +64,100 @@ class CampusDataTest {
         assertEquals(emptyList<Pod>(), CampusPayload.pods("""{"data":[]}"""))
     }
 
+    @Test fun detailedRoomsParseClassExamBorrowAndFilterModes() {
+        val rooms = CampusPayload.detailedRooms(DEMO_LEFT_ZHOU, DEMO_RIGHT_ZHOU, dayOfWeek = 4)
+        assertEquals(3, rooms.size)
+        val byName = rooms.associateBy(Room::name)
+
+        val h301 = byName.getValue("H301")
+        assertEquals((1..12).toSet(), h301.free)
+        assertTrue(h301.occupied.isEmpty())
+        assertEquals(78, h301.capacity)
+        assertEquals(true, h301.borrowable)
+        assertTrue(h301.detailed)
+
+        val h302 = byName.getValue("H302")
+        assertEquals(40, h302.capacity)
+        assertEquals(true, h302.borrowable)
+        assertEquals(RoomOccupancyKind.CLASS, h302.occupied[5]?.kind)
+        assertEquals(RoomOccupancyKind.CLASS, h302.occupied[8]?.kind)
+        assertEquals(RoomOccupancyKind.BORROW, h302.occupied[9]?.kind)
+        assertEquals(true, h302.occupied[9]?.borrowFlag)
+        assertFalse(5 in h302.free)
+        assertFalse(9 in h302.free)
+        assertEquals(setOf(1, 2, 3, 4, 6, 7, 10, 11, 12), h302.free)
+
+        val h408 = byName.getValue("H408")
+        assertEquals(60, h408.capacity)
+        assertEquals(false, h408.borrowable)
+        assertEquals(RoomOccupancyKind.EXAM, h408.occupied[9]?.kind)
+
+        assertEquals(listOf("H301", "H302", "H408"), filterRooms(rooms, RoomViewFilter.ALL, 1, 12, "").map(Room::name))
+        assertEquals(listOf("H301"), filterRooms(rooms, RoomViewFilter.FREE_ONLY, 1, 12, "").map(Room::name))
+        assertEquals(listOf("H302"), filterRooms(rooms, RoomViewFilter.BORROWED, 1, 12, "").map(Room::name))
+        assertTrue(filterRooms(rooms, RoomViewFilter.BORROWED, 1, 8, "").isEmpty())
+        assertEquals(listOf("H302", "H408"), filterRooms(rooms, RoomViewFilter.OCCUPIED, 9, 10, "").map(Room::name))
+        assertEquals("1–4、6–7、10–12", formatPeriodRanges(h302.free))
+    }
+
     @Test fun onlyIntendedReadRoutesAndCredentialsAreUsed() {
         val history = mutableListOf<CampusRequest>()
         val client = LiveCampusBackend(CampusTransport {
             history += it
             when {
                 it.url.path.endsWith("queryjxllist") -> DEMO_BUILDINGS
-                it.url.path.endsWith("querycdzyxx") -> DEMO_ROOMS
+                it.url.path.endsWith("queryxnxqlist") -> DEMO_TERMS
+                it.url.path.endsWith("app/Kbcx/query") -> DEMO_WEEK1
+                it.url.path.endsWith("cdkb/querycdzyleftzhou") -> DEMO_LEFT_ZHOU
+                it.url.path.endsWith("cdkb/querycdzyrightzhou") -> DEMO_RIGHT_ZHOU
                 it.url.path.endsWith("peoples") -> DEMO_PEOPLE
                 it.url.path.endsWith("room-nums") -> DEMO_SEATS
                 it.url.path.endsWith("web/spaces") -> DEMO_PODS
-                else -> fail("Unexpected read route").let { "" }
+                else -> fail("Unexpected read route: ${it.url.path}").let { "" }
             }
         })
         val access = QueryAccess(eas = "Bearer demo-placeholder", portal = "sample=fixture")
         val date = LocalDate.of(2030, 1, 24)
         val building = client.buildings(access).first()
-        client.rooms(access, date, building)
+        val rooms = client.rooms(access, date, building)
         client.library(access)
         client.pods(access, date)
-        assertEquals(5, history.size)
-        assertEquals(listOf(EAS_HOST, EAS_HOST, LIBRARY_HOST, LIBRARY_HOST, LIBRARY_HOST), history.map { it.url.host })
-        assertEquals(date.toString(), history[1].form?.get("nyr"))
-        assertEquals(building.id, history[1].form?.get("jxl"))
-        assertTrue(history.take(2).all { it.headers["Authorization"] != null && "Cookie" !in it.headers })
-        assertTrue(history.drop(2).all { it.form == null && it.headers.keys == setOf("Cookie") })
+        assertEquals(8, history.size)
+        assertEquals(
+            listOf(EAS_HOST, EAS_HOST, EAS_HOST, EAS_HOST, EAS_HOST, LIBRARY_HOST, LIBRARY_HOST, LIBRARY_HOST),
+            history.map { it.url.host },
+        )
+        val leftReq = history.first { it.url.path.endsWith("querycdzyleftzhou") }
+        assertEquals("2029-2030", leftReq.form?.get("pxn"))
+        assertEquals("2", leftReq.form?.get("pxq"))
+        assertEquals("1", leftReq.form?.get("qsjsz"))
+        assertEquals(building.id, leftReq.form?.get("jxl"))
+        assertEquals(48, leftReq.form?.get("zc")?.length)
+        assertEquals('1', leftReq.form?.get("zc")?.get(1))
+        assertEquals(RoomOccupancyKind.BORROW, rooms.first { it.name == "H302" }.occupied[9]?.kind)
+        assertTrue(history.take(5).all { it.headers["Authorization"] != null && "Cookie" !in it.headers })
+        assertTrue(history.drop(5).all { it.form == null && it.headers.keys == setOf("Cookie") })
         assertTrue(history.last().url.rawQuery.contains("selectedDate=2030-01-24"))
         assertTrue(history.last().url.path.endsWith("web/spaces"))
+    }
+
+    @Test fun fallsBackToBinaryQuerycdzyxxWhenDetailedScheduleUnavailable() {
+        val history = mutableListOf<CampusRequest>()
+        val client = LiveCampusBackend(CampusTransport {
+            history += it
+            when {
+                it.url.path.endsWith("queryxnxqlist") -> DEMO_TERMS
+                it.url.path.endsWith("app/Kbcx/query") -> DEMO_WEEK1
+                it.url.path.endsWith("cdkb/querycdzyleftzhou") -> throw CampusQueryException(CampusFailure.NETWORK)
+                it.url.path.endsWith("querycdzyxx") -> DEMO_ROOMS
+                else -> fail("Unexpected route: ${it.url.path}").let { "" }
+            }
+        })
+        val access = QueryAccess(eas = "Bearer demo-placeholder")
+        val rooms = client.rooms(access, LocalDate.of(2030, 1, 24), Building("14", "教学楼II"))
+        assertTrue(rooms.none { it.detailed })
+        assertEquals(listOf("B108", "B120"), availableRooms(rooms, 5, 6, "").map(Room::name))
+        assertTrue(history.any { it.url.path.endsWith("querycdzyxx") })
     }
 
     @Test fun unavailableOrMalformedSessionIsRejectedBeforeTransport() {

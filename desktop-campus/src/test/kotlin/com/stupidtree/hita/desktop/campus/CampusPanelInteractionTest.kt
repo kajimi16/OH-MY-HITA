@@ -5,6 +5,7 @@ package com.stupidtree.hita.desktop.campus
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
+import androidx.compose.material.darkColors
 import androidx.compose.material.lightColors
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.ImageComposeScene
@@ -56,6 +57,52 @@ class CampusPanelInteractionTest {
 
             scene.click("空教室")
             scene.awaitText("找到 1 间教室")
+        }
+    }
+
+    @Test fun usersCanInspectBorrowedAndOccupiedClassroomReasonsInLightAndDarkThemes() {
+        val detailedBackend = DetailedFixtureBackend()
+        underScene({ CampusPanel(detailedBackend, LocalDate.of(2030, 1, 24)) }) { scene ->
+            scene.click("读取教学楼")
+            scene.awaitText("示例·北教学楼")
+            scene.click("查询空教室")
+            scene.awaitText("找到 3 间教室")
+            scene.awaitText("H301")
+            scene.awaitText("单节排课/借用/考试")
+
+            // 扩大到第 12 节后，仅 H301 全天空闲；再切换「被借用」，应能看到 H302 的借用/排课明细与座位/可借标记。
+            scene.click("至第 2 节")
+            scene.click("第 12 节")
+            scene.awaitText("找到 1 间教室")
+            scene.click("被借用")
+            scene.awaitText("找到 1 间教室")
+            scene.awaitText("H302")
+            scene.awaitText("40 座")
+            scene.awaitText("可借")
+            scene.awaitText("借用 1 节")
+            scene.awaitText("排课 2 节")
+            assertFalse(scene.texts.any { it == "H408" })
+
+            // 切换「全部教室」可同时查看空闲、借用、排课与考试教室。
+            scene.click("全部教室")
+            scene.awaitText("找到 3 间教室")
+            scene.awaitText("H408")
+            scene.awaitText("考试 1 节")
+            scene.evidence("detailed-rooms")
+        }
+
+        // 深色主题离屏渲染验证
+        val darkScene = ImageComposeScene(width = 1040, height = 760) {
+            MaterialTheme(colors = darkColors()) {
+                Surface(Modifier.fillMaxSize()) {
+                    CampusPanel(detailedBackend, LocalDate.of(2030, 1, 24))
+                }
+            }
+        }
+        try {
+            assertNotNull(darkScene.render(System.nanoTime()))
+        } finally {
+            darkScene.close()
         }
     }
 
@@ -111,5 +158,13 @@ private class FixtureBackend : CampusBackend {
         if (failLibrary.get()) throw CampusQueryException(CampusFailure.NETWORK)
         return CampusPayload.library(DEMO_PEOPLE, DEMO_SEATS)
     }
+    override fun pods(access: QueryAccess, date: LocalDate) = CampusPayload.pods(DEMO_PODS)
+}
+
+private class DetailedFixtureBackend : CampusBackend {
+    override fun buildings(access: QueryAccess) = CampusPayload.buildings(DEMO_BUILDINGS)
+    override fun rooms(access: QueryAccess, date: LocalDate, building: Building) =
+        CampusPayload.detailedRooms(DEMO_LEFT_ZHOU, DEMO_RIGHT_ZHOU, dayOfWeek = 4)
+    override fun library(access: QueryAccess) = CampusPayload.library(DEMO_PEOPLE, DEMO_SEATS)
     override fun pods(access: QueryAccess, date: LocalDate) = CampusPayload.pods(DEMO_PODS)
 }
