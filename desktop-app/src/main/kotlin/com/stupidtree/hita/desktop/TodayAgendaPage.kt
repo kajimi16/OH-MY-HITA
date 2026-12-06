@@ -200,7 +200,7 @@ internal fun buildTodayAgendaSnapshot(
                 .thenBy { it.item.id }
                 .thenBy { it.pluginId },
         )
-        .map { contributed ->
+        .mapNotNull { contributed ->
             val raw = contributed.item
             val effectiveStatus = when {
                 raw.status == DesktopAgendaStatus.DONE -> DesktopAgendaStatus.DONE
@@ -208,6 +208,8 @@ internal fun buildTodayAgendaSnapshot(
                 raw.dueMillis < nowMillis -> DesktopAgendaStatus.OVERDUE
                 else -> raw.status
             }
+            // 逾期未提交/已过截止且未完成的待办不再展示在「今日日程」中，仍可在对应插件内查看。
+            if (effectiveStatus == DesktopAgendaStatus.OVERDUE) return@mapNotNull null
             val statusLabel = when (effectiveStatus) {
                 DesktopAgendaStatus.PENDING -> "待完成"
                 DesktopAgendaStatus.IN_PROGRESS -> "进行中"
@@ -317,7 +319,8 @@ internal fun isUrgentWithin24h(
 }
 
 /**
- * 紧凑置顶小窗中的 DDL 紧急度排序：已逾期 > 进行中 > 待完成 > 已完成，同级别按截止时间升序。
+ * 紧凑置顶小窗中的 DDL 紧急度排序：进行中 > 待完成 > 已完成，同级别按截止时间升序。
+ * 注：已逾期未完成条目已由 [buildTodayAgendaSnapshot] 过滤，不进入今日日程展示。
  */
 internal fun prioritizeAgendaEntriesForCompact(
     entries: List<TodayAgendaEntry>,
@@ -329,7 +332,8 @@ internal fun prioritizeAgendaEntriesForCompact(
 )
 
 /**
- * 今日日程主视图 DDL 优先级排序：已逾期 > 24h 内紧急 > 进行中 > 待完成 > 已完成，同级按截止时间升序。
+ * 今日日程主视图 DDL 优先级排序：24h 内紧急 > 进行中 > 待完成 > 已完成，同级按截止时间升序。
+ * 注：已逾期未完成条目已由 [buildTodayAgendaSnapshot] 过滤，不进入今日日程展示。
  */
 internal fun prioritizeAgendaForFullView(
     entries: List<TodayAgendaEntry>,
@@ -400,9 +404,6 @@ internal fun TodayAgendaPage(
     val palette = DesktopDesign.palette
     val prioritizedEntries = remember(snapshot.agendaEntries, nowMillis) {
         prioritizeAgendaForFullView(snapshot.agendaEntries, nowMillis)
-    }
-    val overdueEntries = remember(prioritizedEntries) {
-        prioritizedEntries.filter { it.effectiveStatus == DesktopAgendaStatus.OVERDUE }
     }
     val urgentEntries = remember(prioritizedEntries, nowMillis) {
         prioritizedEntries.filter { isUrgentWithin24h(it, nowMillis) }
@@ -476,10 +477,9 @@ internal fun TodayAgendaPage(
                 onJumpToTimetable = onJumpToTimetable,
             )
 
-            // <24h / 已逾期 DDL 紧急提醒条
-            if (overdueEntries.isNotEmpty() || urgentEntries.isNotEmpty()) {
+            // <24h DDL 紧急提醒条
+            if (urgentEntries.isNotEmpty()) {
                 TodayDdlUrgencyStrip(
-                    overdueEntries = overdueEntries,
                     urgentEntries = urgentEntries,
                     onOpenPlugin = onOpenPlugin,
                 )
@@ -535,22 +535,15 @@ internal fun TodayAgendaPage(
 
 @Composable
 private fun TodayDdlUrgencyStrip(
-    overdueEntries: List<TodayAgendaEntry>,
     urgentEntries: List<TodayAgendaEntry>,
     onOpenPlugin: (String) -> Unit,
 ) {
     val palette = DesktopDesign.palette
-    val hasOverdue = overdueEntries.isNotEmpty()
-    val lead = overdueEntries.firstOrNull() ?: urgentEntries.first()
-    val bg = if (hasOverdue) palette.dangerBg else palette.urgentBg
-    val fg = if (hasOverdue) palette.dangerText else palette.urgentText
-    val dot = if (hasOverdue) palette.dangerDot else palette.urgentDot
-    val summary = buildString {
-        if (overdueEntries.isNotEmpty()) append("已逾期 ${overdueEntries.size} 项")
-        if (overdueEntries.isNotEmpty() && urgentEntries.isNotEmpty()) append(" · ")
-        if (urgentEntries.isNotEmpty()) append("24 小时内到期 ${urgentEntries.size} 项")
-        append(" · 最近：${lead.item.title}（${lead.dueLabel}）")
-    }
+    val lead = urgentEntries.first()
+    val bg = palette.urgentBg
+    val fg = palette.urgentText
+    val dot = palette.urgentDot
+    val summary = "24 小时内到期 ${urgentEntries.size} 项 · 最近：${lead.item.title}（${lead.dueLabel}）"
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
