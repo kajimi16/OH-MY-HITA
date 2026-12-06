@@ -9,7 +9,9 @@ import com.stupidtree.hita.desktop.homework.model.HomeworkErrorCode
 import com.stupidtree.hita.desktop.homework.model.HomeworkException
 import com.stupidtree.hita.desktop.homework.model.HomeworkPlatform
 import com.stupidtree.hita.desktop.homework.model.SubmissionReceipt
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
 
 data class GraderAccount(
     val id: String,
@@ -106,7 +108,7 @@ object GraderParser {
             val id = obj.optionalIdString("id")
             val submittedAt = (obj.optionalString("created_at") ?: obj.optionalString("submitted_at"))
                 ?.let(::parseIsoTimestamp)
-            val status = obj.optionalString("status")?.takeIf { it.isNotBlank() }
+            val status = obj.optionalStatus("status")
             GraderSubmissionRecord(
                 id = id,
                 assignmentId = assignmentId,
@@ -146,7 +148,7 @@ object GraderParser {
                 ?: root.optionalString("submitted_at")
                 ?: root.optionalString("timestamp")
             )?.let(::parseIsoTimestamp) ?: fallbackNowMillis
-        val status = root.optionalString("status")?.takeIf { it.isNotBlank() } ?: "submitted"
+        val status = root.optionalStatus("status") ?: "submitted"
         val message = root.optionalString("message") ?: root.optionalString("detail")
         SubmissionReceipt(
             platform = HomeworkPlatform.GRADER,
@@ -204,7 +206,13 @@ object GraderParser {
     private fun parseIsoTimestamp(raw: String): Long? = try {
         OffsetDateTime.parse(raw).toInstant().toEpochMilli()
     } catch (_: java.time.DateTimeException) {
-        null
+        try {
+            LocalDateTime.parse(raw).atZone(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
+        } catch (_: java.time.DateTimeException) {
+            null
+        } catch (_: ArithmeticException) {
+            null
+        }
     } catch (_: ArithmeticException) {
         null
     }
@@ -237,6 +245,23 @@ object GraderParser {
     private fun JsonObject.requiredString(key: String): String =
         optionalString(key)?.takeIf { it.isNotBlank() }
             ?: throw invalid("Grader 响应缺少非空字符串字段 $key")
+
+    private fun JsonObject.optionalStatus(key: String): String? {
+        val value: JsonElement = get(key) ?: return null
+        if (value.isJsonNull) return null
+        if (!value.isJsonPrimitive) throw invalid("Grader 字段 $key 格式非法")
+        val prim = value.asJsonPrimitive
+        return when {
+            prim.isString -> prim.asString.trim().takeIf { it.isNotEmpty() }
+            prim.isNumber -> when (prim.asString) {
+                "0" -> "未批改"
+                "1" -> "已批改"
+                else -> prim.asString
+            }
+            prim.isBoolean -> prim.asString
+            else -> throw invalid("Grader 字段 $key 类型非法")
+        }
+    }
 
     private fun JsonObject.optionalString(key: String): String? {
         val value: JsonElement = get(key) ?: return null

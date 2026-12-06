@@ -68,6 +68,42 @@ class GraderClientAndParserTest {
     }
 
     @Test
+    fun parserHandlesNumericSubmissionAndReceiptStatus() {
+        val records = GraderParser.submissions(
+            """
+            [
+              {"id": 11, "assignment": 101, "status": 0, "created_at": "2026-12-06T10:00:00+08:00"},
+              {"id": 12, "assignment": 102, "status": 1, "submitted_at": "2026-12-06T10:05:00"},
+              {"id": 13, "assignment": 103, "status": "graded"},
+              {"id": 14, "assignment": 104, "status": null}
+            ]
+            """.trimIndent(),
+        )
+        assertEquals(4, records.size)
+        assertEquals("未批改", records[0].status)
+        assertEquals("已批改", records[1].status)
+        assertTrue((records[1].submittedAtMillis ?: 0L) > 0L)
+        assertEquals("graded", records[2].status)
+        assertNull(records[3].status)
+
+        val receipt0 = GraderParser.submissionReceipt(
+            json = """{"id": 55, "status": 0, "created_at": "2026-12-06T11:00:00+08:00"}""",
+            assignmentId = "101",
+            fileName = "report.pdf",
+            fileSizeBytes = 1024L,
+        )
+        assertEquals("未批改", receipt0.status)
+
+        val receipt1 = GraderParser.submissionReceipt(
+            json = """{"id": 56, "status": 1}""",
+            assignmentId = "102",
+            fileName = "report2.pdf",
+            fileSizeBytes = 2048L,
+        )
+        assertEquals("已批改", receipt1.status)
+    }
+
+    @Test
     fun parserHandlesAccountCoursesAssignmentsAttachmentsAndSubmissions() {
         assertEquals(
             GraderAccount("12", "Alice Demo", "alice"),
