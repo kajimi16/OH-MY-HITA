@@ -15,11 +15,14 @@ internal class QueryAccess(
     val eas: String = "",
     val portal: String = "",
     val gateway: Boolean = false,
+    val easWebCookie: String = "",
+    val easWebProxy: Boolean = false,
 )
 
 internal interface CampusBackend {
     fun buildings(access: QueryAccess): List<Building>
     fun rooms(access: QueryAccess, date: LocalDate, building: Building): List<Room>
+    fun roomDetails(access: QueryAccess, date: LocalDate, room: Room): RoomDetailResult
     fun library(access: QueryAccess): Library
     fun pods(access: QueryAccess, date: LocalDate): List<Pod>
 }
@@ -67,6 +70,61 @@ internal class LiveCampusBackend(private val transport: CampusTransport = HttpsC
             eas("app/kbrcbyapp/querycdzyxx", access, mapOf("nyr" to date.toString(), "jxl" to building.id)),
         )
     }
+
+    override fun roomDetails(access: QueryAccess, date: LocalDate, room: Room): RoomDetailResult {
+        val webHeaders = portalHeader(access.easWebCookie)
+        if (webHeaders.isEmpty()) throw CampusQueryException(CampusFailure.SESSION)
+        val origin = easWebOrigin(access.easWebProxy)
+        val slot = if (access.eas.isNotBlank()) {
+            runCatching {
+                resolveTermWeek(access, tokenDigest(easToken(access)), date)
+            }.getOrNull()
+        } else null
+        val (xn, xq) = if (slot != null) {
+            slot.xn to slot.xq
+        } else {
+            val termBody = runCatching {
+                postWeb(origin, "component/queryxnxqdata", webHeaders, emptyMap(), refererPath = "/cdkb/querycdkb")
+            }.recoverCatching { err ->
+                if (err is CampusQueryException && err.kind == CampusFailure.SESSION) throw err
+                postWeb(origin, "component/queryXnxq", webHeaders, emptyMap(), refererPath = "/cdkb/querycdkb")
+            }.getOrThrow()
+            CampusPayload.webCurrentTerm(termBody) ?: throw CampusQueryException(CampusFailure.RESPONSE)
+        }
+        val body = postWeb(
+            origin = origin,
+            path = "cdkb/querycdkbList",
+            cookieHeaders = webHeaders,
+            form = mapOf("cddm" to room.id, "xn" to xn, "xq" to xq),
+            refererPath = "/cdkb/querycdkb",
+        )
+        val entries = CampusPayload.roomScheduleDetails(body, room.id)
+        return RoomDetailResult(
+            room = room,
+            termLabel = "$xn 第${xq}学期",
+            week = slot?.week,
+            dayOfWeek = date.dayOfWeek.value,
+            entries = entries,
+        )
+    }
+
+    private fun postWeb(
+        origin: String,
+        path: String,
+        cookieHeaders: Map<String, String>,
+        form: Map<String, String>,
+        refererPath: String,
+    ): String = transport.read(
+        CampusRequest(
+            url = URI.create("${origin.trimEnd('/')}/${path.trimStart('/')}"),
+            headers = cookieHeaders + mapOf(
+                "RoleCode" to "01",
+                "Origin" to origin,
+                "Referer" to "$origin$refererPath",
+            ),
+            form = form,
+        ),
+    )
 
     private fun resolveTermWeek(access: QueryAccess, tokenHash: String, date: LocalDate): TermWeekSlot? {
         val cached = calendarCache
@@ -159,8 +217,11 @@ internal class LiveCampusBackend(private val transport: CampusTransport = HttpsC
 }
 
 internal const val EAS_HOST = "mjw.hitsz.edu.cn"
+internal const val EAS_WEB_HOST = "jw.hitsz.edu.cn"
+internal const val EAS_WEB_PROXY_HOST = "jw-hitsz-edu-cn.hitsz.edu.cn"
 internal const val LIBRARY_HOST = "www.utszlib.edu.cn"
 internal const val LIBRARY_GATEWAY = "www-utszlib-edu-cn-s.hitsz.edu.cn"
+internal fun easWebOrigin(proxy: Boolean) = "https://${if (proxy) EAS_WEB_PROXY_HOST else EAS_WEB_HOST}"
 internal fun libraryOrigin(gateway: Boolean) = "https://${if (gateway) LIBRARY_GATEWAY else LIBRARY_HOST}"
 
 private object HttpsCampusTransport : CampusTransport {
@@ -168,7 +229,7 @@ private object HttpsCampusTransport : CampusTransport {
 
     override fun read(request: CampusRequest): String {
         val uri = request.url
-        require(uri.scheme == "https" && uri.host in setOf(EAS_HOST, LIBRARY_HOST, LIBRARY_GATEWAY) &&
+        require(uri.scheme == "https" && uri.host in setOf(EAS_HOST, EAS_WEB_HOST, EAS_WEB_PROXY_HOST, LIBRARY_HOST, LIBRARY_GATEWAY) &&
             uri.rawUserInfo == null && uri.port == -1)
         val connection = uri.toURL().openConnection() as HttpsURLConnection
         connection.instanceFollowRedirects = false

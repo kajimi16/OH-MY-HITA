@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.Checkbox
@@ -68,6 +70,37 @@ private data class RoomQuery(val date: LocalDate, val building: Building)
 private val campusZone = ZoneId.of("Asia/Shanghai")
 private val updatedFormat = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(campusZone)
 
+private val EAS_WEB_COOKIE_NAMES = setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid")
+private val WEEKDAY_CN = listOf("", "周一", "周二", "周三", "周四", "周五", "周六", "周日")
+
+private fun queryAccessFromSharedSession(
+    session: com.stupidtree.hita.desktop.api.DesktopSharedSession?,
+    fallback: QueryAccess = QueryAccess(),
+): QueryAccess {
+    if (session == null) {
+        return QueryAccess(portal = fallback.portal, gateway = fallback.gateway)
+    }
+    val token = session.accessToken?.trim()?.takeIf { it.isNotEmpty() } ?: fallback.eas
+    val cookiePairs = session.cookies.entries
+        .filter { (k, v) -> k in EAS_WEB_COOKIE_NAMES && v.isNotBlank() }
+        .joinToString("; ") { (k, v) -> "${k.trim()}=${v.trim()}" }
+    val webCookie = cookiePairs.ifBlank { fallback.easWebCookie }
+    val webProxy = if (cookiePairs.isNotBlank()) {
+        session.baseUrl.contains(EAS_WEB_PROXY_HOST) ||
+            session.cookies.containsKey("sdp_user_token") ||
+            session.cookies.containsKey("twfid")
+    } else {
+        fallback.easWebProxy
+    }
+    return QueryAccess(
+        eas = token,
+        portal = fallback.portal,
+        gateway = fallback.gateway,
+        easWebCookie = webCookie,
+        easWebProxy = webProxy,
+    )
+}
+
 @Composable
 internal fun CampusPanel(
     backend: CampusBackend,
@@ -78,21 +111,15 @@ internal fun CampusPanel(
     val t = pluginUiTokens()
     var panel by remember { mutableStateOf(Panel.ROOM) }
     var access by remember {
-        val initialEas = sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)?.accessToken.orEmpty()
-        mutableStateOf(QueryAccess(eas = initialEas))
+        mutableStateOf(queryAccessFromSharedSession(sharedSessions?.get(DesktopSharedSessionScopes.HITSZ_EAS)))
     }
     DisposableEffect(sharedSessions) {
         if (sharedSessions == null) {
             onDispose {}
         } else {
             val unsub = sharedSessions.addListener(DesktopSharedSessionScopes.HITSZ_EAS) { session ->
-                val token = session?.accessToken.orEmpty()
                 javax.swing.SwingUtilities.invokeLater {
-                    if (token.isNotBlank()) {
-                        access = QueryAccess(token, access.portal, access.gateway)
-                    } else if (session == null && access.eas.isNotBlank()) {
-                        access = QueryAccess("", access.portal, access.gateway)
-                    }
+                    access = queryAccessFromSharedSession(session, access)
                 }
             }
             onDispose { unsub() }
@@ -111,8 +138,109 @@ internal fun CampusPanel(
     var keyword by remember { mutableStateOf("") }
     var roomFilter by remember { mutableStateOf(RoomViewFilter.FREE_ONLY) }
     val roomCache = remember { mutableStateMapOf<RoomQuery, Sample<List<Room>>>() }
+    val detailCache = remember { mutableStateMapOf<Pair<LocalDate, String>, Sample<RoomDetailResult>>() }
+    var inspectingRoom by remember { mutableStateOf<Room?>(null) }
+    var detailLoading by remember { mutableStateOf(false) }
+    var detailError by remember { mutableStateOf<CampusFailure?>(null) }
+    var detailErrorMsg by remember { mutableStateOf<String?>(null) }
+    var easWebLoginBusy by remember { mutableStateOf(false) }
     var library by remember { mutableStateOf<Sample<Library>?>(null) }
     val podCache = remember { mutableStateMapOf<LocalDate, Sample<List<Pod>>>() }
+
+    fun loadRoomDetails(target: Room, currentAccess: QueryAccess = access, force: Boolean = false) {
+        val cacheKey = date to target.id
+        if (!force && detailCache.containsKey(cacheKey)) {
+            detailError = null
+            detailErrorMsg = null
+            detailLoading = false
+            return
+        }
+        if (currentAccess.easWebCookie.isBlank()) {
+            detailError = CampusFailure.SESSION
+            detailErrorMsg = null
+            detailLoading = false
+            return
+        }
+        detailLoading = true
+        detailError = null
+        detailErrorMsg = null
+        val targetDate = date
+        scope.launch {
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    backend.roomDetails(currentAccess, targetDate, target)
+                }
+                detailCache[targetDate to target.id] = Sample(res)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: CampusQueryException) {
+                detailError = failure.kind
+                detailErrorMsg = when (failure.kind) {
+                    CampusFailure.SESSION -> "网页教务会话已失效或尚未登录。"
+                    CampusFailure.NETWORK -> "连接网页教务失败，请检查校园网或切换代理入口。"
+                    CampusFailure.RESPONSE -> "教室借用与课表接口未返回有效数据。"
+                }
+            } catch (_: Exception) {
+                detailError = CampusFailure.RESPONSE
+                detailErrorMsg = "读取教室详情失败，请重试。"
+            } finally {
+                detailLoading = false
+            }
+        }
+    }
+
+    fun loginEasWebInPopup(proxy: Boolean, onCaptured: (QueryAccess) -> Unit) {
+        val service = webLogin
+        if (easWebLoginBusy || service == null || !service.available) return
+        easWebLoginBusy = true
+        detailErrorMsg = null
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    service.login(buildEasWebLoginRequest(proxy))
+                }
+                when (result) {
+                    is DesktopWebLoginResult.Completed -> {
+                        val header = result.cookies.entries
+                            .filter { (k, v) -> k in EAS_WEB_COOKIE_NAMES && v.isNotBlank() }
+                            .joinToString("; ") { "${it.key}=${it.value}" }
+                        if (header.isBlank()) {
+                            detailError = CampusFailure.SESSION
+                            detailErrorMsg = "未获取到网页教务 Cookie，请重试或手动粘贴。"
+                        } else {
+                            val updated = QueryAccess(
+                                eas = access.eas,
+                                portal = access.portal,
+                                gateway = access.gateway,
+                                easWebCookie = header,
+                                easWebProxy = proxy,
+                            )
+                            access = updated
+                            detailCache.clear()
+                            detailError = null
+                            detailErrorMsg = null
+                            onCaptured(updated)
+                        }
+                    }
+                    DesktopWebLoginResult.Cancelled -> {
+                        detailErrorMsg = "已取消网页教务登录。"
+                    }
+                    is DesktopWebLoginResult.Unavailable -> {
+                        detailErrorMsg = result.reason
+                    }
+                    is DesktopWebLoginResult.Failed -> {
+                        detailErrorMsg = result.reason
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                detailErrorMsg = "网页教务独立登录失败，可点击手动粘贴 Cookie。"
+            } finally {
+                easWebLoginBusy = false
+            }
+        }
+    }
 
     fun <T> refresh(tab: Panel, fetch: () -> T, receive: (T) -> Unit) {
         if (busy) return
@@ -150,7 +278,13 @@ internal fun CampusPanel(
                 when (result) {
                     is DesktopWebLoginResult.Completed -> {
                         val header = result.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-                        access = QueryAccess(access.eas, header, gateway)
+                        access = QueryAccess(
+                            eas = access.eas,
+                            portal = header,
+                            gateway = gateway,
+                            easWebCookie = access.easWebCookie,
+                            easWebProxy = access.easWebProxy,
+                        )
                         roomCache.clear(); podCache.clear(); library = null; errors.clear()
                         onCaptured(header)
                     }
@@ -404,6 +538,10 @@ internal fun CampusPanel(
                                 room = room,
                                 selectedFirst = first,
                                 selectedLast = last,
+                                onClick = {
+                                    inspectingRoom = room
+                                    loadRoomDetails(room)
+                                },
                             )
                         }
                     }
@@ -571,8 +709,40 @@ internal fun CampusPanel(
             onSave = {
                 access = it
                 buildings = emptyList(); building = null
-                roomCache.clear(); podCache.clear(); library = null; errors.clear()
+                roomCache.clear(); detailCache.clear(); podCache.clear(); library = null; errors.clear()
                 showAccess = false
+                inspectingRoom?.let { activeRoom ->
+                    if (it.easWebCookie.isNotBlank()) {
+                        loadRoomDetails(activeRoom, currentAccess = it, force = true)
+                    }
+                }
+            },
+        )
+    }
+
+    inspectingRoom?.let { targetRoom ->
+        val cachedDetail = detailCache[date to targetRoom.id]?.data
+        RoomDetailDialog(
+            room = targetRoom,
+            date = date,
+            detail = cachedDetail,
+            loading = detailLoading,
+            loginBusy = easWebLoginBusy,
+            errorKind = detailError,
+            errorMessage = detailErrorMsg,
+            hasWebCookie = access.easWebCookie.isNotBlank(),
+            webLoginAvailable = webLogin?.available == true,
+            onQuickLogin = { useProxy ->
+                loginEasWebInPopup(useProxy) { updatedAccess ->
+                    loadRoomDetails(targetRoom, currentAccess = updatedAccess, force = true)
+                }
+            },
+            onOpenSettings = { showAccess = true },
+            onRefresh = { loadRoomDetails(targetRoom, force = true) },
+            onDismiss = {
+                inspectingRoom = null
+                detailError = null
+                detailErrorMsg = null
             },
         )
     }
@@ -637,6 +807,7 @@ private fun RoomOccupancyCard(
     room: Room,
     selectedFirst: Int,
     selectedLast: Int,
+    onClick: () -> Unit,
 ) {
     val t = pluginUiTokens()
     val borrowPeriods = (1..12).filter { room.occupied[it]?.kind == RoomOccupancyKind.BORROW }
@@ -644,7 +815,12 @@ private fun RoomOccupancyCard(
     val examPeriods = (1..12).filter { room.occupied[it]?.kind == RoomOccupancyKind.EXAM }
     val otherPeriods = (1..12).filter { room.occupied[it]?.kind == RoomOccupancyKind.OTHER }
 
-    PluginCard(padding = 12.dp) {
+    PluginCard(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        padding = 12.dp,
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -790,7 +966,11 @@ private fun RoomOccupancyCard(
                 if (examPeriods.isNotEmpty()) add("考试：第 ${formatPeriodRanges(examPeriods)} 节")
                 if (otherPeriods.isNotEmpty()) add("占用：第 ${formatPeriodRanges(otherPeriods)} 节")
             }
-            if (detailParts.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = detailParts.joinToString(" · "),
                     fontSize = 12.sp,
@@ -799,7 +979,337 @@ private fun RoomOccupancyCard(
                     color = t.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (room.occupied.isNotEmpty()) "查看借用/排课详情 →" else "查看详情 →",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = t.primary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private enum class DetailScopeTab(val label: String) {
+    DAY("当天安排"),
+    SEMESTER("本学期全部"),
+}
+
+@Composable
+private fun RoomDetailDialog(
+    room: Room,
+    date: LocalDate,
+    detail: RoomDetailResult?,
+    loading: Boolean,
+    loginBusy: Boolean,
+    errorKind: CampusFailure?,
+    errorMessage: String?,
+    hasWebCookie: Boolean,
+    webLoginAvailable: Boolean,
+    onQuickLogin: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val t = pluginUiTokens()
+    var scopeTab by remember(room.id) { mutableStateOf(DetailScopeTab.DAY) }
+    val dateText = remember(date) {
+        date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd EEE", java.util.Locale.SIMPLIFIED_CHINESE))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        backgroundColor = t.card,
+        contentColor = t.textPrimary,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${room.name} 借用与占用详情",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = t.textPrimary,
+                    )
+                    room.capacity?.let { PluginBadge(text = "$it 座", tone = PluginBadgeTone.NEUTRAL) }
+                    if (room.borrowable == true) PluginBadge(text = "可借", tone = PluginBadgeTone.INFO)
+                }
+                Text(
+                    text = buildString {
+                        append(dateText)
+                        detail?.week?.let { append(" · 第 $it 周") }
+                    },
+                    fontSize = 12.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    color = t.textSecondary,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.widthIn(min = 480.dp, max = 660.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                PluginAsyncProgressLine(busy = loading || loginBusy)
+
+                if (errorKind == CampusFailure.SESSION || (!hasWebCookie && detail == null && !loading)) {
+                    PluginBanner(
+                        text = "查看借用人姓名、联系电话与借用原因需要网页教务（jw.hitsz.edu.cn）会话（移动端接口仅提供排课/借用类型标记）。",
+                        tone = PluginBadgeTone.INFO,
+                    )
+                    if (!errorMessage.isNullOrBlank()) {
+                        PluginBanner(text = errorMessage, tone = PluginBadgeTone.WARNING)
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (webLoginAvailable) {
+                            PluginButton(
+                                text = if (loginBusy) "等待网页教务登录…" else "一键登录网页教务（校内直连）",
+                                variant = PluginButtonVariant.PRIMARY,
+                                enabled = !loginBusy,
+                                onClick = { onQuickLogin(false) },
+                            )
+                            PluginButton(
+                                text = "校外代理登录",
+                                variant = PluginButtonVariant.OUTLINE,
+                                enabled = !loginBusy,
+                                onClick = { onQuickLogin(true) },
+                            )
+                        }
+                        PluginButton(
+                            text = "手动粘贴 Cookie",
+                            variant = PluginButtonVariant.SUBTLE,
+                            enabled = !loginBusy,
+                            onClick = onOpenSettings,
+                        )
+                    }
+                } else if (errorMessage != null) {
+                    PluginBanner(text = errorMessage, tone = PluginBadgeTone.DANGER)
+                }
+
+                if (detail != null) {
+                    val dayEntries = remember(detail) {
+                        filterRoomDetails(
+                            entries = detail.entries,
+                            week = detail.week,
+                            dayOfWeek = detail.dayOfWeek,
+                            allSemester = false,
+                        )
+                    }
+                    val semesterEntries = remember(detail) {
+                        filterRoomDetails(
+                            entries = detail.entries,
+                            week = detail.week,
+                            dayOfWeek = detail.dayOfWeek,
+                            allSemester = true,
+                        )
+                    }
+                    val visibleEntries = if (scopeTab == DetailScopeTab.DAY) dayEntries else semesterEntries
+                    val hasBorrowedInDay = dayEntries.any { it.kind == RoomOccupancyKind.BORROW }
+                    val tabs = remember(dayEntries.size, semesterEntries.size, hasBorrowedInDay) {
+                        listOf(
+                            SegmentedTabItem(
+                                DetailScopeTab.DAY,
+                                DetailScopeTab.DAY.label,
+                                badgeCount = dayEntries.size,
+                                badgeWarning = hasBorrowedInDay,
+                            ),
+                            SegmentedTabItem(
+                                DetailScopeTab.SEMESTER,
+                                DetailScopeTab.SEMESTER.label,
+                                badgeCount = semesterEntries.size,
+                            ),
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PluginSegmentedTabs(
+                            items = tabs,
+                            selected = scopeTab,
+                            onSelect = { scopeTab = it },
+                        )
+                        detail.termLabel?.let {
+                            Text(text = it, fontSize = 11.5.sp, color = t.textMuted)
+                        }
+                    }
+
+                    if (visibleEntries.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(t.subtleSurface, RoundedCornerShape(10.dp))
+                                .border(1.dp, t.border, RoundedCornerShape(10.dp))
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (scopeTab == DetailScopeTab.DAY) {
+                                    "当天未查询到排课或借用记录。"
+                                } else {
+                                    "本学期未查询到该教室的场地课表记录。"
+                                },
+                                fontSize = 12.5.sp,
+                                color = t.textSecondary,
+                            )
+                        }
+                    } else {
+                        SelectionContainer {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 360.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                visibleEntries.forEach { entry ->
+                                    RoomDetailEntryCard(
+                                        entry = entry,
+                                        showWeekday = scopeTab == DetailScopeTab.SEMESTER,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(
+                modifier = Modifier.padding(end = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (hasWebCookie) {
+                    PluginButton(
+                        text = "刷新详情",
+                        variant = PluginButtonVariant.SUBTLE,
+                        enabled = !loading && !loginBusy,
+                        onClick = onRefresh,
+                    )
+                }
+                PluginButton(
+                    text = "关闭",
+                    variant = PluginButtonVariant.PRIMARY,
+                    onClick = onDismiss,
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun RoomDetailEntryCard(
+    entry: RoomDetailEntry,
+    showWeekday: Boolean,
+) {
+    val t = pluginUiTokens()
+    val tone = when (entry.kind) {
+        RoomOccupancyKind.BORROW -> PluginBadgeTone.WARNING
+        RoomOccupancyKind.EXAM -> PluginBadgeTone.DANGER
+        RoomOccupancyKind.CLASS -> PluginBadgeTone.INFO
+        RoomOccupancyKind.OTHER -> PluginBadgeTone.NEUTRAL
+    }
+    val dayName = WEEKDAY_CN.getOrElse(entry.weekday) { "周${entry.weekday}" }
+    val slotTitle = if (showWeekday) "$dayName · 第 ${entry.period} 节" else "第 ${entry.period} 节"
+
+    PluginCard(padding = 10.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PluginBadge(text = slotTitle, tone = PluginBadgeTone.NEUTRAL)
+                    PluginBadge(
+                        text = entry.kind.label,
+                        tone = tone,
+                        showDot = entry.kind == RoomOccupancyKind.BORROW || entry.kind == RoomOccupancyKind.EXAM,
+                    )
+                }
+                if (entry.weeks.isNotEmpty()) {
+                    PluginBadge(
+                        text = "第 ${formatWeekRanges(entry.weeks)} 周",
+                        tone = PluginBadgeTone.NEUTRAL,
+                    )
+                }
+            }
+
+            if (entry.borrower != null) {
+                Text(
+                    text = "借用人：${entry.borrower}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = t.textPrimary,
+                )
+            }
+            if (entry.phone != null) {
+                Text(
+                    text = "联系电话：${entry.phone}",
+                    fontSize = 12.5.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    color = t.textPrimary,
+                )
+            }
+            if (entry.reason != null) {
+                Text(
+                    text = "借用原因：${entry.reason}",
+                    fontSize = 12.5.sp,
+                    color = t.textPrimary,
+                )
+            }
+            if (entry.kind != RoomOccupancyKind.BORROW && !entry.title.isNullOrBlank()) {
+                Text(
+                    text = buildString {
+                        append(entry.title)
+                        entry.courseCode?.takeIf(String::isNotBlank)?.let { append("（$it）") }
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = t.textPrimary,
+                )
+            }
+            if (!entry.teacher.isNullOrBlank()) {
+                Text(
+                    text = "授课教师：${entry.teacher}",
+                    fontSize = 12.sp,
+                    color = t.textSecondary,
+                )
+            }
+            if (entry.rawText.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(t.subtleSurface, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = entry.rawText,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        color = t.textSecondary,
+                    )
+                }
             }
         }
     }
@@ -847,6 +1357,8 @@ private fun AccessDialog(
     val t = pluginUiTokens()
     // 不使用 rememberSaveable、宿主配置或日志。会话只在打开本面板期间保留。
     var eas by remember { mutableStateOf(value.eas) }
+    var easWebCookie by remember { mutableStateOf(value.easWebCookie) }
+    var easWebProxy by remember { mutableStateOf(value.easWebProxy) }
     var portal by remember { mutableStateOf(value.portal) }
     var gateway by remember { mutableStateOf(value.gateway) }
     var loginBusy by remember { mutableStateOf(false) }
@@ -860,7 +1372,10 @@ private fun AccessDialog(
             Text("连接校园服务", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.textPrimary)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = "只使用你已授权的会话。输入仅留在本面板内存，不写入磁盘。",
                     fontSize = 12.sp,
@@ -869,11 +1384,62 @@ private fun AccessDialog(
                 PluginTextField(
                     value = eas,
                     onValueChange = { if (it.length <= 4096) eas = it },
-                    label = "空教室：教务应用会话",
-                    placeholder = "自动同步或粘贴授权令牌",
+                    label = "空教室：教务应用会话（mjw）",
+                    placeholder = "自动同步或粘贴 Bearer 令牌",
                     height = 36.dp,
                     visualTransformation = PasswordVisualTransformation(),
                 )
+                Divider(color = t.border)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.clickable { easWebProxy = !easWebProxy; loginStatus = null },
+                ) {
+                    Checkbox(easWebProxy, { easWebProxy = it; loginStatus = null })
+                    Text("借用详情使用校外代理（jw-hitsz-edu-cn）", fontSize = 13.sp, color = t.textPrimary)
+                }
+                PluginTextField(
+                    value = easWebCookie,
+                    onValueChange = { if (it.length <= 4096) easWebCookie = it },
+                    label = "借用人/原因详情：网页教务 Cookie（jw.hitsz.edu.cn）",
+                    placeholder = "一键弹窗登录或粘贴 SESSION / JSESSIONID Cookie",
+                    height = 36.dp,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (webLogin?.available == true) {
+                        PluginButton(
+                            text = if (loginBusy) "等待登录…" else "一键弹窗登录网页教务",
+                            variant = PluginButtonVariant.OUTLINE,
+                            enabled = !loginBusy,
+                            onClick = {
+                                loginBusy = true
+                                loginStatus = "正在打开网页教务独立登录窗…"
+                                val useProxy = easWebProxy
+                                dialogScope.launch {
+                                    try {
+                                        val res = withContext(Dispatchers.IO) {
+                                            webLogin.login(buildEasWebLoginRequest(useProxy))
+                                        }
+                                        when (res) {
+                                            is DesktopWebLoginResult.Completed -> {
+                                                easWebCookie = res.cookies.entries
+                                                    .filter { (k, v) -> k in EAS_WEB_COOKIE_NAMES && v.isNotBlank() }
+                                                    .joinToString("; ") { "${it.key}=${it.value}" }
+                                                loginStatus = "已自动捕获网页教务 Cookie，点击「应用」生效。"
+                                            }
+                                            DesktopWebLoginResult.Cancelled -> loginStatus = "已取消网页教务登录。"
+                                            is DesktopWebLoginResult.Unavailable -> loginStatus = res.reason
+                                            is DesktopWebLoginResult.Failed -> loginStatus = res.reason
+                                        }
+                                    } finally {
+                                        loginBusy = false
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
                 Divider(color = t.border)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -940,7 +1506,7 @@ private fun AccessDialog(
                     text = "应用",
                     variant = PluginButtonVariant.PRIMARY,
                     enabled = !loginBusy,
-                    onClick = { onSave(QueryAccess(eas, portal, gateway)) },
+                    onClick = { onSave(QueryAccess(eas, portal, gateway, easWebCookie, easWebProxy)) },
                 )
             }
         },
@@ -964,6 +1530,44 @@ private fun AccessDialog(
             }
         },
     )
+}
+
+internal fun buildEasWebLoginRequest(proxy: Boolean): DesktopWebLoginRequest {
+    val host = if (proxy) EAS_WEB_PROXY_HOST else EAS_WEB_HOST
+    val blocked = setOf("login", "authserver", "/portal", "/authentication/require", "/trust", "caslogin", "/logout")
+    return if (!proxy) {
+        DesktopWebLoginRequest(
+            title = "深圳教务 · 一键登录",
+            entryUrl = "https://ids.hit.edu.cn/authserver/login?service=https%3A%2F%2F$EAS_WEB_HOST%2FcasLogin",
+            targetHosts = setOf(EAS_WEB_HOST),
+            targetPathPrefixes = emptySet(),
+            blockedPathSubstrings = blocked,
+            cookieDomains = setOf(EAS_WEB_HOST),
+            requiredCookieNames = emptySet(),
+            allowedCookieNames = EAS_WEB_COOKIE_NAMES,
+            requiredCookiePath = "/",
+            requireSecureCookies = false,
+            requiredCookieAnyOf = listOf(
+                setOf("SESSION"),
+                setOf("JSESSIONID", "route"),
+                setOf("JSESSIONID"),
+            ),
+            allowHttpTargetLanding = true,
+        )
+    } else {
+        DesktopWebLoginRequest(
+            title = "深圳教务（校外代理）· 一键登录",
+            entryUrl = "https://$host/authentication/main",
+            targetHosts = setOf(host),
+            targetPathPrefixes = emptySet(),
+            blockedPathSubstrings = blocked,
+            cookieDomains = setOf(host, "hitsz.edu.cn"),
+            requiredCookieNames = setOf("SESSION"),
+            allowedCookieNames = EAS_WEB_COOKIE_NAMES,
+            requiredCookiePath = null,
+            requireSecureCookies = false,
+        )
+    }
 }
 
 internal fun buildLibraryLoginRequest(gateway: Boolean): DesktopWebLoginRequest {

@@ -21,4 +21,16 @@ class CampusAutoLoginTest {
         assertEquals(setOf("pima.space-reservation-fg.sid"), gateway.requiredCookieNames)
         assertTrue(gateway.allowedCookieNames.isEmpty())
     }
+
+    @Test
+    fun buildsEasWebLoginRequestForDirectAndProxyModes() {
+        val direct = buildEasWebLoginRequest(proxy = false)
+        assertEquals(setOf(EAS_WEB_HOST), direct.targetHosts)
+        assertEquals("/", direct.requiredCookiePath)
+        assertTrue(direct.allowHttpTargetLanding)
+
+        val proxy = buildEasWebLoginRequest(proxy = true)
+        assertEquals(setOf(EAS_WEB_PROXY_HOST), proxy.targetHosts)
+        assertEquals(setOf("SESSION"), proxy.requiredCookieNames)
+    }
 }
