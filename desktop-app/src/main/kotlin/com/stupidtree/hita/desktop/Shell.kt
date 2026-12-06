@@ -345,10 +345,11 @@ internal fun Shell(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                DesktopMonogramBadge(
+                                DesktopPluginBadge(
+                                    pluginId = activePanel.pluginId,
                                     label = activePanel.entry.title,
-                                    seed = activePanel.pluginId,
-                                    size = 34.dp,
+                                    size = 36.dp,
+                                    selected = true,
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -852,10 +853,11 @@ private fun SidebarPluginPanelItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(9.dp),
     ) {
-        DesktopMonogramBadge(
+        DesktopPluginBadge(
+            pluginId = panel.pluginId,
             label = panel.entry.title,
-            seed = panel.pluginId,
-            size = 22.dp,
+            size = 24.dp,
+            selected = selected,
         )
         if (!collapsed) {
             Text(
@@ -1624,7 +1626,11 @@ private fun PluginRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                DesktopMonogramBadge(label = info.displayName, seed = info.record.id, size = 40.dp)
+                DesktopPluginBadge(
+                    pluginId = info.record.id,
+                    label = info.displayName,
+                    size = 40.dp,
+                )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

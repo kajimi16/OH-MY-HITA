@@ -407,6 +407,60 @@ internal fun DesktopMonogramBadge(
 }
 
 @Composable
+internal fun DesktopPluginBadge(
+    pluginId: String,
+    label: String,
+    size: Dp = 36.dp,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val spec = DesktopIcons.pluginIconFor(pluginId)
+    if (spec == null) {
+        DesktopMonogramBadge(label = label, seed = pluginId, size = size, modifier = modifier)
+        return
+    }
+    val palette = DesktopDesign.palette
+    val accent = spec.accent(palette.isDark)
+    val cornerRadius = if (size <= 26.dp) 7.dp else 10.dp
+    val shape = RoundedCornerShape(cornerRadius)
+    val topAlpha = when {
+        selected && palette.isDark -> 0.36f
+        selected -> 0.24f
+        palette.isDark -> 0.28f
+        else -> 0.16f
+    }
+    val bottomAlpha = when {
+        selected && palette.isDark -> 0.20f
+        selected -> 0.12f
+        palette.isDark -> 0.14f
+        else -> 0.07f
+    }
+    val borderAlpha = if (selected) 0.45f else 0.28f
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = topAlpha),
+                        accent.copy(alpha = bottomAlpha),
+                    ),
+                ),
+                shape,
+            )
+            .border(1.dp, accent.copy(alpha = borderAlpha), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = spec.icon,
+            contentDescription = label,
+            tint = accent,
+            modifier = Modifier.size((size.value * 0.58f).dp),
+        )
+    }
+}
+
+@Composable
 internal fun DesktopEmptyState(
     icon: ImageVector,
     title: String,
