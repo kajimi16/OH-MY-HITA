@@ -16,6 +16,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import com.stupidtree.hita.desktop.api.DesktopSharedSession
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
+import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -106,6 +109,57 @@ class CampusPanelInteractionTest {
         }
     }
 
+    @Test fun usersCanInspectRoomBorrowerNamePhoneAndReasonInDetailDialog() {
+        val detailedBackend = DetailedFixtureBackend()
+        val sharedStore = FakeSharedSessionStore(
+            DesktopSharedSession(
+                scope = DesktopSharedSessionScopes.HITSZ_EAS,
+                baseUrl = "https://$EAS_WEB_HOST",
+                cookies = mapOf("SESSION" to "demo-web-fixture"), // pii-ok: synthetic fixture
+                sourcePluginId = "com.stupidtree.hita.desktop.eas.hitsz",
+                accessToken = "demo-mobile-token",
+            ),
+        )
+        underScene({
+            CampusPanel(
+                backend = detailedBackend,
+                today = LocalDate.of(2030, 1, 24),
+                sharedSessions = sharedStore,
+            )
+        }) { scene ->
+            scene.click("读取教学楼")
+            scene.awaitText("示例·北教学楼")
+            scene.click("查询空教室")
+            scene.click("至第 2 节")
+            scene.click("第 12 节")
+            scene.click("被借用")
+            scene.awaitText("H302")
+
+            scene.click("H302")
+            scene.awaitText("H302 借用与占用详情")
+            scene.awaitText("借用人：示例借用人")
+            scene.awaitText("联系电话：13800000000") // pii-ok: synthetic fixture
+            scene.awaitText("借用原因：学院专题分享")
+            scene.evidence("room-borrow-detail")
+
+            scene.click("本学期全部")
+            scene.awaitText("周一 · 第 3 节")
+            scene.click("关闭")
+        }
+
+        // 未携带网页教务 Cookie 时，弹窗应引导一键登录或手动粘贴 Cookie。
+        underScene({ CampusPanel(detailedBackend, LocalDate.of(2030, 1, 24)) }) { scene ->
+            scene.click("读取教学楼")
+            scene.click("查询空教室")
+            scene.click("至第 2 节")
+            scene.click("第 12 节")
+            scene.click("被借用")
+            scene.click("H302")
+            scene.awaitText("H302 借用与占用详情")
+            scene.awaitText("手动粘贴 Cookie")
+        }
+    }
+
     private fun underScene(content: @Composable () -> Unit, block: (ImageComposeScene) -> Unit) {
         val scene = ImageComposeScene(width = 1040, height = 760) {
             MaterialTheme(colors = lightColors()) { Surface(Modifier.fillMaxSize()) { content() } }
@@ -154,6 +208,8 @@ private class FixtureBackend : CampusBackend {
     val failLibrary = AtomicBoolean(false)
     override fun buildings(access: QueryAccess) = CampusPayload.buildings(DEMO_BUILDINGS)
     override fun rooms(access: QueryAccess, date: LocalDate, building: Building) = CampusPayload.rooms(DEMO_ROOMS)
+    override fun roomDetails(access: QueryAccess, date: LocalDate, room: Room) =
+        RoomDetailResult(room = room, termLabel = "2029-2030 第2学期", week = 1, dayOfWeek = date.dayOfWeek.value, entries = emptyList())
     override fun library(access: QueryAccess): Library {
         if (failLibrary.get()) throw CampusQueryException(CampusFailure.NETWORK)
         return CampusPayload.library(DEMO_PEOPLE, DEMO_SEATS)
@@ -165,6 +221,56 @@ private class DetailedFixtureBackend : CampusBackend {
     override fun buildings(access: QueryAccess) = CampusPayload.buildings(DEMO_BUILDINGS)
     override fun rooms(access: QueryAccess, date: LocalDate, building: Building) =
         CampusPayload.detailedRooms(DEMO_LEFT_ZHOU, DEMO_RIGHT_ZHOU, dayOfWeek = 4)
+    override fun roomDetails(access: QueryAccess, date: LocalDate, room: Room) = RoomDetailResult(
+        room = room,
+        termLabel = "2029-2030 第2学期",
+        week = 14,
+        dayOfWeek = 4,
+        entries = listOf(
+            RoomDetailEntry(
+                roomCode = room.id,
+                weekday = 4,
+                period = 9,
+                weeks = setOf(14),
+                kind = RoomOccupancyKind.BORROW,
+                title = "学院专题分享",
+                borrower = "示例借用人",
+                phone = "13800000000", // pii-ok: synthetic fixture
+                reason = "学院专题分享",
+                teacher = null,
+                courseCode = null,
+                rawText = "【借用】[14周]使用人：示例借用人 联系电话：13800000000 借用原因：学院专题分享", // pii-ok: synthetic fixture
+            ),
+            RoomDetailEntry(
+                roomCode = room.id,
+                weekday = 1,
+                period = 3,
+                weeks = setOf(1, 3, 5, 7, 9, 11, 13, 15),
+                kind = RoomOccupancyKind.CLASS,
+                title = "数据结构",
+                borrower = null,
+                phone = null,
+                reason = null,
+                teacher = "李老师",
+                courseCode = "CS2001",
+                rawText = "【本】数据结构[1-15单周][J3]",
+            ),
+        ),
+    )
     override fun library(access: QueryAccess) = CampusPayload.library(DEMO_PEOPLE, DEMO_SEATS)
     override fun pods(access: QueryAccess, date: LocalDate) = CampusPayload.pods(DEMO_PODS)
+}
+
+private class FakeSharedSessionStore(
+    private var current: DesktopSharedSession? = null,
+) : DesktopSharedSessionStore {
+    override fun get(scope: String): DesktopSharedSession? =
+        current?.takeIf { it.scope == scope }
+    override fun publish(session: DesktopSharedSession) {
+        current = session
+    }
+    override fun clear(scope: String) {
+        if (current?.scope == scope) current = null
+    }
+    override fun addListener(scope: String, listener: (DesktopSharedSession?) -> Unit): () -> Unit = {}
 }

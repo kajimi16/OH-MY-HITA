@@ -160,11 +160,115 @@ class CampusDataTest {
         assertTrue(history.any { it.url.path.endsWith("querycdzyxx") })
     }
 
+    @Test fun roomScheduleDetailsParsesBorrowerPhoneReasonAndMultiBlockCells() {
+        val rawDetails = """
+        [
+          {
+            "KEY": "xq4_jc9",
+            "CDDM": "H302",
+            "SKSJ": "【借用】[14周]学院专题分享<br/>[J9]使用人：示例借用人 联系电话：13800000000<br/>借用原因：学术交流活动",
+            "SKSJ_EN": "[14]Academic Seminar"
+          },
+          {
+            "KEY": "xq4_jc5",
+            "CDDM": "H302",
+            "KCDM": "CS3001",
+            "SKSJ": "【本】操作系统\n张老师[1-12周][J5]\n【借用】[14周]班会讨论 借用人：王同学 手机：13900000000 事由：期中班会"
+          },
+          {
+            "KEY": "xq1_jc3",
+            "CDDM": "H302",
+            "SKSJ": "【本】数据结构[1-15单周][J3]",
+            "JSXM": "李老师"
+          },
+          {
+            "KEY": "xq2_jc7",
+            "CDDM": "H302",
+            "JYR": "赵同学",
+            "LXDH": "13700000000",
+            "JYYY": "社团排练",
+            "SKSJ_EN": "[14]"
+          }
+        ]
+        """.trimIndent() // pii-ok: synthetic fixture
+
+        val parsed = CampusPayload.roomScheduleDetails(rawDetails, fallbackRoomCode = "H302")
+        val day14 = filterRoomDetails(parsed, week = 14, dayOfWeek = 4, allSemester = false)
+        assertEquals(2, day14.size)
+
+        val jc5 = day14[0]
+        assertEquals(5, jc5.period)
+        assertEquals(RoomOccupancyKind.BORROW, jc5.kind)
+        assertEquals("王同学", jc5.borrower)
+        assertEquals("13900000000", jc5.phone) // pii-ok: synthetic fixture
+        assertEquals("期中班会", jc5.reason)
+
+        val jc9 = day14[1]
+        assertEquals(9, jc9.period)
+        assertEquals(RoomOccupancyKind.BORROW, jc9.kind)
+        assertEquals("示例借用人", jc9.borrower)
+        assertEquals("13800000000", jc9.phone) // pii-ok: synthetic fixture
+        assertEquals("学术交流活动", jc9.reason)
+        assertEquals(setOf(14), jc9.weeks)
+
+        val mondayOdd = parsed.first { it.weekday == 1 && it.period == 3 }
+        assertEquals(RoomOccupancyKind.CLASS, mondayOdd.kind)
+        assertEquals(setOf(1, 3, 5, 7, 9, 11, 13, 15), mondayOdd.weeks)
+        assertFalse(14 in mondayOdd.weeks)
+
+        val structuredBorrow = parsed.first { it.weekday == 2 && it.period == 7 }
+        assertEquals(RoomOccupancyKind.BORROW, structuredBorrow.kind)
+        assertEquals("赵同学", structuredBorrow.borrower)
+        assertEquals("13700000000", structuredBorrow.phone) // pii-ok: synthetic fixture
+        assertEquals("社团排练", structuredBorrow.reason)
+
+        assertEquals("1–3、5", formatWeekRanges(listOf(1, 2, 3, 5)))
+        assertFailure(CampusFailure.SESSION) {
+            CampusPayload.roomScheduleDetails(
+                """{"code":500,"msg":"java.lang.String cannot be cast to com.inco.security.rbac.entity.UserManagerEntity"}""",
+                "H302",
+            )
+        }
+    }
+
+    @Test fun roomDetailsUsesWebEasHostAndCookieOnly() {
+        val history = mutableListOf<CampusRequest>()
+        val client = LiveCampusBackend(CampusTransport {
+            history += it
+            when {
+                it.url.path.endsWith("queryxnxqdata") -> DEMO_TERMS
+                it.url.path.endsWith("cdkb/querycdkbList") -> """
+                    [
+                      {
+                        "KEY":"xq4_jc9",
+                        "CDDM":"H302",
+                        "SKSJ":"【借用】[14周]使用人：示例借用人 联系电话：13800000000 借用原因：专题报告"
+                      }
+                    ]
+                """.trimIndent() // pii-ok: synthetic fixture
+                else -> fail("Unexpected route: ${it.url.path}").let { "" }
+            }
+        })
+        val access = QueryAccess(easWebCookie = "SESSION=demo-web-fixture", easWebProxy = false) // pii-ok: synthetic fixture
+        val room = Room(name = "H302", free = (1..8).toSet(), occupied = emptyMap(), capacity = 40, borrowable = true, detailed = true, id = "H302")
+        val result = client.roomDetails(access, LocalDate.of(2030, 1, 24), room)
+        assertEquals(2, history.size)
+        assertTrue(history.all { it.url.host == EAS_WEB_HOST && "Authorization" !in it.headers })
+        val detailReq = history.last()
+        assertEquals("SESSION=demo-web-fixture", detailReq.headers["Cookie"]) // pii-ok: synthetic fixture
+        assertEquals("01", detailReq.headers["RoleCode"])
+        assertEquals("H302", detailReq.form?.get("cddm"))
+        assertEquals("2029-2030", detailReq.form?.get("xn"))
+        assertEquals("2", detailReq.form?.get("xq"))
+        assertEquals("示例借用人", result.entries.single().borrower)
+    }
+
     @Test fun unavailableOrMalformedSessionIsRejectedBeforeTransport() {
         val backend = LiveCampusBackend(CampusTransport { fail("Must not send a request"); "" })
         assertFailure(CampusFailure.SESSION) { backend.buildings(QueryAccess()) }
         assertFailure(CampusFailure.SESSION) { backend.pods(QueryAccess(), LocalDate.of(2030, 1, 24)) }
         assertFailure(CampusFailure.SESSION) { backend.library(QueryAccess(portal = "sample=one\r\nOther: value")) }
+        assertFailure(CampusFailure.SESSION) { backend.roomDetails(QueryAccess(), LocalDate.of(2030, 1, 24), Room("H302", emptySet())) }
     }
 
     private fun assertFailure(kind: CampusFailure, action: () -> Unit) {
