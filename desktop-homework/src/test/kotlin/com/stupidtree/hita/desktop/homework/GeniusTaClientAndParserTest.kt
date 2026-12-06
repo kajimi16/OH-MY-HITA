@@ -4,6 +4,9 @@ import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaClient
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaCookiePolicy
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaCourse
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaParser
+import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaSession
+import com.stupidtree.hita.desktop.homework.model.CourseDocBlock
+import com.stupidtree.hita.desktop.homework.model.CourseDocNodeKind
 import com.stupidtree.hita.desktop.homework.model.HomeworkAttachment
 import com.stupidtree.hita.desktop.homework.model.HomeworkErrorCode
 import com.stupidtree.hita.desktop.homework.model.HomeworkException
@@ -339,6 +342,314 @@ class GeniusTaClientAndParserTest {
                     client.submitReport(conn.session, "course-os", "asg-1", reportFile, nowMillis = now)
                 }.code,
             )
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun courseDocsParserHandlesTreeTipTapBlocksAssetsAndSearch() {
+        val navJson = """
+            {
+              "data": {
+                "navigation_version": 7,
+                "items": [
+                  {
+                    "id": "cat-1",
+                    "kind": "category",
+                    "doc_id": null,
+                    "link": {"type": "doc", "doc_id": "doc_overview_01"},
+                    "title": "第 1 周导学",
+                    "slug": "week-1",
+                    "included_in_search": true,
+                    "children": [
+                      {
+                        "id": "nav-doc-2",
+                        "kind": "doc",
+                        "doc_id": "doc_slides_02",
+                        "link": null,
+                        "title": "课程讲义与实验手册",
+                        "slug": "slides-02",
+                        "included_in_search": true,
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val nav = GeniusTaParser.courseDocNavigation(navJson, "crs_demo_ml")
+        assertEquals(7, nav.navigationVersion)
+        assertEquals("doc_overview_01", nav.firstDocId())
+        assertEquals(2, nav.totalDocCount())
+        assertEquals(CourseDocNodeKind.CATEGORY, nav.items.single().kind)
+        assertEquals(listOf("第 1 周导学", "课程讲义与实验手册"), nav.breadcrumbFor("doc_slides_02"))
+
+        val docJson = """
+            {
+              "data": {
+                "id": "doc_slides_02",
+                "title": "集成学习讲义",
+                "revision_number": 3,
+                "slug": "ensemble-notes",
+                "assets": [
+                  {
+                    "asset_id": "ast_0123456789abcdefghij01",
+                    "role": "attachment",
+                    "position": 0,
+                    "filename": "lecture2.pdf",
+                    "mime_type": "application/pdf",
+                    "size_bytes": 204800,
+                    "content_url": "/files/ast_0123456789abcdefghij01/content"
+                  },
+                  {
+                    "asset_id": "ast_0123456789abcdefghij02",
+                    "role": "image",
+                    "position": 1,
+                    "filename": "bagging-diagram.png",
+                    "mime_type": "image/png",
+                    "size_bytes": 10240,
+                    "image_width": 800,
+                    "image_height": 600,
+                    "content_url": "/api/v1/files/ast_0123456789abcdefghij02/content"
+                  }
+                ],
+                "content_json": {
+                  "type": "doc",
+                  "content": [
+                    {"type": "heading", "attrs": {"level": 1}, "content": [{"type": "text", "text": "学习目标"}]},
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {"type": "text", "text": "参考 "},
+                        {
+                          "type": "text",
+                          "text": "Sklearn 官方指南",
+                          "marks": [{"type": "link", "attrs": {"href": "https://scikit-learn.org/"}}]
+                        },
+                        {"type": "inlineMath", "attrs": {"latex": "E=mc^2"}}
+                      ]
+                    },
+                    {
+                      "type": "bulletList",
+                      "content": [
+                        {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Bagging"}]}]}
+                      ]
+                    },
+                    {
+                      "type": "orderedList",
+                      "attrs": {"start": 2},
+                      "content": [
+                        {"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Random Forest"}]}]}
+                      ]
+                    },
+                    {
+                      "type": "taskList",
+                      "content": [
+                        {"type": "taskItem", "attrs": {"checked": true}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "阅读讲义"}]}]}
+                      ]
+                    },
+                    {"type": "codeBlock", "attrs": {"language": "python"}, "content": [{"type": "text", "text": "print('bagging')"}]},
+                    {"type": "blockquote", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "注意基学习器多样性"}]}]},
+                    {"type": "callout", "attrs": {"type": "warning", "title": "提交提示"}, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "请附带实验曲线"}]}]},
+                    {"type": "blockMath", "attrs": {"latex": "\\sum_{i=1}^n w_i"}},
+                    {
+                      "type": "table",
+                      "content": [
+                        {"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "方法"}]}]}]},
+                        {"type": "tableRow", "content": [{"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "GBDT"}]}]}]}
+                      ]
+                    },
+                    {
+                      "type": "fileAttachment",
+                      "attrs": {
+                        "assetId": "ast_0123456789abcdefghij01",
+                        "filename": "lecture2.pdf",
+                        "mimeType": "application/pdf",
+                        "sizeBytes": 204800,
+                        "contentUrl": "/files/ast_0123456789abcdefghij01/content"
+                      }
+                    },
+                    {
+                      "type": "fileAttachment",
+                      "attrs": {
+                        "assetId": "ast_0123456789abcdefghij03",
+                        "filename": "dataset.csv",
+                        "mimeType": "text/csv",
+                        "sizeBytes": 512,
+                        "contentUrl": "/files/ast_0123456789abcdefghij03/content"
+                      }
+                    },
+                    {
+                      "type": "image",
+                      "attrs": {
+                        "assetId": "ast_0123456789abcdefghij02",
+                        "alt": "Bagging 架构图",
+                        "src": "/files/ast_0123456789abcdefghij02/content"
+                      }
+                    },
+                    {"type": "horizontalRule"}
+                  ]
+                }
+              }
+            }
+        """.trimIndent()
+
+        val detail = GeniusTaParser.publishedCourseDoc(
+            json = docJson,
+            courseId = "crs_demo_ml",
+            courseTitle = "大数据导论",
+            originString = "https://geniusta.hitsz.edu.cn:10086",
+        )
+        assertEquals("集成学习讲义", detail.title)
+        assertEquals(3, detail.revisionNumber)
+        assertEquals("https://geniusta.hitsz.edu.cn:10086/courses/crs_demo_ml/docs/doc_slides_02", detail.webUrl)
+        // assets + deduplicated inline fileAttachment
+        assertEquals(listOf("lecture2.pdf", "dataset.csv"), detail.attachments.map { it.name })
+        assertEquals(
+            "/api/v1/files/ast_0123456789abcdefghij01/content?download=1",
+            detail.attachments[0].downloadUrl,
+        )
+        assertEquals(listOf("bagging-diagram.png"), detail.images.map { it.name })
+        assertEquals(
+            "/api/v1/files/ast_0123456789abcdefghij02/content?download=1",
+            detail.images.single().downloadUrl,
+        )
+        assertTrue(detail.blocks.any { it is CourseDocBlock.Heading && it.text == "学习目标" })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.Paragraph && it.links.single().href == "https://scikit-learn.org/" && "\$E=mc^2\$" in it.text })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.BulletList && it.items == listOf("Bagging") })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.OrderedList && it.start == 2 })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.TaskList && it.items.single().checked })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.CodeBlock && it.language == "python" })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.Blockquote })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.Callout && it.kind == "warning" && it.title == "提交提示" })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.Formula })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.Table && it.headers == listOf("方法") && it.rows == listOf(listOf("GBDT")) })
+        assertTrue(detail.blocks.any { it is CourseDocBlock.ImageNote && it.attachment?.name == "bagging-diagram.png" })
+        assertTrue(detail.blocks.contains(CourseDocBlock.HorizontalRule))
+
+        val searchJson = """
+            {
+              "data": {
+                "total_documents": 1,
+                "total_matches": 2,
+                "items": [
+                  {
+                    "doc_id": "doc_slides_02",
+                    "title": "集成学习讲义",
+                    "version": 3,
+                    "path": ["第 1 周导学"],
+                    "snippets": [{"text": "...Bagging 与 Random Forest...", "match_index": 0}]
+                  }
+                ],
+                "next_offset": null
+              }
+            }
+        """.trimIndent()
+        val hits = GeniusTaParser.courseDocSearch(searchJson)
+        assertEquals(1, hits.size)
+        assertEquals("doc_slides_02", hits.single().docId)
+        assertEquals(listOf("第 1 周导学"), hits.single().path)
+    }
+
+    @Test
+    fun courseDocsClientFetchesNavigationDocSearchDownloadsAndHandles404Or401() {
+        val assetBytes = "COURSE-DOC-PDF-DATA".toByteArray(StandardCharsets.UTF_8)
+        val observedQuery = AtomicReference<String>("")
+
+        val server = startMockServer { s ->
+            s.createContext("/api/v1/courses/crs_1/docs/reader-navigation") { ex ->
+                respondJson(
+                    ex,
+                    200,
+                    """{"data":{"navigation_version":2,"items":[{"id":"n-1","kind":"doc","doc_id":"doc_1","title":"课程简介","children":[]}]}}""",
+                )
+            }
+            s.createContext("/api/v1/courses/crs_empty/docs/reader-navigation") { ex ->
+                respondJson(ex, 404, """{"error":{"message":"not found"}}""")
+            }
+            s.createContext("/api/v1/courses/crs_unauth/docs/reader-navigation") { ex ->
+                respondJson(ex, 401, """{"error":{"message":"unauthorized"}}""")
+            }
+            s.createContext("/api/v1/courses/crs_1/docs/published/doc_1") { ex ->
+                respondJson(
+                    ex,
+                    200,
+                    """
+                    {
+                      "data": {
+                        "id": "doc_1",
+                        "title": "课程简介",
+                        "revision_number": 1,
+                        "assets": [
+                          {
+                            "asset_id": "ast_0123456789abcdefghij09",
+                            "role": "attachment",
+                            "position": 0,
+                            "filename": "syllabus.pdf",
+                            "mime_type": "application/pdf",
+                            "size_bytes": 19,
+                            "content_url": "/files/ast_0123456789abcdefghij09/content"
+                          }
+                        ],
+                        "content_json": {
+                          "type": "doc",
+                          "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "欢迎学习本课程。"}]}
+                          ]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                )
+            }
+            s.createContext("/api/v1/courses/crs_1/docs/search") { ex ->
+                observedQuery.set(ex.requestURI.rawQuery.orEmpty())
+                respondJson(
+                    ex,
+                    200,
+                    """{"data":{"total_documents":1,"total_matches":1,"items":[{"doc_id":"doc_1","title":"课程简介","path":[],"snippets":[{"text":"欢迎学习本课程","match_index":0}]}],"next_offset":null}}""",
+                )
+            }
+            s.createContext("/api/v1/files/ast_0123456789abcdefghij09/content") { ex ->
+                assertEquals("download=1", ex.requestURI.rawQuery)
+                ex.sendResponseHeaders(200, assetBytes.size.toLong())
+                ex.responseBody.use { it.write(assetBytes) }
+            }
+        }
+
+        try {
+            val client = GeniusTaClient(
+                baseOrigin = serverOrigin(server),
+                requireSecureCookie = false,
+            )
+            val now = 1_700_000_000_000L
+            val session = GeniusTaSession("sess-docs-1", "test-docs-cookie", now + 600_000L) // pii-ok: synthetic fixture
+
+            val nav = client.fetchCourseDocNavigation(session, "crs_1", nowMillis = now)
+            assertEquals("doc_1", nav.firstDocId())
+
+            val emptyNav = client.fetchCourseDocNavigation(session, "crs_empty", nowMillis = now)
+            assertTrue(emptyNav.items.isEmpty())
+
+            val unauth = assertThrows(HomeworkException::class.java) {
+                client.fetchCourseDocNavigation(session, "crs_unauth", nowMillis = now)
+            }
+            assertEquals(HomeworkErrorCode.AUTH_EXPIRED, unauth.code)
+
+            val doc = client.fetchPublishedCourseDoc(session, "crs_1", "大数据导论", "doc_1", nowMillis = now)
+            assertEquals("欢迎学习本课程。", doc.plainText)
+            val asset = doc.attachments.single()
+
+            val hits = client.searchCourseDocs(session, "crs_1", "集成学习", nowMillis = now)
+            assertEquals("doc_1", hits.single().docId)
+            assertTrue(observedQuery.get().contains("scope=published"))
+            assertTrue(observedQuery.get().contains("q=%E9%9B%86%E6%88%90%E5%AD%A6%E4%B9%A0"))
+
+            val outDir = temp.newFolder("gta-doc-assets")
+            val downloaded = client.downloadAttachment(session, asset, outDir, nowMillis = now)
+            assertArrayEquals(assetBytes, downloaded.readBytes())
         } finally {
             server.stop(0)
         }

@@ -93,11 +93,16 @@ private enum class GeniusTaAuthMode(val label: String) {
     COOKIE("Cookie 会话"),
 }
 
+private enum class WorkspaceTab {
+    HOMEWORK,
+    COURSE_DOCS,
+}
+
 private val DATE_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 private val SHORT_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 private const val TWENTY_FOUR_HOURS_MILLIS = 24L * 60 * 60 * 1000
 
-private data class HomeworkVisualTokens(
+internal data class HomeworkVisualTokens(
     val border: Color,
     val muted: Color,
     val primary: Color,
@@ -150,6 +155,7 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
         }
     }
 
+    var workspaceTab by remember { mutableStateOf(WorkspaceTab.HOMEWORK) }
     var platformFilter by remember { mutableStateOf(PlatformFilter.ALL) }
     var statusFilter by remember { mutableStateOf(StatusFilter.PENDING) }
     var userPickedStatusFilter by remember { mutableStateOf(false) }
@@ -269,9 +275,11 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // 1. 顶部工具栏：标题 + 双平台会话状态胶囊 + 刷新
+            // 1. 顶部工具栏：标题 + 双视图切换 + 双平台会话状态胶囊 + 刷新
             WorkspaceHeaderBar(
                 uiState = uiState,
+                workspaceTab = workspaceTab,
+                onSelectTab = { workspaceTab = it },
                 pendingCount = pendingCount,
                 overdueUnsubmittedCount = overdueUnsubmittedCount,
                 lateSubmittedCount = lateSubmittedCount,
@@ -343,6 +351,20 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                 )
             }
 
+            if (workspaceTab == WorkspaceTab.COURSE_DOCS) {
+                CourseDocsWorkspace(
+                    controller = controller,
+                    uiState = uiState,
+                    splitWorkspace = splitWorkspace,
+                    tokens = tokens,
+                    modifier = if (splitWorkspace) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth(),
+                    onOpenGeniusTaLogin = {
+                        showAccountPanel = true
+                        showGeniusTaConnect = true
+                    },
+                    onOpenInBrowser = { url -> browserHint = openExternalBrowser(url) },
+                )
+            } else {
             // 3. 四象限状态概览 KPI 卡片（点击直接切换对应状态视图，清晰区分「逾期未提交」vs「逾期已提交」）
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -561,6 +583,7 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
                     }
                 }
             }
+            }
         }
 
         // 实验报告提交二次确认弹窗覆盖层
@@ -616,6 +639,8 @@ internal fun HomeworkPluginPanel(controller: HomeworkController) {
 @Composable
 private fun WorkspaceHeaderBar(
     uiState: HomeworkUiState,
+    workspaceTab: WorkspaceTab,
+    onSelectTab: (WorkspaceTab) -> Unit,
     pendingCount: Int,
     overdueUnsubmittedCount: Int,
     lateSubmittedCount: Int,
@@ -636,13 +661,46 @@ private fun WorkspaceHeaderBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "作业与实验工作台",
+                    style = MaterialTheme.typography.h6,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier
+                        .background(tokens.subtleSurface, RoundedCornerShape(8.dp))
+                        .border(1.dp, tokens.border, RoundedCornerShape(8.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    WorkspaceTabChip(
+                        label = "作业与实验",
+                        selected = workspaceTab == WorkspaceTab.HOMEWORK,
+                        tokens = tokens,
+                        onClick = { onSelectTab(WorkspaceTab.HOMEWORK) },
+                    )
+                    WorkspaceTabChip(
+                        label = if (uiState.geniusTaCourses.isNotEmpty()) {
+                            "课程资料 (${uiState.geniusTaCourses.size})"
+                        } else {
+                            "课程资料"
+                        },
+                        selected = workspaceTab == WorkspaceTab.COURSE_DOCS,
+                        tokens = tokens,
+                        onClick = { onSelectTab(WorkspaceTab.COURSE_DOCS) },
+                    )
+                }
+            }
             Text(
-                "作业与实验工作台",
-                style = MaterialTheme.typography.h6,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "共 ${uiState.items.size} 项 · 待提交 $pendingCount · 逾期未提交 $overdueUnsubmittedCount · 逾期已提交 $lateSubmittedCount · 日程 DDL ${uiState.agendaCandidateCount()} 条",
+                if (workspaceTab == WorkspaceTab.COURSE_DOCS) {
+                    "GeniusTA 课程文档与学习资料 · 共 ${uiState.geniusTaCourses.size} 门已加入课程"
+                } else {
+                    "共 ${uiState.items.size} 项 · 待提交 $pendingCount · 逾期未提交 $overdueUnsubmittedCount · 逾期已提交 $lateSubmittedCount · 日程 DDL ${uiState.agendaCandidateCount()} 条"
+                },
                 style = MaterialTheme.typography.caption,
                 color = tokens.muted,
                 maxLines = 1,
@@ -1839,7 +1897,33 @@ private fun SubmitReportOverlay(
 }
 
 @Composable
-private fun FilterChipButton(
+private fun WorkspaceTabChip(
+    label: String,
+    selected: Boolean,
+    tokens: HomeworkVisualTokens,
+    onClick: () -> Unit,
+) {
+    val bg = if (selected) tokens.primary else Color.Transparent
+    val fg = if (selected) Color.White else MaterialTheme.colors.onSurface
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg, RoundedCornerShape(6.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.caption,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+internal fun FilterChipButton(
     label: String,
     selected: Boolean,
     tokens: HomeworkVisualTokens,
@@ -1868,7 +1952,7 @@ private fun FilterChipButton(
 }
 
 @Composable
-private fun StatusBadge(text: String, accent: Color) {
+internal fun StatusBadge(text: String, accent: Color) {
     Box(
         modifier = Modifier
             .background(accent.copy(alpha = 0.13f), RoundedCornerShape(4.dp))
@@ -1887,7 +1971,7 @@ private fun StatusBadge(text: String, accent: Color) {
 }
 
 @Composable
-private fun EmptyBox(
+internal fun EmptyBox(
     title: String,
     description: String,
     tokens: HomeworkVisualTokens,
@@ -2064,7 +2148,7 @@ private fun chooseUploadFile(title: String): File? = runCatching {
     File(dir, name)
 }.getOrNull()
 
-private fun chooseSaveDirectory(title: String): File? = runCatching {
+internal fun chooseSaveDirectory(title: String): File? = runCatching {
     val chooser = JFileChooser().apply {
         dialogTitle = title
         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
@@ -2077,7 +2161,7 @@ private fun chooseSaveDirectory(title: String): File? = runCatching {
     }
 }.getOrNull()
 
-private fun openExternalBrowser(url: String): String = runCatching {
+internal fun openExternalBrowser(url: String): String = runCatching {
     if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
         Desktop.getDesktop().browse(URI(url))
         "已在系统浏览器打开 $url"

@@ -1,6 +1,9 @@
 package com.stupidtree.hita.desktop.homework.geniusta
 
 import com.google.gson.JsonObject
+import com.stupidtree.hita.desktop.homework.model.CourseDocDetail
+import com.stupidtree.hita.desktop.homework.model.CourseDocNavigation
+import com.stupidtree.hita.desktop.homework.model.CourseDocSearchHit
 import com.stupidtree.hita.desktop.homework.model.HomeworkAttachment
 import com.stupidtree.hita.desktop.homework.model.HomeworkErrorCode
 import com.stupidtree.hita.desktop.homework.model.HomeworkException
@@ -11,6 +14,8 @@ import com.stupidtree.hita.desktop.homework.net.HomeworkHttpClient
 import com.stupidtree.hita.desktop.homework.security.SafeFileSupport
 import java.io.File
 import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 data class GeniusTaSnapshot(
     val account: GeniusTaAccount,
@@ -164,6 +169,76 @@ class GeniusTaClient(
             }
         }
         return GeniusTaSnapshot(account = account, courses = courses, items = items)
+    }
+
+    fun fetchCourseDocNavigation(
+        session: GeniusTaSession,
+        courseId: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): CourseDocNavigation {
+        if (session.expired(nowMillis)) {
+            throw HomeworkException(HomeworkErrorCode.AUTH_EXPIRED, "GeniusTA 会话已过期，请重新登录")
+        }
+        if (!isGeniusTaId(courseId)) {
+            throw HomeworkException(HomeworkErrorCode.VALIDATION_ERROR, "GeniusTA 课程 ID 非法")
+        }
+        val result = http.getText(
+            baseOrigin = originUri,
+            pathOrUrl = "/api/v1/courses/$courseId/docs/reader-navigation",
+            headers = mapOf(
+                "X-GeniusTA-Session" to session.id,
+                "Cookie" to session.cookieHeader(),
+                "Accept" to "application/json",
+            ),
+        )
+        return when {
+            result.statusCode == 404 -> CourseDocNavigation(
+                courseId = courseId,
+                navigationVersion = 0,
+                items = emptyList(),
+            )
+            result.statusCode in 200..299 -> GeniusTaParser.courseDocNavigation(result.body, courseId)
+            else -> throw mapAuthOrApiError(result.statusCode, result.body, isLogin = false)
+        }
+    }
+
+    fun fetchPublishedCourseDoc(
+        session: GeniusTaSession,
+        courseId: String,
+        courseTitle: String,
+        docId: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): CourseDocDetail {
+        if (!isGeniusTaId(courseId) || !isGeniusTaId(docId)) {
+            throw HomeworkException(HomeworkErrorCode.VALIDATION_ERROR, "GeniusTA 课程或文档 ID 非法")
+        }
+        val json = getJson(session, "/api/v1/courses/$courseId/docs/published/$docId", nowMillis)
+        return GeniusTaParser.publishedCourseDoc(
+            json = json,
+            courseId = courseId,
+            courseTitle = courseTitle,
+            originString = originString,
+        )
+    }
+
+    fun searchCourseDocs(
+        session: GeniusTaSession,
+        courseId: String,
+        query: String,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): List<CourseDocSearchHit> {
+        if (!isGeniusTaId(courseId)) {
+            throw HomeworkException(HomeworkErrorCode.VALIDATION_ERROR, "GeniusTA 课程 ID 非法")
+        }
+        val trimmed = query.trim().take(160)
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = URLEncoder.encode(trimmed, StandardCharsets.UTF_8)
+        val json = getJson(
+            session = session,
+            path = "/api/v1/courses/$courseId/docs/search?q=$encoded&scope=published&offset=0",
+            nowMillis = nowMillis,
+        )
+        return GeniusTaParser.courseDocSearch(json)
     }
 
     fun downloadAttachment(

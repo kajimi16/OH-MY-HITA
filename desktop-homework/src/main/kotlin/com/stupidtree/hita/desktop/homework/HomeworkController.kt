@@ -8,11 +8,15 @@ import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaClient
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaConnection
+import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaCourse
 import com.stupidtree.hita.desktop.homework.geniusta.GeniusTaSnapshot
 import com.stupidtree.hita.desktop.homework.grader.GraderCasLoginClient
 import com.stupidtree.hita.desktop.homework.grader.GraderClient
 import com.stupidtree.hita.desktop.homework.grader.GraderSessionPolicy
 import com.stupidtree.hita.desktop.homework.grader.GraderSnapshot
+import com.stupidtree.hita.desktop.homework.model.CourseDocDetail
+import com.stupidtree.hita.desktop.homework.model.CourseDocNavigation
+import com.stupidtree.hita.desktop.homework.model.CourseDocSearchHit
 import com.stupidtree.hita.desktop.homework.model.HomeworkAttachment
 import com.stupidtree.hita.desktop.homework.model.HomeworkErrorCode
 import com.stupidtree.hita.desktop.homework.model.HomeworkException
@@ -55,6 +59,16 @@ data class HomeworkUiState(
     val geniusTaLastSyncMillis: Long? = null,
     val geniusTaError: String? = null,
     val items: List<HomeworkItem> = emptyList(),
+    val geniusTaCourses: List<GeniusTaCourse> = emptyList(),
+    val courseDocNavs: Map<String, CourseDocNavigation> = emptyMap(),
+    val courseDocNavLoading: Set<String> = emptySet(),
+    val courseDocNavErrors: Map<String, String> = emptyMap(),
+    val courseDocDetails: Map<String, CourseDocDetail> = emptyMap(),
+    val courseDocDetailLoading: Set<String> = emptySet(),
+    val courseDocDetailErrors: Map<String, String> = emptyMap(),
+    val courseDocSearchResults: Map<String, List<CourseDocSearchHit>> = emptyMap(),
+    val courseDocSearching: Boolean = false,
+    val courseDocSearchError: String? = null,
     val downloadStates: Map<String, AttachmentDownloadState> = emptyMap(),
     val submittingAssignmentKey: String? = null,
     val lastReceipt: SubmissionReceipt? = null,
@@ -395,6 +409,7 @@ class HomeworkController(
                     geniusTaLastSyncMillis = now,
                     geniusTaError = null,
                     items = mergedItems(),
+                    geniusTaCourses = snapshot.courses,
                     bannerMessage = "GeniusTA 已登录并同步 ${snapshot.items.size} 项作业",
                 )
             }
@@ -440,6 +455,7 @@ class HomeworkController(
                     geniusTaLastSyncMillis = now,
                     geniusTaError = null,
                     items = mergedItems(),
+                    geniusTaCourses = snapshot.courses,
                     bannerMessage = "GeniusTA Cookie 已连接并同步 ${snapshot.items.size} 项作业",
                 )
             }
@@ -477,6 +493,7 @@ class HomeworkController(
                     geniusTaLastSyncMillis = now,
                     geniusTaError = null,
                     items = mergedItems(),
+                    geniusTaCourses = snapshot.courses,
                 )
             }
             notifyAgendaSafely()
@@ -499,6 +516,16 @@ class HomeworkController(
                 geniusTaLastSyncMillis = null,
                 geniusTaError = null,
                 items = mergedItems(),
+                geniusTaCourses = emptyList(),
+                courseDocNavs = emptyMap(),
+                courseDocNavLoading = emptySet(),
+                courseDocNavErrors = emptyMap(),
+                courseDocDetails = emptyMap(),
+                courseDocDetailLoading = emptySet(),
+                courseDocDetailErrors = emptyMap(),
+                courseDocSearchResults = emptyMap(),
+                courseDocSearching = false,
+                courseDocSearchError = null,
                 bannerMessage = "已退出 GeniusTA 并清除本地凭据",
             )
         }
@@ -509,6 +536,213 @@ class HomeworkController(
     fun refreshAllAsync() {
         if (graderCredential != null) refreshGraderAsync()
         if (geniusTaConnection != null) refreshGeniusTaAsync()
+    }
+
+    // ---- GeniusTA Course Docs ----
+
+    fun loadCourseDocsNavigationAsync(courseId: String, forceRefresh: Boolean = false) {
+        if (!forceRefresh && stateRef.get().courseDocNavs.containsKey(courseId)) return
+        if (stateRef.get().courseDocNavLoading.contains(courseId)) return
+        submitAsync {
+            runCatching { loadCourseDocsNavigationSync(courseId) }
+        }
+    }
+
+    fun loadCourseDocsNavigationSync(courseId: String): CourseDocNavigation {
+        val conn = geniusTaConnection ?: throw HomeworkException(
+            HomeworkErrorCode.AUTH_EXPIRED,
+            "请先登录 GeniusTA 后查看课程资料",
+        )
+        updateState {
+            it.copy(
+                courseDocNavLoading = it.courseDocNavLoading + courseId,
+                courseDocNavErrors = it.courseDocNavErrors - courseId,
+            )
+        }
+        return try {
+            val nav = geniusTaClient.fetchCourseDocNavigation(conn.session, courseId, nowMillis = clock())
+            updateState {
+                it.copy(
+                    courseDocNavs = it.courseDocNavs + (courseId to nav),
+                    courseDocNavLoading = it.courseDocNavLoading - courseId,
+                    courseDocNavErrors = it.courseDocNavErrors - courseId,
+                )
+            }
+            nav
+        } catch (e: HomeworkException) {
+            updateState {
+                it.copy(
+                    courseDocNavLoading = it.courseDocNavLoading - courseId,
+                    courseDocNavErrors = it.courseDocNavErrors + (courseId to e.message),
+                )
+            }
+            throw e
+        } catch (e: Throwable) {
+            val msg = "加载课程资料目录失败：${e.message ?: e.javaClass.simpleName}"
+            updateState {
+                it.copy(
+                    courseDocNavLoading = it.courseDocNavLoading - courseId,
+                    courseDocNavErrors = it.courseDocNavErrors + (courseId to msg),
+                )
+            }
+            throw HomeworkException(HomeworkErrorCode.NETWORK_ERROR, msg, cause = e)
+        }
+    }
+
+    fun loadCourseDocDetailAsync(courseId: String, docId: String, forceRefresh: Boolean = false) {
+        val cacheKey = docCacheKey(courseId, docId)
+        if (!forceRefresh && stateRef.get().courseDocDetails.containsKey(cacheKey)) return
+        if (stateRef.get().courseDocDetailLoading.contains(cacheKey)) return
+        submitAsync {
+            runCatching { loadCourseDocDetailSync(courseId, docId) }
+        }
+    }
+
+    fun loadCourseDocDetailSync(courseId: String, docId: String): CourseDocDetail {
+        val conn = geniusTaConnection ?: throw HomeworkException(
+            HomeworkErrorCode.AUTH_EXPIRED,
+            "请先登录 GeniusTA 后查看课程文档",
+        )
+        val cacheKey = docCacheKey(courseId, docId)
+        val courseTitle = stateRef.get().geniusTaCourses.firstOrNull { it.id == courseId }?.title ?: courseId
+        updateState {
+            it.copy(
+                courseDocDetailLoading = it.courseDocDetailLoading + cacheKey,
+                courseDocDetailErrors = it.courseDocDetailErrors - cacheKey,
+            )
+        }
+        return try {
+            val detail = geniusTaClient.fetchPublishedCourseDoc(
+                session = conn.session,
+                courseId = courseId,
+                courseTitle = courseTitle,
+                docId = docId,
+                nowMillis = clock(),
+            )
+            updateState {
+                it.copy(
+                    courseDocDetails = it.courseDocDetails + (cacheKey to detail),
+                    courseDocDetailLoading = it.courseDocDetailLoading - cacheKey,
+                    courseDocDetailErrors = it.courseDocDetailErrors - cacheKey,
+                )
+            }
+            detail
+        } catch (e: HomeworkException) {
+            updateState {
+                it.copy(
+                    courseDocDetailLoading = it.courseDocDetailLoading - cacheKey,
+                    courseDocDetailErrors = it.courseDocDetailErrors + (cacheKey to e.message),
+                )
+            }
+            throw e
+        } catch (e: Throwable) {
+            val msg = "加载课程文档详情失败：${e.message ?: e.javaClass.simpleName}"
+            updateState {
+                it.copy(
+                    courseDocDetailLoading = it.courseDocDetailLoading - cacheKey,
+                    courseDocDetailErrors = it.courseDocDetailErrors + (cacheKey to msg),
+                )
+            }
+            throw HomeworkException(HomeworkErrorCode.NETWORK_ERROR, msg, cause = e)
+        }
+    }
+
+    fun searchCourseDocsAsync(courseId: String, query: String) {
+        submitAsync {
+            runCatching { searchCourseDocsSync(courseId, query) }
+        }
+    }
+
+    fun searchCourseDocsSync(courseId: String, query: String): List<CourseDocSearchHit> {
+        val conn = geniusTaConnection ?: throw HomeworkException(
+            HomeworkErrorCode.AUTH_EXPIRED,
+            "请先登录 GeniusTA 后搜索课程资料",
+        )
+        if (query.isBlank()) {
+            clearCourseDocSearch(courseId)
+            return emptyList()
+        }
+        updateState { it.copy(courseDocSearching = true, courseDocSearchError = null) }
+        return try {
+            val hits = geniusTaClient.searchCourseDocs(
+                session = conn.session,
+                courseId = courseId,
+                query = query,
+                nowMillis = clock(),
+            )
+            updateState {
+                it.copy(
+                    courseDocSearching = false,
+                    courseDocSearchError = null,
+                    courseDocSearchResults = it.courseDocSearchResults + (courseId to hits),
+                )
+            }
+            hits
+        } catch (e: HomeworkException) {
+            updateState { it.copy(courseDocSearching = false, courseDocSearchError = e.message) }
+            throw e
+        } catch (e: Throwable) {
+            val msg = "搜索课程资料失败：${e.message ?: e.javaClass.simpleName}"
+            updateState { it.copy(courseDocSearching = false, courseDocSearchError = msg) }
+            throw HomeworkException(HomeworkErrorCode.NETWORK_ERROR, msg, cause = e)
+        }
+    }
+
+    fun clearCourseDocSearch(courseId: String) {
+        updateState {
+            it.copy(
+                courseDocSearching = false,
+                courseDocSearchError = null,
+                courseDocSearchResults = it.courseDocSearchResults - courseId,
+            )
+        }
+    }
+
+    fun downloadCourseDocAssetAsync(
+        courseId: String,
+        docId: String,
+        attachment: HomeworkAttachment,
+        targetDir: File,
+    ) {
+        submitAsync {
+            runCatching { downloadCourseDocAssetSync(courseId, docId, attachment, targetDir) }
+        }
+    }
+
+    fun downloadCourseDocAssetSync(
+        courseId: String,
+        docId: String,
+        attachment: HomeworkAttachment,
+        targetDir: File,
+        maxBytes: Long = SafeFileSupport.MAX_DOWNLOAD_BYTES,
+    ): File {
+        val key = docDownloadKey(courseId, docId, attachment)
+        setDownloadState(key, AttachmentDownloadState.Downloading(0L, attachment.sizeBytes))
+        return try {
+            val conn = geniusTaConnection ?: throw HomeworkException(
+                HomeworkErrorCode.AUTH_EXPIRED,
+                "请先登录 GeniusTA 后再下载资料",
+            )
+            val savedFile = geniusTaClient.downloadAttachment(
+                session = conn.session,
+                attachment = attachment,
+                targetDir = targetDir,
+                maxBytes = maxBytes,
+                nowMillis = clock(),
+            ) { downloaded, total ->
+                setDownloadState(key, AttachmentDownloadState.Downloading(downloaded, total))
+            }
+            setDownloadState(key, AttachmentDownloadState.Saved(savedFile.absolutePath))
+            updateState { it.copy(bannerMessage = "资料已保存至：${savedFile.absolutePath}") }
+            savedFile
+        } catch (e: HomeworkException) {
+            setDownloadState(key, AttachmentDownloadState.Failed(e.message))
+            throw e
+        } catch (e: Throwable) {
+            val msg = "资料下载失败：${e.message ?: e.javaClass.simpleName}"
+            setDownloadState(key, AttachmentDownloadState.Failed(msg))
+            throw HomeworkException(HomeworkErrorCode.NETWORK_ERROR, msg, cause = e)
+        }
     }
 
     // ---- Attachment Download ----
@@ -770,5 +1004,10 @@ class HomeworkController(
     companion object {
         fun downloadKey(item: HomeworkItem, attachment: HomeworkAttachment): String =
             "${item.uniqueKey}:${attachment.id}"
+
+        fun docCacheKey(courseId: String, docId: String): String = "$courseId:$docId"
+
+        fun docDownloadKey(courseId: String, docId: String, attachment: HomeworkAttachment): String =
+            "geniusta-doc:$courseId:$docId:${attachment.id}"
     }
 }
