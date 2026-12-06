@@ -563,7 +563,11 @@ private fun MarketPluginCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                DesktopMonogramBadge(label = plugin.name, seed = plugin.id, size = 40.dp)
+                DesktopPluginBadge(
+                    pluginId = plugin.id,
+                    label = plugin.name,
+                    size = 40.dp,
+                )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
