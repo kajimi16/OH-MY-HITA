@@ -14,13 +14,20 @@ enum class HomeworkPlatform(
 enum class HomeworkSubmissionStatus(val label: String) {
     NOT_SUBMITTED("未提交"),
     SUBMITTED("已提交"),
+    LATE_SUBMITTED("逾期已提交"),
     LATE_UNSUBMITTED("逾期未提交"),
     MAKEUP_UNSUBMITTED("补交未提交"),
     CLOSED_UNSUBMITTED("已关闭未提交"),
-    OVERDUE("已逾期"),
+    OVERDUE("逾期未提交"),
     ;
 
-    val isSubmitted: Boolean get() = this == SUBMITTED
+    val isSubmitted: Boolean get() = this == SUBMITTED || this == LATE_SUBMITTED
+
+    val isOverdueUnsubmitted: Boolean
+        get() = this == OVERDUE ||
+            this == LATE_UNSUBMITTED ||
+            this == MAKEUP_UNSUBMITTED ||
+            this == CLOSED_UNSUBMITTED
 }
 
 /** 课程作业 / 实验附件资源。 */
@@ -53,6 +60,32 @@ data class HomeworkItem(
 
     val canSubmit: Boolean
         get() = published && submissionStatus != HomeworkSubmissionStatus.CLOSED_UNSUBMITTED
+
+    fun isLateSubmitted(): Boolean =
+        submitted && (
+            submissionStatus == HomeworkSubmissionStatus.LATE_SUBMITTED ||
+                (dueAtMillis != null && submittedAtMillis != null && submittedAtMillis > dueAtMillis)
+            )
+
+    fun isOverdueUnsubmitted(nowMillis: Long): Boolean =
+        !submitted && (
+            submissionStatus.isOverdueUnsubmitted ||
+                (dueAtMillis != null && dueAtMillis < nowMillis)
+            )
+
+    fun isPendingUpcoming(nowMillis: Long): Boolean =
+        !submitted && !isOverdueUnsubmitted(nowMillis)
+
+    fun displayStatusLabel(nowMillis: Long): String = when {
+        isLateSubmitted() -> HomeworkSubmissionStatus.LATE_SUBMITTED.label
+        submitted -> "按时已提交"
+        submissionStatus == HomeworkSubmissionStatus.CLOSED_UNSUBMITTED ->
+            HomeworkSubmissionStatus.CLOSED_UNSUBMITTED.label
+        submissionStatus == HomeworkSubmissionStatus.MAKEUP_UNSUBMITTED ->
+            HomeworkSubmissionStatus.MAKEUP_UNSUBMITTED.label
+        isOverdueUnsubmitted(nowMillis) -> HomeworkSubmissionStatus.OVERDUE.label
+        else -> "待提交"
+    }
 }
 
 /** 实验报告上传提交成功后的服务端回执。 */

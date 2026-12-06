@@ -130,17 +130,17 @@ object GeniusTaParser {
             }
             val dueAt = (schedule ?: assignment).deadline("due_date")
 
+            val submittedAt = (
+                submissionObj.optionalString("submitted_at")
+                    ?: submissionObj.optionalString("updated_at")
+                )?.let(::parseIsoTimestamp)
             val submitted = !isUnsubmittedStatus(rawStatus)
-            val mappedStatus = mapStatus(rawStatus, dueAt, nowMillis)
+            val mappedStatus = mapStatus(rawStatus, dueAt, submittedAt, nowMillis)
             val assignmentId = assignment.id("public_id")
             val description = assignment.optionalString("description")
                 ?: assignment.optionalString("content")
             val submissionId = submissionObj.optionalString("submission_id")
                 ?: submissionObj.optionalString("public_id")
-            val submittedAt = (
-                submissionObj.optionalString("submitted_at")
-                    ?: submissionObj.optionalString("updated_at")
-                )?.let(::parseIsoTimestamp)
             val attachments = parseAttachments(
                 assignment.get("attachments") ?: assignment.get("resources") ?: assignment.get("files"),
                 fallbackPrefix = "gta-$assignmentId",
@@ -206,7 +206,12 @@ object GeniusTaParser {
             ?: obj.optionalString("error")
     }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    private fun mapStatus(rawStatus: String, dueAt: Long?, nowMillis: Long): HomeworkSubmissionStatus =
+    private fun mapStatus(
+        rawStatus: String,
+        dueAt: Long?,
+        submittedAt: Long?,
+        nowMillis: Long,
+    ): HomeworkSubmissionStatus =
         when (rawStatus) {
             "not_submitted" -> if (dueAt != null && dueAt < nowMillis) {
                 HomeworkSubmissionStatus.OVERDUE
@@ -216,7 +221,12 @@ object GeniusTaParser {
             "late_unsubmitted" -> HomeworkSubmissionStatus.LATE_UNSUBMITTED
             "makeup_unsubmitted" -> HomeworkSubmissionStatus.MAKEUP_UNSUBMITTED
             "closed_unsubmitted" -> HomeworkSubmissionStatus.CLOSED_UNSUBMITTED
-            else -> HomeworkSubmissionStatus.SUBMITTED
+            "late_submitted", "makeup_submitted" -> HomeworkSubmissionStatus.LATE_SUBMITTED
+            else -> if (dueAt != null && submittedAt != null && submittedAt > dueAt) {
+                HomeworkSubmissionStatus.LATE_SUBMITTED
+            } else {
+                HomeworkSubmissionStatus.SUBMITTED
+            }
         }
 
     private fun parseAttachments(element: JsonElement?, fallbackPrefix: String): List<HomeworkAttachment> {

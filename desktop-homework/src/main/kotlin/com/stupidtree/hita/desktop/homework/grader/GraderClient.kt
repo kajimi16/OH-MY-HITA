@@ -73,7 +73,12 @@ class GraderClient(
         val items = uniqueAssignments.map { assignment ->
             val sub = latestByAssignment[assignment.id]
             val submitted = sub != null
+            val isLateSubmission = submitted &&
+                assignment.dueAtMillis != null &&
+                sub?.submittedAtMillis != null &&
+                sub.submittedAtMillis > assignment.dueAtMillis
             val status = when {
+                isLateSubmission -> HomeworkSubmissionStatus.LATE_SUBMITTED
                 submitted -> HomeworkSubmissionStatus.SUBMITTED
                 assignment.dueAtMillis != null && assignment.dueAtMillis < nowMillis ->
                     HomeworkSubmissionStatus.OVERDUE

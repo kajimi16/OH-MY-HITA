@@ -219,6 +219,72 @@ class GraderClientAndParserTest {
     }
 
     @Test
+    fun fetchSnapshotDistinguishesLateSubmittedVsOverdueUnsubmitted() {
+        val server = startMockServer { s ->
+            s.createContext("/api/auth/current_user/") { ex ->
+                respondJson(ex, 200, """{"id":42,"username":"demo_stu","real_name":"测试同学"}""")
+            }
+            s.createContext("/api/courses/") { ex ->
+                respondJson(ex, 200, """[{"id":10,"title":"计算机网络"}]""")
+            }
+            s.createContext("/api/assignments/") { ex ->
+                respondJson(
+                    ex,
+                    200,
+                    """
+                    [
+                      {"id":301,"title":"按时已交","course":10,"published":true,"due_time":"2026-06-04T23:59:00+08:00"},
+                      {"id":302,"title":"逾期已交","course":10,"published":true,"due_time":"2026-06-03T23:59:00+08:00"},
+                      {"id":303,"title":"逾期未交","course":10,"published":true,"due_time":"2026-06-02T23:59:00+08:00"}
+                    ]
+                    """.trimIndent(),
+                )
+            }
+            s.createContext("/api/submissions/") { ex ->
+                respondJson(
+                    ex,
+                    200,
+                    """
+                    [
+                      {"id":9101,"assignment":301,"created_at":"2026-06-04T12:00:00+08:00","status":1},
+                      {"id":9102,"assignment":302,"created_at":"2026-06-04T08:00:00+08:00","status":0}
+                    ]
+                    """.trimIndent(),
+                )
+            }
+        }
+        try {
+            val client = GraderClient(baseOrigin = serverOrigin(server))
+            val now = OffsetDateTime.parse("2026-06-05T10:00:00+08:00").toInstant().toEpochMilli()
+            val snapshot = client.fetchSnapshot(cookieHeader = "sessionid=test-grader-late-check", nowMillis = now)
+
+            val onTime = snapshot.items.first { it.id == "301" }
+            assertEquals(HomeworkSubmissionStatus.SUBMITTED, onTime.submissionStatus)
+            assertFalse(onTime.isLateSubmitted())
+            assertFalse(onTime.isOverdueUnsubmitted(now))
+            assertEquals("按时已提交", onTime.displayStatusLabel(now))
+
+            val lateSubmitted = snapshot.items.first { it.id == "302" }
+            assertTrue(lateSubmitted.submitted)
+            assertEquals(HomeworkSubmissionStatus.LATE_SUBMITTED, lateSubmitted.submissionStatus)
+            assertEquals("逾期已提交", lateSubmitted.submissionStatus.label)
+            assertTrue(lateSubmitted.isLateSubmitted())
+            assertFalse(lateSubmitted.isOverdueUnsubmitted(now))
+            assertEquals("逾期已提交", lateSubmitted.displayStatusLabel(now))
+
+            val overdueUnsubmitted = snapshot.items.first { it.id == "303" }
+            assertFalse(overdueUnsubmitted.submitted)
+            assertEquals(HomeworkSubmissionStatus.OVERDUE, overdueUnsubmitted.submissionStatus)
+            assertEquals("逾期未提交", overdueUnsubmitted.submissionStatus.label)
+            assertFalse(overdueUnsubmitted.isLateSubmitted())
+            assertTrue(overdueUnsubmitted.isOverdueUnsubmitted(now))
+            assertEquals("逾期未提交", overdueUnsubmitted.displayStatusLabel(now))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
     fun redirectsAndOversizeJsonAreRejected() {
         val server = startMockServer { s ->
             s.createContext("/api/auth/current_user/") { ex ->

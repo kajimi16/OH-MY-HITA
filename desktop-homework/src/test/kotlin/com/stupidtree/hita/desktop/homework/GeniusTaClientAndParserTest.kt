@@ -124,6 +124,22 @@ class GeniusTaClientAndParserTest {
                   "section_schedules": []
                 },
                 {
+                  "public_id": "a-5",
+                  "title": "Lab4 目标代码（状态标记逾期已提交）",
+                  "is_released": true,
+                  "due_date": "2026-04-10T23:59:00+08:00",
+                  "submission_state": {"status": "late_submitted", "submission_id": "sub-89", "submitted_at": "2026-04-11T09:00:00+08:00"},
+                  "section_schedules": []
+                },
+                {
+                  "public_id": "a-6",
+                  "title": "Lab5 优化（按时间超期后提交）",
+                  "is_released": true,
+                  "due_date": "2026-04-08T23:59:00+08:00",
+                  "submission_state": {"status": "submitted", "submission_id": "sub-90", "submitted_at": "2026-04-09T01:00:00+08:00"},
+                  "section_schedules": []
+                },
+                {
                   "public_id": "a-4",
                   "title": "未发布草稿",
                   "is_released": false,
@@ -137,7 +153,7 @@ class GeniusTaClientAndParserTest {
 
         val now = OffsetDateTime.parse("2026-04-02T10:00:00+08:00").toInstant().toEpochMilli()
         val list = GeniusTaParser.assignments(payload, sectionedCourse, nowMillis = now)
-        assertEquals(listOf("a-1", "a-2", "a-3"), list.map { it.id })
+        assertEquals(listOf("a-1", "a-2", "a-3", "a-5", "a-6"), list.map { it.id })
 
         val a1 = list[0]
         assertEquals(
@@ -155,7 +171,16 @@ class GeniusTaClientAndParserTest {
 
         val a3 = list[2]
         assertTrue(a3.submitted)
+        assertEquals(HomeworkSubmissionStatus.SUBMITTED, a3.submissionStatus)
         assertEquals("sub-88", a3.submissionId)
+
+        val a5 = list[3]
+        assertTrue(a5.submitted)
+        assertEquals(HomeworkSubmissionStatus.LATE_SUBMITTED, a5.submissionStatus)
+
+        val a6 = list[4]
+        assertTrue(a6.submitted)
+        assertEquals(HomeworkSubmissionStatus.LATE_SUBMITTED, a6.submissionStatus)
 
         // 超过 64 层深度的嵌套 JSON 必须被 BoundedJsonReader 拦截
         val deepJson = """{"data":""" + "[".repeat(70) + "]".repeat(70) + "}"
