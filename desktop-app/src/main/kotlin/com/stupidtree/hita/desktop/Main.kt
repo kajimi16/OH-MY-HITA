@@ -299,7 +299,12 @@ fun main(args: Array<String>) {
     }
 
     val accountDir = defaultAccountDir()
-    val accountStore = DesktopAccountStore(accountDir.toPath())
+    val accountStore = DesktopAccountStore(
+        accountDir = accountDir.toPath(),
+        legacyPluginSessionPath = pluginsDir.toPath()
+            .resolve("com.stupidtree.hita.desktop.eas.hitsz")
+            .resolve(DesktopAccountStore.SESSION_FILE_NAME),
+    )
     val accountController = DesktopAccountController(
         accountStore = accountStore,
         sharedSessionStore = sharedSessionStore,

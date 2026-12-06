@@ -1181,8 +1181,8 @@ private fun DesktopSidebar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "暂无置顶 · 点击「管理置顶」添加常用扩展",
-                            fontSize = 10.5.sp,
+                            text = "暂无置顶 · 点击管理",
+                            fontSize = 11.sp,
                             color = palette.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

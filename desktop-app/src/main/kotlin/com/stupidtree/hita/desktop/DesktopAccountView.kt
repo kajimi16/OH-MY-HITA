@@ -1,9 +1,11 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -21,8 +23,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +39,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.AlertDialog
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
+import androidx.compose.material.Slider
+import androidx.compose.material.SliderDefaults
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,14 +50,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,17 +78,21 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasEndpointMode
+import com.stupidtree.hita.desktop.eas.hitsz.HitszStudentProfile
 import com.stupidtree.hita.desktop.host.InstalledPluginInfo
 import com.stupidtree.hita.desktop.host.RegisteredDesktopPanel
 import org.jetbrains.skia.Image as SkiaImage
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.util.Locale
 import javax.swing.SwingUtilities
+import kotlin.math.roundToInt
 
 private enum class AccountLoginMethod(val label: String) {
     CREDENTIALS("学号密码直连"),
@@ -276,6 +299,7 @@ internal fun DesktopAccountView(
     var revealCookie by remember { mutableStateOf(false) }
     var showSwitchAccount by remember { mutableStateOf(false) }
     var clearBrowserOnLogout by remember { mutableStateOf(false) }
+    var pendingCropSource by remember { mutableStateOf<LoadedAvatarSource?>(null) }
 
     val connected = uiState.loggedIn && !uiState.sessionExpired
     LaunchedEffect(connected) {
@@ -284,6 +308,24 @@ internal fun DesktopAccountView(
             cookieInput = ""
             showSwitchAccount = false
         }
+    }
+
+    pendingCropSource?.let { cropSource ->
+        AvatarCropDialog(
+            source = cropSource,
+            onPickAnother = {
+                pickAvatarImageFile()?.let { file ->
+                    controller.prepareAvatarCrop(file).onSuccess { loaded ->
+                        pendingCropSource = loaded
+                    }
+                }
+            },
+            onConfirm = { cropSpec ->
+                controller.uploadAvatar(cropSource.file, cropSpec)
+                pendingCropSource = null
+            },
+            onDismiss = { pendingCropSource = null },
+        )
     }
 
     Box(
@@ -306,7 +348,11 @@ internal fun DesktopAccountView(
                 onNicknameChange = { nicknameInput = it.take(32) },
                 onBioChange = { bioInput = it.take(80) },
                 onPickAvatar = {
-                    pickAvatarImageFile()?.let { file -> controller.uploadAvatar(file) }
+                    pickAvatarImageFile()?.let { file ->
+                        controller.prepareAvatarCrop(file).onSuccess { loaded ->
+                            pendingCropSource = loaded
+                        }
+                    }
                 },
                 onResetAvatar = { controller.resetAvatar() },
                 onSaveProfile = { controller.updateProfile(nicknameInput, bioInput) },
@@ -818,6 +864,20 @@ private fun UnifiedEasSessionCard(
                 }
             } else {
                 // 已登录已认证学生信息卡片
+                val channelBadgeText = when {
+                    uiState.usingMobileToken -> "移动教务直连"
+                    uiState.endpointMode == HitszEasEndpointMode.PROXY -> "校外代理通道"
+                    else -> "校内教务直连"
+                }
+                val hasRealProfile = !isPlaceholderEasProfile(
+                    HitszStudentProfile(
+                        displayName = uiState.easDisplayName.orEmpty(),
+                        maskedStudentId = uiState.maskedStudentId,
+                        school = uiState.department,
+                        studentType = uiState.studentType,
+                    ),
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -830,17 +890,10 @@ private fun UnifiedEasSessionCard(
                         dotColor = palette.successDot,
                     )
                     DesktopBadge(
-                        text = endpointShortLabel(uiState.endpointMode),
+                        text = channelBadgeText,
                         accent = palette.infoText,
                         backgroundColor = palette.infoBg,
                     )
-                    if (uiState.usingMobileToken) {
-                        DesktopBadge(
-                            text = "移动直连",
-                            accent = palette.textSecondary,
-                            backgroundColor = palette.subtleSurface,
-                        )
-                    }
                     Spacer(Modifier.weight(1f))
                     uiState.verifiedAtText?.takeIf { it.isNotBlank() }?.let { verified ->
                         Text(
@@ -852,40 +905,65 @@ private fun UnifiedEasSessionCard(
                     }
                 }
 
-                val infoItems = listOf(
-                    "姓名" to (uiState.easDisplayName?.takeIf { it.isNotBlank() } ?: "已认证学生"),
-                    "学号" to (uiState.maskedStudentId?.takeIf { it.isNotBlank() } ?: "—"),
-                    "院系" to (uiState.department?.takeIf { it.isNotBlank() } ?: "—"),
-                    "培养层次" to (uiState.studentType?.takeIf { it.isNotBlank() } ?: "—"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    infoItems.forEach { (label, value) ->
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(palette.subtleSurface, RoundedCornerShape(10.dp))
-                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                fontSize = 11.sp,
-                                color = palette.textMuted,
-                            )
-                            Text(
-                                text = value,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                style = TabularNumeralStyle,
-                                color = palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                if (hasRealProfile) {
+                    val infoItems = listOf(
+                        "姓名" to (uiState.easDisplayName?.takeIf { it.isNotBlank() } ?: "已认证学生"),
+                        "学号" to (uiState.maskedStudentId?.takeIf { it.isNotBlank() } ?: "—"),
+                        "院系" to (uiState.department?.takeIf { it.isNotBlank() } ?: "—"),
+                        "培养层次" to (uiState.studentType?.takeIf { it.isNotBlank() } ?: "—"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        infoItems.forEach { (label, value) ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(palette.subtleSurface, RoundedCornerShape(10.dp))
+                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    color = palette.textMuted,
+                                )
+                                Text(
+                                    text = value,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    style = TabularNumeralStyle,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(palette.subtleSurface, RoundedCornerShape(10.dp))
+                            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = DesktopIcons.ShieldCheck,
+                            contentDescription = null,
+                            tint = palette.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "已通过教务会话认证并自动共享给下方扩展；如需同步显示完整姓名、学号与院系，可点击「切换 / 重登」使用学号密码直连。",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
 
@@ -1551,5 +1629,337 @@ private fun pickAvatarImageFile(): File? {
         File(dialog.directory ?: ".", fileName)
     } finally {
         dialog.dispose()
+    }
+}
+
+/**
+ * 交互式头像手动框选与缩放裁切弹窗：支持拖拽移动取景框、鼠标滚轮与滑块缩放，并实时预览双尺寸圆形效果。
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun AvatarCropDialog(
+    source: LoadedAvatarSource,
+    onPickAnother: () -> Unit,
+    onConfirm: (AvatarCropSpec) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = DesktopDesign.palette
+    val density = LocalDensity.current
+    val previewBitmap = remember(source) {
+        runCatching { SkiaImage.makeFromEncoded(source.previewBytes).toComposeImageBitmap() }.getOrNull()
+    }
+
+    val stageDp = 280.dp
+    val stagePx = with(density) { stageDp.toPx() }
+    val srcW = source.width.coerceAtLeast(1).toFloat()
+    val srcH = source.height.coerceAtLeast(1).toFloat()
+    val baseScale = stagePx / minOf(srcW, srcH)
+
+    var zoom by remember(source) { mutableStateOf(1f) }
+    var panX by remember(source) { mutableStateOf(0f) }
+    var panY by remember(source) { mutableStateOf(0f) }
+
+    fun clampPan(rawX: Float, rawY: Float, targetZoom: Float): Pair<Float, Float> {
+        val dispW = srcW * baseScale * targetZoom
+        val dispH = srcH * baseScale * targetZoom
+        val maxX = ((dispW - stagePx) / 2f).coerceAtLeast(0f)
+        val maxY = ((dispH - stagePx) / 2f).coerceAtLeast(0f)
+        return rawX.coerceIn(-maxX, maxX) to rawY.coerceIn(-maxY, maxY)
+    }
+
+    fun updateZoom(newZoom: Float) {
+        val clampedZoom = newZoom.coerceIn(1f, DesktopAccountStore.MAX_AVATAR_ZOOM)
+        val ratio = clampedZoom / zoom
+        val (nx, ny) = clampPan(panX * ratio, panY * ratio, clampedZoom)
+        zoom = clampedZoom
+        panX = nx
+        panY = ny
+    }
+
+    val currentCrop = remember(zoom, panX, panY, source) {
+        val scale = baseScale * zoom
+        AvatarCropSpec(
+            centerXRatio = ((srcW / 2f - panX / scale) / srcW).coerceIn(0f, 1f),
+            centerYRatio = ((srcH / 2f - panY / scale) / srcH).coerceIn(0f, 1f),
+            zoom = zoom,
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        backgroundColor = palette.elevated,
+        title = null,
+        text = {
+            Column(
+                modifier = Modifier.widthIn(min = 470.dp, max = 520.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "裁切头像",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        Text(
+                            text = "拖拽移动取景位置，滚轮或滑块调整缩放范围",
+                            fontSize = 12.sp,
+                            color = palette.textSecondary,
+                        )
+                    }
+                    DesktopBadge(
+                        text = "${source.width}×${source.height}",
+                        accent = palette.textSecondary,
+                        backgroundColor = palette.subtleSurface,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    // 左侧正方形拖拽/缩放画布 + 圆形蒙版框
+                    Box(
+                        modifier = Modifier
+                            .size(stageDp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF0F1216))
+                            .border(1.dp, palette.borderStrong, RoundedCornerShape(12.dp))
+                            .clipToBounds()
+                            .pointerInput(source) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val (nx, ny) = clampPan(panX + dragAmount.x, panY + dragAmount.y, zoom)
+                                    panX = nx
+                                    panY = ny
+                                }
+                            }
+                            .onPointerEvent(PointerEventType.Scroll) { event ->
+                                val deltaY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                if (deltaY != 0f) {
+                                    updateZoom(zoom + if (deltaY < 0f) 0.18f else -0.18f)
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (previewBitmap != null) {
+                            val dispWDp = with(density) { (srcW * baseScale * zoom).toDp() }
+                            val dispHDp = with(density) { (srcH * baseScale * zoom).toDp() }
+                            Image(
+                                bitmap = previewBitmap,
+                                contentDescription = "待裁切头像",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .requiredSize(dispWDp, dispHDp)
+                                    .offset { IntOffset(panX.roundToInt(), panY.roundToInt()) },
+                            )
+                        }
+                        // 半透明暗角遮罩 + 清晰圆形框线 + 辅助九宫格线
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            val maskPath = Path().apply {
+                                fillType = PathFillType.EvenOdd
+                                addRect(Rect(0f, 0f, w, h))
+                                addOval(Rect(0f, 0f, w, h))
+                            }
+                            drawPath(maskPath, color = Color.Black.copy(alpha = 0.54f))
+                            drawOval(
+                                color = Color.White.copy(alpha = 0.90f),
+                                topLeft = Offset(1f, 1f),
+                                size = androidx.compose.ui.geometry.Size(w - 2f, h - 2f),
+                                style = Stroke(width = 1.8.dp.toPx()),
+                            )
+                            val guideColor = Color.White.copy(alpha = 0.22f)
+                            val thirdW = w / 3f
+                            val thirdH = h / 3f
+                            drawLine(guideColor, Offset(thirdW, 18f), Offset(thirdW, h - 18f), strokeWidth = 0.75f)
+                            drawLine(guideColor, Offset(thirdW * 2f, 18f), Offset(thirdW * 2f, h - 18f), strokeWidth = 0.75f)
+                            drawLine(guideColor, Offset(18f, thirdH), Offset(w - 18f, thirdH), strokeWidth = 0.75f)
+                            drawLine(guideColor, Offset(18f, thirdH * 2f), Offset(w - 18f, thirdH * 2f), strokeWidth = 0.75f)
+                        }
+                    }
+
+                    // 右侧实时圆形效果预览
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "实时圆形预览",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.textPrimary,
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(palette.subtleSurface, RoundedCornerShape(10.dp))
+                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                .padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularCropPreviewTile(
+                                bitmap = previewBitmap,
+                                srcW = srcW,
+                                srcH = srcH,
+                                baseScale = baseScale,
+                                stagePx = stagePx,
+                                zoom = zoom,
+                                panX = panX,
+                                panY = panY,
+                                size = 76.dp,
+                                label = "个人中心 (76px)",
+                            )
+                            CircularCropPreviewTile(
+                                bitmap = previewBitmap,
+                                srcW = srcW,
+                                srcH = srcH,
+                                baseScale = baseScale,
+                                stagePx = stagePx,
+                                zoom = zoom,
+                                panX = panX,
+                                panY = panY,
+                                size = 32.dp,
+                                label = "侧边栏 (32px)",
+                            )
+                        }
+                        DesktopSecondaryButton(
+                            text = "重新选图",
+                            icon = DesktopIcons.Camera,
+                            onClick = onPickAnother,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                // 缩放调节条
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.subtleSurface, RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DesktopGhostButton(
+                        text = "－",
+                        enabled = zoom > 1.01f,
+                        onClick = { updateZoom(zoom - 0.25f) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Slider(
+                        value = zoom,
+                        onValueChange = { updateZoom(it) },
+                        valueRange = 1f..DesktopAccountStore.MAX_AVATAR_ZOOM,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.primary,
+                            activeTrackColor = palette.primary,
+                            inactiveTrackColor = palette.borderStrong,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    DesktopGhostButton(
+                        text = "＋",
+                        enabled = zoom < DesktopAccountStore.MAX_AVATAR_ZOOM - 0.01f,
+                        onClick = { updateZoom(zoom + 0.25f) },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.1fx", zoom),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TabularNumeralStyle,
+                        color = palette.textPrimary,
+                        modifier = Modifier.width(34.dp),
+                    )
+                    DesktopGhostButton(
+                        text = "重置",
+                        onClick = {
+                            zoom = 1f
+                            panX = 0f
+                            panY = 0f
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            DesktopGhostButton(text = "取消", onClick = onDismiss)
+        },
+        confirmButton = {
+            DesktopPrimaryButton(
+                text = "确认裁切并保存",
+                icon = DesktopIcons.Check,
+                onClick = { onConfirm(currentCrop) },
+            )
+        },
+    )
+}
+
+@Composable
+private fun CircularCropPreviewTile(
+    bitmap: ImageBitmap?,
+    srcW: Float,
+    srcH: Float,
+    baseScale: Float,
+    stagePx: Float,
+    zoom: Float,
+    panX: Float,
+    panY: Float,
+    size: Dp,
+    label: String,
+) {
+    val palette = DesktopDesign.palette
+    val density = LocalDensity.current
+    val previewPx = with(density) { size.toPx() }
+    val scaleFactor = previewPx / stagePx
+    val dispWDp = with(density) { (srcW * baseScale * zoom * scaleFactor).toDp() }
+    val dispHDp = with(density) { (srcH * baseScale * zoom * scaleFactor).toDp() }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(palette.card, CircleShape)
+                .border(1.dp, palette.borderStrong, CircleShape)
+                .clipToBounds(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = label,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier
+                        .requiredSize(dispWDp, dispHDp)
+                        .offset {
+                            IntOffset(
+                                (panX * scaleFactor).roundToInt(),
+                                (panY * scaleFactor).roundToInt(),
+                            )
+                        },
+                )
+            }
+        }
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            style = TabularNumeralStyle,
+            color = palette.textMuted,
+        )
     }
 }
