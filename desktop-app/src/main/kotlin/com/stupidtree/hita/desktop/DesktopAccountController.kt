@@ -400,9 +400,26 @@ internal class DesktopAccountController(
         onProfileConfigChanged(cleanNickname, cleanBio, nextState.avatarData?.version ?: 0L)
     }
 
-    fun uploadAvatar(file: File) {
+    fun prepareAvatarCrop(file: File): Result<LoadedAvatarSource> {
+        return try {
+            val loaded = accountStore.loadSourceImageForCrop(file)
+            updateState { it.copy(errorMessage = null) }
+            Result.success(loaded)
+        } catch (e: IllegalArgumentException) {
+            val msg = e.message ?: "无法读取所选图片，请选择 PNG、JPG、BMP 或 GIF 图片。"
+            updateState { it.copy(errorMessage = msg, infoMessage = null) }
+            Result.failure(IllegalArgumentException(msg, e))
+        } catch (t: Throwable) {
+            logger?.warn("failed to prepare avatar image for crop: ${t.javaClass.simpleName}")
+            val msg = "加载头像原图失败，请确认图片格式有效后重试。"
+            updateState { it.copy(errorMessage = msg, infoMessage = null) }
+            Result.failure(IllegalArgumentException(msg, t))
+        }
+    }
+
+    fun uploadAvatar(file: File, crop: AvatarCropSpec = AvatarCropSpec()) {
         try {
-            val pngBytes = accountStore.saveAvatarFromFile(file)
+            val pngBytes = accountStore.saveAvatarFromFile(file, crop)
             val nextVersion = maxOf(clockMillis(), (state.avatarData?.version ?: 0L) + 1L)
             val avatarData = AvatarImageData(version = nextVersion, bytes = pngBytes)
             val nextState = updateState {
@@ -455,21 +472,35 @@ internal class DesktopAccountController(
     private fun restoreSavedSession() {
         val stored = runCatching { accountStore.loadSession() }.getOrNull() ?: return
         val mode = resolveEndpointMode(stored.baseUrl, stored.endpointMode, state.endpointMode)
-        val profile = stored.displayName?.let { name ->
+        val storedProfile = stored.displayName?.let { name ->
             HitszStudentProfile(
                 displayName = name,
                 maskedStudentId = stored.maskedStudentId,
                 school = stored.department,
                 studentType = stored.studentType,
             )
-        }
-        val restored = HitszEasSession(
+        }?.takeUnless(::isPlaceholderEasProfile)
+        val candidate = HitszEasSession(
             baseUrl = stored.baseUrl,
             cookies = stored.cookies,
             verifiedAtMillis = stored.verifiedAtMillis,
-            profile = profile,
+            profile = storedProfile,
             accessToken = stored.accessToken,
         )
+        val effectiveProfile = resolveEffectiveProfile(storedProfile, candidate)
+        val restored = candidate.copy(profile = effectiveProfile)
+        if (effectiveProfile != null && effectiveProfile != storedProfile) {
+            runCatching {
+                accountStore.saveSession(
+                    stored.copy(
+                        displayName = effectiveProfile.displayName,
+                        maskedStudentId = effectiveProfile.maskedStudentId,
+                        department = effectiveProfile.school,
+                        studentType = effectiveProfile.studentType,
+                    ),
+                )
+            }
+        }
         currentSession = restored
         updateState {
             it.copy(
@@ -478,10 +509,10 @@ internal class DesktopAccountController(
                 usingMobileToken = !restored.accessToken.isNullOrBlank(),
                 endpointMode = mode,
                 connectedBaseUrl = restored.baseUrl,
-                easDisplayName = stored.displayName ?: "已恢复本地教务会话",
-                maskedStudentId = stored.maskedStudentId,
-                department = stored.department,
-                studentType = stored.studentType,
+                easDisplayName = effectiveProfile?.displayName,
+                maskedStudentId = effectiveProfile?.maskedStudentId,
+                department = effectiveProfile?.school,
+                studentType = effectiveProfile?.studentType,
                 verifiedAtText = formatTimestamp(stored.verifiedAtMillis),
             )
         }
@@ -559,43 +590,57 @@ internal class DesktopAccountController(
         publishToShared: Boolean,
     ) {
         val resolvedMode = resolveEndpointMode(session.baseUrl, null, fallbackMode)
+        val effectiveProfile = resolveEffectiveProfile(profile, session)
+        val effectiveSession = session.copy(profile = effectiveProfile)
         val stored = StoredHostEasSession(
-            baseUrl = session.baseUrl,
-            cookies = session.cookies,
-            accessToken = session.accessToken,
+            baseUrl = effectiveSession.baseUrl,
+            cookies = effectiveSession.cookies,
+            accessToken = effectiveSession.accessToken,
             endpointMode = resolvedMode.name,
-            displayName = profile.displayName,
-            maskedStudentId = profile.maskedStudentId,
-            department = profile.school,
-            studentType = profile.studentType,
-            verifiedAtMillis = session.verifiedAtMillis,
+            displayName = effectiveProfile?.displayName,
+            maskedStudentId = effectiveProfile?.maskedStudentId,
+            department = effectiveProfile?.school,
+            studentType = effectiveProfile?.studentType,
+            verifiedAtMillis = effectiveSession.verifiedAtMillis,
         )
         accountStore.saveSession(stored)
-        currentSession = session
+        currentSession = effectiveSession
         if (publishToShared) {
-            publishSharedSession(session)
+            publishSharedSession(effectiveSession)
         }
         val hasShared = runCatching { webLoginService?.hasSharedProfile == true }.getOrDefault(false)
         updateState {
             it.copy(
                 loggedIn = true,
                 sessionExpired = false,
-                usingMobileToken = !session.accessToken.isNullOrBlank(),
+                usingMobileToken = !effectiveSession.accessToken.isNullOrBlank(),
                 endpointMode = resolvedMode,
-                connectedBaseUrl = session.baseUrl,
-                easDisplayName = profile.displayName,
-                maskedStudentId = profile.maskedStudentId,
-                department = profile.school,
-                studentType = profile.studentType,
-                verifiedAtText = formatTimestamp(session.verifiedAtMillis),
+                connectedBaseUrl = effectiveSession.baseUrl,
+                easDisplayName = effectiveProfile?.displayName,
+                maskedStudentId = effectiveProfile?.maskedStudentId,
+                department = effectiveProfile?.school,
+                studentType = effectiveProfile?.studentType,
+                verifiedAtText = formatTimestamp(effectiveSession.verifiedAtMillis),
                 hasSharedBrowserProfile = hasShared,
                 infoMessage = infoMessage,
                 errorMessage = null,
             )
         }
         logger?.info(
-            "host HITSZ EAS session active (mode=${resolvedMode.name}, ${HitszCookieSanitizer.redactForLog(session.cookies)}, hasToken=${!session.accessToken.isNullOrBlank()})",
+            "host HITSZ EAS session active (mode=${resolvedMode.name}, ${HitszCookieSanitizer.redactForLog(effectiveSession.cookies)}, hasToken=${!effectiveSession.accessToken.isNullOrBlank()})",
         )
+    }
+
+    private fun resolveEffectiveProfile(
+        incoming: HitszStudentProfile?,
+        session: HitszEasSession,
+    ): HitszStudentProfile? {
+        if (!isPlaceholderEasProfile(incoming)) return incoming
+        val existing = currentSession
+        if (matchesSameCredentials(existing, session) && !isPlaceholderEasProfile(existing?.profile)) {
+            return existing?.profile
+        }
+        return accountStore.findMatchingLegacyProfile(session.accessToken, session.cookies)
     }
 
     private fun publishSharedSession(session: HitszEasSession) {
@@ -738,6 +783,19 @@ internal class DesktopAccountController(
                 .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
                 .associate { (k, v) -> k.trim() to v.trim() }
             return current.cookies == incomingCookies
+        }
+
+        private fun matchesSameCredentials(a: HitszEasSession?, b: HitszEasSession): Boolean {
+            if (a == null) return false
+            val aToken = a.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+            val bToken = b.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+            if (aToken != null && aToken == bToken) return true
+            val aJsid = a.cookies["JSESSIONID"]?.trim()?.takeIf { it.isNotEmpty() }
+            val bJsid = b.cookies["JSESSIONID"]?.trim()?.takeIf { it.isNotEmpty() }
+            if (aJsid != null && aJsid == bJsid) return true
+            val aSession = a.cookies["SESSION"]?.trim()?.takeIf { it.isNotEmpty() }
+            val bSession = b.cookies["SESSION"]?.trim()?.takeIf { it.isNotEmpty() }
+            return aSession != null && aSession == bSession
         }
 
         private fun allowedWebCookies(mode: HitszEasEndpointMode): Set<String> = when (mode) {

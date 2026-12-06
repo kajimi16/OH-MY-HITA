@@ -4,10 +4,12 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.stupidtree.hita.desktop.eas.hitsz.HitszCookieSanitizer
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
+import com.stupidtree.hita.desktop.eas.hitsz.HitszStudentProfile
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.roundToInt
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -42,16 +44,67 @@ internal data class StoredHostEasSession(
         "StoredHostEasSession(baseUrl=$baseUrl, endpointMode=$endpointMode, cookieKeys=${cookies.keys.sorted()}, hasAccessToken=${!accessToken.isNullOrBlank()}, verifiedAtMillis=$verifiedAtMillis)"
 }
 
+/** 头像手动裁切参数（基于原图比例与放大倍率）。 */
+internal data class AvatarCropSpec(
+    val centerXRatio: Float = 0.5f,
+    val centerYRatio: Float = 0.5f,
+    val zoom: Float = 1f,
+)
+
+/** 待裁切头像原图信息与轻量预览字节。 */
+internal class LoadedAvatarSource(
+    val file: File,
+    val width: Int,
+    val height: Int,
+    val previewBytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is LoadedAvatarSource) return false
+        return file == other.file &&
+            width == other.width &&
+            height == other.height &&
+            previewBytes.contentEquals(other.previewBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = file.hashCode()
+        result = 31 * result + width
+        result = 31 * result + height
+        result = 31 * result + previewBytes.contentHashCode()
+        return result
+    }
+}
+
+private val PLACEHOLDER_EAS_NAMES = setOf(
+    "",
+    "已连接深圳教务",
+    "已恢复本地会话",
+    "已恢复本地教务会话",
+    "已认证学生",
+    "深圳教务学生",
+)
+
+internal fun isPlaceholderEasProfile(profile: HitszStudentProfile?): Boolean {
+    if (profile == null) return true
+    val hasDetails = !profile.maskedStudentId.isNullOrBlank() ||
+        !profile.school.isNullOrBlank() ||
+        !profile.studentType.isNullOrBlank()
+    if (hasDetails) return false
+    return profile.displayName.trim() in PLACEHOLDER_EAS_NAMES
+}
+
 /**
  * 宿主内置账号会话与本地头像存储。
  *
  * - 教务会话持久化在 `<accountDir>/eas-session.json`，仅保存结构化 Cookie / Token 与非敏感摘要，永不落盘明文密码；
  * - 写入采用同目录临时文件 + 原子替换，并收敛为仅当前用户可读写权限（POSIX 0600 / Windows owner-only best-effort）；
- * - 自定义头像中心裁剪为正方形并双三次插值缩放到 `256x256` ARGB PNG，原子写入 `<accountDir>/avatar.png`。
+ * - 自定义头像支持按用户选定裁切框与缩放双三次插值缩放到 `256x256` ARGB PNG，原子写入 `<accountDir>/avatar.png`。
  */
 internal class DesktopAccountStore(
     private val accountDir: Path,
     private val extraAllowedHosts: Set<String> = emptySet(),
+    private val legacyPluginSessionPath: Path? = null,
 ) {
     private val gson: Gson = GsonBuilder().create()
     private val sessionPath: Path = accountDir.resolve(SESSION_FILE_NAME)
@@ -67,6 +120,19 @@ internal class DesktopAccountStore(
         val department: String? = null,
         val studentType: String? = null,
         val verifiedAtMillis: Long? = null,
+    )
+
+    private data class RawLegacyProfile(
+        val displayName: String? = null,
+        val maskedStudentId: String? = null,
+        val school: String? = null,
+        val studentType: String? = null,
+    )
+
+    private data class RawLegacyPluginSession(
+        val cookies: Map<String, String?>? = null,
+        val accessToken: String? = null,
+        val profile: RawLegacyProfile? = null,
     )
 
     @Synchronized
@@ -182,35 +248,92 @@ internal class DesktopAccountStore(
         return bytes.takeIf { it.isNotEmpty() }
     }
 
+    /** 读取并校验待裁切原图，大图按比例生成轻量预览用于实时交互裁切。 */
+    fun loadSourceImageForCrop(sourceFile: File): LoadedAvatarSource {
+        val sourceImage = readAndValidateSourceImage(sourceFile)
+        val w = sourceImage.width
+        val h = sourceImage.height
+        val maxDim = maxOf(w, h)
+        val previewImage = if (maxDim > MAX_CROP_PREVIEW_PX) {
+            val scale = MAX_CROP_PREVIEW_PX.toDouble() / maxDim.toDouble()
+            val pw = (w * scale).roundToInt().coerceAtLeast(1)
+            val ph = (h * scale).roundToInt().coerceAtLeast(1)
+            BufferedImage(pw, ph, BufferedImage.TYPE_INT_ARGB).also { target ->
+                val g = target.createGraphics()
+                try {
+                    g.setRenderingHint(
+                        RenderingHints.KEY_INTERPOLATION,
+                        RenderingHints.VALUE_INTERPOLATION_BICUBIC,
+                    )
+                    g.drawImage(sourceImage, 0, 0, pw, ph, null)
+                } finally {
+                    g.dispose()
+                }
+            }
+        } else {
+            sourceImage
+        }
+        val previewBytes = ByteArrayOutputStream().use { baos ->
+            val ok = ImageIO.write(previewImage, "png", baos)
+            if (!ok) throw IllegalArgumentException("当前环境不支持预览该图片。")
+            baos.toByteArray()
+        }
+        if (previewBytes.isEmpty()) {
+            throw IllegalArgumentException("图片预览生成失败，请重试。")
+        }
+        return LoadedAvatarSource(
+            file = sourceFile,
+            width = w,
+            height = h,
+            previewBytes = previewBytes,
+        )
+    }
+
+    /** 若宿主同步到的会话缺少学生摘要，尝试从旧版深圳教务插件持久化凭据中匹配同会话的真实学生摘要。 */
     @Synchronized
-    fun saveAvatarFromFile(sourceFile: File): ByteArray {
-        if (!sourceFile.exists() || !sourceFile.isFile) {
-            throw IllegalArgumentException("所选头像文件不存在，请重新选择图片。")
-        }
-        if (!sourceFile.canRead()) {
-            throw IllegalArgumentException("无法读取所选头像文件，请检查文件权限。")
-        }
-        val fileSize = sourceFile.length()
-        if (fileSize <= 0L) {
-            throw IllegalArgumentException("所选头像文件为空，请选择有效的图片文件。")
-        }
-        if (fileSize > MAX_AVATAR_SOURCE_BYTES) {
-            throw IllegalArgumentException("头像图片超过 10 MB 限制，请选择更小的图片。")
-        }
+    fun findMatchingLegacyProfile(
+        accessToken: String?,
+        cookies: Map<String, String>,
+    ): HitszStudentProfile? {
+        val legacyPath = legacyPluginSessionPath ?: return null
+        if (!Files.isRegularFile(legacyPath)) return null
+        val text = runCatching { Files.readString(legacyPath, Charsets.UTF_8) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val raw = runCatching { gson.fromJson(text, RawLegacyPluginSession::class.java) }.getOrNull()
+            ?: return null
+        val rawProfile = raw.profile ?: return null
+        val candidateProfile = HitszStudentProfile(
+            displayName = rawProfile.displayName?.trim().orEmpty(),
+            maskedStudentId = rawProfile.maskedStudentId?.trim()?.takeIf { it.isNotEmpty() },
+            school = rawProfile.school?.trim()?.takeIf { it.isNotEmpty() },
+            studentType = rawProfile.studentType?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        if (isPlaceholderEasProfile(candidateProfile)) return null
 
-        val sourceImage = try {
-            ImageIO.read(sourceFile)
-        } catch (e: Exception) {
-            throw IllegalArgumentException("无法解析图片文件，请选择 PNG、JPG、BMP 或 GIF 图片。", e)
-        } ?: throw IllegalArgumentException("不支持的图片格式或文件已损坏，请选择 PNG、JPG、BMP 或 GIF 图片。")
+        val reqToken = accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val legacyToken = raw.accessToken?.trim()?.takeIf { it.isNotEmpty() }
+        val tokenMatched = reqToken != null && reqToken == legacyToken
 
-        if (sourceImage.width <= 0 || sourceImage.height <= 0) {
-            throw IllegalArgumentException("图片尺寸无效，请选择有效的图片文件。")
-        }
+        val legacyCookies = raw.cookies.orEmpty()
+        val jsidMatched = !cookies["JSESSIONID"].isNullOrBlank() &&
+            cookies["JSESSIONID"] == legacyCookies["JSESSIONID"]?.trim()
+        val sessionCookieMatched = !cookies["SESSION"].isNullOrBlank() &&
+            cookies["SESSION"] == legacyCookies["SESSION"]?.trim()
 
-        val side = minOf(sourceImage.width, sourceImage.height)
-        val cropX = (sourceImage.width - side) / 2
-        val cropY = (sourceImage.height - side) / 2
+        return if (tokenMatched || jsidMatched || sessionCookieMatched) candidateProfile else null
+    }
+
+    @Synchronized
+    fun saveAvatarFromFile(sourceFile: File, crop: AvatarCropSpec = AvatarCropSpec()): ByteArray {
+        val sourceImage = readAndValidateSourceImage(sourceFile)
+        val safeZoom = crop.zoom.coerceIn(1f, MAX_AVATAR_ZOOM)
+        val minSide = minOf(sourceImage.width, sourceImage.height)
+        val side = (minSide / safeZoom).toInt().coerceIn(1, minSide)
+        val centerX = crop.centerXRatio.coerceIn(0f, 1f) * sourceImage.width
+        val centerY = crop.centerYRatio.coerceIn(0f, 1f) * sourceImage.height
+        val cropX = (centerX - side / 2f).toInt().coerceIn(0, sourceImage.width - side)
+        val cropY = (centerY - side / 2f).toInt().coerceIn(0, sourceImage.height - side)
 
         val scaled = BufferedImage(AVATAR_TARGET_SIZE_PX, AVATAR_TARGET_SIZE_PX, BufferedImage.TYPE_INT_ARGB)
         val graphics = scaled.createGraphics()
@@ -262,6 +385,33 @@ internal class DesktopAccountStore(
             restrictOwnerOnly = false,
         )
         return pngBytes
+    }
+
+    private fun readAndValidateSourceImage(sourceFile: File): BufferedImage {
+        if (!sourceFile.exists() || !sourceFile.isFile) {
+            throw IllegalArgumentException("所选头像文件不存在，请重新选择图片。")
+        }
+        if (!sourceFile.canRead()) {
+            throw IllegalArgumentException("无法读取所选头像文件，请检查文件权限。")
+        }
+        val fileSize = sourceFile.length()
+        if (fileSize <= 0L) {
+            throw IllegalArgumentException("所选头像文件为空，请选择有效的图片文件。")
+        }
+        if (fileSize > MAX_AVATAR_SOURCE_BYTES) {
+            throw IllegalArgumentException("头像图片超过 10 MB 限制，请选择更小的图片。")
+        }
+
+        val sourceImage = try {
+            ImageIO.read(sourceFile)
+        } catch (e: Exception) {
+            throw IllegalArgumentException("无法解析图片文件，请选择 PNG、JPG、BMP 或 GIF 图片。", e)
+        } ?: throw IllegalArgumentException("不支持的图片格式或文件已损坏，请选择 PNG、JPG、BMP 或 GIF 图片。")
+
+        if (sourceImage.width <= 0 || sourceImage.height <= 0) {
+            throw IllegalArgumentException("图片尺寸无效，请选择有效的图片文件。")
+        }
+        return sourceImage
     }
 
     @Synchronized
@@ -371,5 +521,7 @@ internal class DesktopAccountStore(
         const val AVATAR_FILE_NAME = "avatar.png"
         const val MAX_AVATAR_SOURCE_BYTES = 10L * 1024L * 1024L
         const val AVATAR_TARGET_SIZE_PX = 256
+        const val MAX_CROP_PREVIEW_PX = 1024
+        const val MAX_AVATAR_ZOOM = 4f
     }
 }

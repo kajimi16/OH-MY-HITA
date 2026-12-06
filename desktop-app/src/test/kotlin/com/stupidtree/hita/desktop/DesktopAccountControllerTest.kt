@@ -1,11 +1,13 @@
 package com.stupidtree.hita.desktop
 
+import androidx.compose.ui.ImageComposeScene
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopSharedSession
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.data.DesktopThemeMode
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasClient
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasEndpointMode
 import com.sun.net.httpserver.HttpServer
@@ -135,8 +137,14 @@ class DesktopAccountControllerTest {
     private fun proxyBaseUrl(): String = "http://127.0.0.1:${proxyServer.address.port}"
     private fun mobileBaseUrl(): String = "http://127.0.0.1:${mobileServer.address.port}"
 
-    private fun newAccountStore(name: String = "account"): DesktopAccountStore =
-        DesktopAccountStore(temp.newFolder(name).toPath(), extraAllowedHosts = setOf("127.0.0.1"))
+    private fun newAccountStore(
+        name: String = "account",
+        legacyPluginSessionPath: java.nio.file.Path? = null,
+    ): DesktopAccountStore = DesktopAccountStore(
+        temp.newFolder(name).toPath(),
+        extraAllowedHosts = setOf("127.0.0.1"),
+        legacyPluginSessionPath = legacyPluginSessionPath,
+    )
 
     private fun newEasClient(clock: AtomicLong = AtomicLong(1_760_000_000_000L)): HitszEasClient =
         HitszEasClient(extraAllowedHosts = setOf("127.0.0.1"), clockMillis = { clock.get() })
@@ -542,6 +550,145 @@ class DesktopAccountControllerTest {
         assertEquals("阿哈", controller.currentState().nickname)
         assertEquals("软件工程2024级", controller.currentState().bio)
         controller.close()
+    }
+
+    @Test
+    fun accountStoreSupportsManualCropOffsetsZoomAndPreviewLoading() {
+        val store = newAccountStore("manual-crop")
+        val img = BufferedImage(400, 200, BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        try {
+            // Left half red [0..200), right half green [200..400), plus 100x100 blue center inside left half [50..150, 50..150)
+            g.color = Color.RED
+            g.fillRect(0, 0, 200, 200)
+            g.color = Color.GREEN
+            g.fillRect(200, 0, 200, 200)
+            g.color = Color.BLUE
+            g.fillRect(50, 50, 100, 100)
+        } finally {
+            g.dispose()
+        }
+        val sourceFile = temp.newFile("quadrants.png")
+        assertTrue(ImageIO.write(img, "png", sourceFile))
+
+        val loaded = store.loadSourceImageForCrop(sourceFile)
+        assertEquals(400, loaded.width)
+        assertEquals(200, loaded.height)
+        assertTrue(loaded.previewBytes.isNotEmpty())
+
+        // Right square crop -> GREEN
+        val rightBytes = store.saveAvatarFromFile(
+            sourceFile,
+            AvatarCropSpec(centerXRatio = 0.75f, centerYRatio = 0.5f, zoom = 1f),
+        )
+        val rightDecoded = ImageIO.read(ByteArrayInputStream(rightBytes))
+        val rightPixel = Color(rightDecoded.getRGB(128, 128), true)
+        assertTrue("Expected green pixel on right crop, got $rightPixel", rightPixel.green > 200 && rightPixel.red < 40)
+
+        // Left square zoomed 2x crop -> side=100 centered at (100, 100) -> pure BLUE even at corners!
+        val zoomedLeftBytes = store.saveAvatarFromFile(
+            sourceFile,
+            AvatarCropSpec(centerXRatio = 0.25f, centerYRatio = 0.5f, zoom = 2f),
+        )
+        val zoomedDecoded = ImageIO.read(ByteArrayInputStream(zoomedLeftBytes))
+        val cornerPixel = Color(zoomedDecoded.getRGB(8, 8), true)
+        assertTrue("Expected blue pixel on zoomed crop, got $cornerPixel", cornerPixel.blue > 200 && cornerPixel.red < 40)
+    }
+
+    @Test
+    fun controllerHydratesRealProfileFromLegacyPluginSessionAndPreservesAcrossRefresh() {
+        val legacyDir = temp.newFolder("legacy-eas-plugin").toPath()
+        val legacyFile = legacyDir.resolve(DesktopAccountStore.SESSION_FILE_NAME)
+        val matchingToken = "fixture-mobile-token-legacy-match" // pii-ok: synthetic fixture
+        Files.writeString(
+            legacyFile,
+            """
+            {
+              "baseUrl": "${mobileBaseUrl()}",
+              "cookies": {},
+              "accessToken": "$matchingToken",
+              "profile": {
+                "displayName": "张真实",
+                "maskedStudentId": "20****88",
+                "school": "未来技术学院",
+                "studentType": "本科生"
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val accountStore = newAccountStore("legacy-hydrate", legacyPluginSessionPath = legacyFile)
+        val sharedStore = HostDesktopSharedSessionStore()
+        val controller = newController(accountStore = accountStore, sharedStore = sharedStore)
+
+        // 1) Mismatched token must NOT leak legacy profile AND must NOT show placeholder "已连接深圳教务" as student name
+        sharedStore.publish(
+            DesktopSharedSession(
+                scope = DesktopSharedSessionScopes.HITSZ_EAS,
+                baseUrl = mobileBaseUrl(),
+                cookies = emptyMap(),
+                accessToken = "fixture-other-token-no-profile", // pii-ok: synthetic fixture
+                sourcePluginId = "com.stupidtree.hita.desktop.eas.hitsz",
+            ),
+        )
+        assertTrue(controller.currentState().loggedIn)
+        assertNull(controller.currentState().easDisplayName)
+        assertNull(controller.currentState().maskedStudentId)
+
+        // 2) Matching mobile session from plugin -> hydrates real student profile from legacy session
+        sharedStore.publish(
+            DesktopSharedSession(
+                scope = DesktopSharedSessionScopes.HITSZ_EAS,
+                baseUrl = mobileBaseUrl(),
+                cookies = emptyMap(),
+                accessToken = matchingToken,
+                sourcePluginId = "com.stupidtree.hita.desktop.eas.hitsz",
+            ),
+        )
+        val hydrated = controller.currentState()
+        assertTrue(hydrated.loggedIn)
+        assertTrue(hydrated.usingMobileToken)
+        assertEquals("张真实", hydrated.easDisplayName)
+        assertEquals("20****88", hydrated.maskedStudentId)
+        assertEquals("未来技术学院", hydrated.department)
+        assertEquals("本科生", hydrated.studentType)
+
+        // 3) Refreshing mobile session must preserve hydrated real profile instead of overwriting with placeholder
+        controller.refreshSession()
+        val afterRefresh = controller.currentState()
+        assertEquals("张真实", afterRefresh.easDisplayName)
+        assertEquals("20****88", afterRefresh.maskedStudentId)
+        assertEquals("未来技术学院", afterRefresh.department)
+        assertEquals("本科生", afterRefresh.studentType)
+        controller.close()
+    }
+
+    @Test
+    fun avatarCropDialogRendersCleanlyInLightAndDarkThemes() {
+        val store = newAccountStore("crop-dialog-render")
+        val sourceImg = BufferedImage(320, 200, BufferedImage.TYPE_INT_ARGB)
+        val srcFile = temp.newFile("render-crop.png")
+        assertTrue(ImageIO.write(sourceImg, "png", srcFile))
+        val loaded = store.loadSourceImageForCrop(srcFile)
+
+        listOf(DesktopThemeMode.LIGHT, DesktopThemeMode.DARK).forEach { mode ->
+            val scene = ImageComposeScene(width = 720, height = 560) {
+                DesktopTheme(mode) {
+                    AvatarCropDialog(
+                        source = loaded,
+                        onPickAnother = {},
+                        onConfirm = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+            try {
+                val rendered = scene.render()
+                assertTrue(rendered.width > 0 && rendered.height > 0)
+            } finally {
+                scene.close()
+            }
+        }
     }
 
     private class DirectExecutorService : AbstractExecutorService() {
