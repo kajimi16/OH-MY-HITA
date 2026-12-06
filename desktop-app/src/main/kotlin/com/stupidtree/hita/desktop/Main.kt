@@ -163,59 +163,20 @@ fun main(args: Array<String>) {
             },
         )
     }
-    val restoreErrors = restoreInstalled(host, pluginsDir)
-    restoreErrors.forEach { hostLogger.warn("restoreInstalled: $it") }
-    startupErrors += restoreErrors
-    if (installJar != null) {
-        runCatching { installLocalJar(host, pluginsDir, installJar) }
-            .onSuccess { println("SMOKE_INSTALL id=${it.id}") }
-            .onFailure {
-                val msg = "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
-                startupErrors += msg
-                hostLogger.error(msg, it)
-            }
-    }
-    if (smoke && smokeMarketUrl != null) {
-        val ok = runSmokeMarket(
-            host = host,
-            pluginsDir = pluginsDir,
-            indexUrl = smokeMarketUrl,
-            targetPluginId = smokeMarketPluginId,
-            logger = hostLogger,
-        )
-        if (!ok) {
-            runCatching { agendaListenerHandle.close() }
-            runCatching { webLoginService.close() }
-            runCatching { host.stop() }
-            runCatching { store?.close() }
-            hostLogger.logLine("STOP")
-            exitProcess(1)
-        }
-    }
-
     val initialTab = resolveInitialTab(tabArg, loadedConfig.lastTab)
-    val initialPanelId = panelArg?.takeIf { id -> host.panelEntries().any { it.entry.id == id } }
     val pinState = mutableStateOf(
         DesktopWindowPinState.fromConfig(
             config = loadedConfig,
             initialTab = initialTab,
-            initialPanelId = initialPanelId,
+            initialPanelId = null,
             forceCompactPin = compactPinArg,
         ),
     )
-    val activeTab = if (pinState.value.compactPinMode) DesktopConfig.TAB_TODAY else initialTab
-    val activeTabState = mutableStateOf(activeTab)
-    val selectedPanelIdState = mutableStateOf(
-        if (pinState.value.compactPinMode) null else initialPanelId,
-    )
     val pinnedPanelIdsState = mutableStateOf(loadedConfig.pinnedPanelIds)
-    val recentPanelIdsState = mutableStateOf(
-        if (initialPanelId != null) {
-            recordRecentPanelId(loadedConfig.recentPanelIds, initialPanelId)
-        } else {
-            loadedConfig.recentPanelIds
-        },
-    )
+    val recentPanelIdsState = mutableStateOf(loadedConfig.recentPanelIds)
+    val userNicknameState = mutableStateOf(loadedConfig.userNickname)
+    val userBioState = mutableStateOf(loadedConfig.userBio)
+    val avatarUpdatedAtMillisState = mutableStateOf(loadedConfig.avatarUpdatedAtMillis)
     val persistedTabState = mutableStateOf(loadedConfig.lastTab)
     val themeModeState = mutableStateOf(loadedConfig.themeMode)
     val closeToTrayState = mutableStateOf(loadedConfig.closeToTray)
@@ -245,30 +206,8 @@ fun main(args: Array<String>) {
         (autostartAvailability as? AutostartAvailability.Unsupported)?.reason,
     )
     val lastSavedConfig = java.util.concurrent.atomic.AtomicReference(loadedConfig)
+    val configSaveLock = Any()
     var activeWindowState: WindowState? = null
-    val shortcutSignal = mutableStateOf<Pair<Int, TimetableShortcutAction>?>(null)
-    var shortcutSeq = 0
-
-    println("PLUGIN_DIR ${pluginsDir.absolutePath}")
-    println(
-        "DB_FILE ${databaseFile.absolutePath} exists=${databaseFile.isFile} " +
-            "events=${loadedBundle.events.size}",
-    )
-    println(
-        "CONFIG_FILE ${configFile.absolutePath} exists=${configFile.isFile} " +
-            "theme=${loadedConfig.themeMode.wireName} " +
-            "size=${loadedConfig.windowWidthDp}x${loadedConfig.windowHeightDp} " +
-            "tab=$activeTab alwaysOnTop=${pinState.value.alwaysOnTop} " +
-            "compactPin=${pinState.value.compactPinMode}",
-    )
-    println(
-        "SMOKE_START app=$APP_NAME version=${BuildInfo.version} os=${DesktopPaths.detectOs()} " +
-            "jdk=${System.getProperty("java.version")} " +
-            "headless=${java.awt.GraphicsEnvironment.isHeadless()} " +
-            "installed=${host.installedInfo().size} events=${loadedBundle.events.size}",
-    )
-
-    val shutdownGuard = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun currentPersistableConfig(): DesktopConfig {
         val ws = activeWindowState
@@ -320,8 +259,135 @@ fun main(args: Array<String>) {
             writeActionsConsentVersion = writeConsentVersionState.value,
             pinnedPanelIds = pinnedPanelIdsState.value,
             recentPanelIds = recentPanelIdsState.value,
+            userNickname = userNicknameState.value,
+            userBio = userBioState.value,
+            avatarUpdatedAtMillis = avatarUpdatedAtMillisState.value,
         ).normalized()
     }
+
+    fun persistConfigNow(config: DesktopConfig) {
+        if (smoke) return
+        synchronized(configSaveLock) {
+            if (config == lastSavedConfig.get()) return
+            runCatching { configStore.save(config) }
+                .onSuccess { lastSavedConfig.set(config) }
+                .onFailure { System.err.println("desktop config save failed: ${it.message}") }
+        }
+    }
+
+    fun updateConfig(transform: (DesktopConfig) -> DesktopConfig) {
+        val updated = synchronized(configSaveLock) {
+            val next = transform(currentPersistableConfig()).normalized()
+            pinnedPanelIdsState.value = next.pinnedPanelIds
+            recentPanelIdsState.value = next.recentPanelIds
+            userNicknameState.value = next.userNickname
+            userBioState.value = next.userBio
+            avatarUpdatedAtMillisState.value = next.avatarUpdatedAtMillis
+            themeModeState.value = next.themeMode
+            persistedTabState.value = next.lastTab
+            closeToTrayState.value = next.closeToTray
+            reminderEnabledState.value = next.reminderEnabled
+            reminderLeadMinutesState.value = next.reminderLeadMinutes
+            reminderSilenceState.value = next.reminderSilence
+            marketIndexUrlState.value = next.marketIndexUrl
+            writeConsentVersionState.value = next.writeActionsConsentVersion
+            autostartEnabledState.value = next.autostartEnabled
+            shortcutBindingsState.value = DesktopShortcutBindings.fromConfigMap(next.customShortcuts)
+            next
+        }
+        persistConfigNow(updated)
+    }
+
+    val accountDir = defaultAccountDir()
+    val accountStore = DesktopAccountStore(accountDir.toPath())
+    val accountController = DesktopAccountController(
+        accountStore = accountStore,
+        sharedSessionStore = sharedSessionStore,
+        webLoginService = webLoginService,
+        initialNickname = loadedConfig.userNickname,
+        initialBio = loadedConfig.userBio,
+        initialAvatarVersion = loadedConfig.avatarUpdatedAtMillis,
+        onProfileConfigChanged = { nickname, bio, avatarVersion ->
+            updateConfig {
+                it.copy(
+                    userNickname = nickname,
+                    userBio = bio,
+                    avatarUpdatedAtMillis = avatarVersion,
+                )
+            }
+        },
+        logger = hostLogger,
+    )
+
+    val restoreErrors = restoreInstalled(host, pluginsDir)
+    restoreErrors.forEach { hostLogger.warn("restoreInstalled: $it") }
+    startupErrors += restoreErrors
+    if (installJar != null) {
+        runCatching { installLocalJar(host, pluginsDir, installJar) }
+            .onSuccess { println("SMOKE_INSTALL id=${it.id}") }
+            .onFailure {
+                val msg = "安装 ${installJar.name} 失败：${it.message ?: it.javaClass.simpleName}"
+                startupErrors += msg
+                hostLogger.error(msg, it)
+            }
+    }
+    if (smoke && smokeMarketUrl != null) {
+        val ok = runSmokeMarket(
+            host = host,
+            pluginsDir = pluginsDir,
+            indexUrl = smokeMarketUrl,
+            targetPluginId = smokeMarketPluginId,
+            logger = hostLogger,
+        )
+        if (!ok) {
+            runCatching { accountController.close() }
+            runCatching { agendaListenerHandle.close() }
+            runCatching { webLoginService.close() }
+            runCatching { host.stop() }
+            runCatching { store?.close() }
+            hostLogger.logLine("STOP")
+            exitProcess(1)
+        }
+    }
+
+    val initialPanelId = panelArg?.takeIf { id -> host.panelEntries().any { it.entry.id == id } }
+    if (initialPanelId != null) {
+        pinState.value = DesktopWindowPinState.fromConfig(
+            config = loadedConfig,
+            initialTab = initialTab,
+            initialPanelId = initialPanelId,
+            forceCompactPin = compactPinArg,
+        )
+        recentPanelIdsState.value = recordRecentPanelId(loadedConfig.recentPanelIds, initialPanelId)
+    }
+    val activeTab = if (pinState.value.compactPinMode) DesktopConfig.TAB_TODAY else initialTab
+    val activeTabState = mutableStateOf(activeTab)
+    val selectedPanelIdState = mutableStateOf(
+        if (pinState.value.compactPinMode) null else initialPanelId,
+    )
+    val shortcutSignal = mutableStateOf<Pair<Int, TimetableShortcutAction>?>(null)
+    var shortcutSeq = 0
+
+    println("PLUGIN_DIR ${pluginsDir.absolutePath}")
+    println(
+        "DB_FILE ${databaseFile.absolutePath} exists=${databaseFile.isFile} " +
+            "events=${loadedBundle.events.size}",
+    )
+    println(
+        "CONFIG_FILE ${configFile.absolutePath} exists=${configFile.isFile} " +
+            "theme=${loadedConfig.themeMode.wireName} " +
+            "size=${loadedConfig.windowWidthDp}x${loadedConfig.windowHeightDp} " +
+            "tab=$activeTab alwaysOnTop=${pinState.value.alwaysOnTop} " +
+            "compactPin=${pinState.value.compactPinMode}",
+    )
+    println(
+        "SMOKE_START app=$APP_NAME version=${BuildInfo.version} os=${DesktopPaths.detectOs()} " +
+            "jdk=${System.getProperty("java.version")} " +
+            "headless=${java.awt.GraphicsEnvironment.isHeadless()} " +
+            "installed=${host.installedInfo().size} events=${loadedBundle.events.size}",
+    )
+
+    val shutdownGuard = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
      * 桌面关闭的唯一入口：先持久化桌面状态，再停插件宿主与课表数据库。
@@ -332,13 +398,9 @@ fun main(args: Array<String>) {
         if (!shutdownGuard.compareAndSet(false, true)) return
         println("SHUTDOWN_BEGIN")
         if (!smoke) {
-            val current = currentPersistableConfig()
-            if (current != lastSavedConfig.get()) {
-                runCatching { configStore.save(current) }
-                    .onSuccess { lastSavedConfig.set(current) }
-                    .onFailure { System.err.println("desktop config save failed: ${it.message}") }
-            }
+            persistConfigNow(currentPersistableConfig())
         }
+        runCatching { accountController.close() }
         runCatching { agendaListenerHandle.close() }
         runCatching { webLoginService.close() }
         runCatching { host.stop() }
@@ -573,6 +635,9 @@ fun main(args: Array<String>) {
                         writeActionsConsentVersion = writeConsentVersionState.value,
                         pinnedPanelIds = pinnedPanelIdsState.value,
                         recentPanelIds = recentPanelIdsState.value,
+                        userNickname = userNicknameState.value,
+                        userBio = userBioState.value,
+                        avatarUpdatedAtMillis = avatarUpdatedAtMillisState.value,
                     ).normalized()
                 }
                     .distinctUntilChanged()
@@ -581,9 +646,7 @@ fun main(args: Array<String>) {
                         delay(300)
                         if (config != lastSavedConfig.get()) {
                             withContext(Dispatchers.IO) {
-                                runCatching { configStore.save(config) }
-                                    .onSuccess { lastSavedConfig.set(config) }
-                                    .onFailure { System.err.println("desktop config save failed: ${it.message}") }
+                                persistConfigNow(config)
                             }
                         }
                     }
@@ -725,12 +788,17 @@ fun main(args: Array<String>) {
                         },
                         pinnedPanelIds = pinnedPanelIdsState.value,
                         recentPanelIds = recentPanelIdsState.value,
-                        onPinnedPanelIdsChanged = { ids ->
-                            pinnedPanelIdsState.value = DesktopConfig.normalizePanelIds(
-                                ids,
-                                DesktopConfig.MAX_PINNED_PANEL_IDS,
-                            )
+                        onSetPinnedPanels = { nextPinned ->
+                            updateConfig {
+                                it.copy(
+                                    pinnedPanelIds = DesktopConfig.normalizePanelIds(
+                                        nextPinned,
+                                        DesktopConfig.MAX_PINNED_PANEL_IDS,
+                                    ),
+                                )
+                            }
                         },
+                        accountController = accountController,
                         onRecentPanelIdsChanged = { ids ->
                             recentPanelIdsState.value = DesktopConfig.normalizePanelIds(
                                 ids,
@@ -935,6 +1003,8 @@ fun main(args: Array<String>) {
         }
     }
 }
+
+internal fun defaultAccountDir(): File = File(resolveDataDir(), "account").apply { mkdirs() }
 
 internal fun resolveDesktopLogFile(
     osName: String = System.getProperty("os.name", ""),

@@ -27,6 +27,7 @@ dependencies {
     implementation project(':desktop-api')
     implementation project(':desktop-host')
     implementation project(':desktop-data')
+    implementation project(':hitsz-eas-protocol')
     implementation project(':plugin-resolver')
 
     implementation compose.desktop.currentOs
