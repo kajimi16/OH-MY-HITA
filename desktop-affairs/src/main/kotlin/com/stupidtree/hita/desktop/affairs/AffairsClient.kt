@@ -3,13 +3,17 @@ package com.stupidtree.hita.desktop.affairs
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-import java.io.IOException
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.PluginHttpSupport
+import com.stupidtree.hita.desktop.kit.optArray
+import com.stupidtree.hita.desktop.kit.optBoolean
+import com.stupidtree.hita.desktop.kit.optIntOrNull
+import com.stupidtree.hita.desktop.kit.optObject
+import com.stupidtree.hita.desktop.kit.optString
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
@@ -23,10 +27,7 @@ import java.time.Duration
  * - 所有主机受白名单约束，异常文案绝不回显 Cookie 明文。
  */
 class AffairsClient(
-    private val httpClient: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(10))
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .build(),
+    private val httpClient: HttpClient = PluginHttpSupport.buildNoRedirectClient(),
     private val requestTimeout: Duration = Duration.ofSeconds(15),
     private val baseUrlOverrides: Map<AffairsServiceKind, String> = emptyMap(),
     private val extraAllowedHosts: Set<String> = emptySet(),
@@ -428,8 +429,7 @@ class AffairsClient(
             jdmxElem == null || jdmxElem.isJsonNull -> null
             jdmxElem.isJsonArray -> jdmxElem.asJsonArray
             jdmxElem.isJsonPrimitive && jdmxElem.asJsonPrimitive.isString -> {
-                runCatching { JsonParser.parseString(jdmxElem.asString) }
-                    .getOrNull()?.takeIf { it.isJsonArray }?.asJsonArray
+                JsonCompat.parseArray(jdmxElem.asString)
             }
             else -> null
         }
@@ -659,12 +659,13 @@ class AffairsClient(
     )
 
     private fun send(service: AffairsServiceKind, request: HttpRequest): RawResponse {
-        val response = try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw AffairsException.Network(service, "请求被取消", e)
-        } catch (e: IOException) {
+        val result = try {
+            PluginHttpSupport.execute(
+                client = httpClient,
+                request = request,
+                rejectRedirectsWithCredentials = false,
+            )
+        } catch (e: PluginHttpSupport.PluginHttpException) {
             throw AffairsException.Network(
                 service,
                 "无法连接${service.label}（请确认处于校园网或 VPN 环境）",
@@ -672,10 +673,10 @@ class AffairsClient(
             )
         }
         return RawResponse(
-            statusCode = response.statusCode(),
-            location = response.headers().firstValue("Location").orElse(null),
-            body = response.body().orEmpty(),
-            rotatedCookies = parseSetCookieHeaders(response.headers().allValues("Set-Cookie")),
+            statusCode = result.statusCode,
+            location = result.location,
+            body = result.body,
+            rotatedCookies = parseSetCookieHeaders(result.setCookieHeaders()),
         )
     }
 
@@ -713,11 +714,8 @@ class AffairsClient(
             }
             throw AffairsException.Protocol(service, "${service.label}接口返回了非 JSON 页面")
         }
-        return try {
-            JsonParser.parseString(trimmed).asJsonObject
-        } catch (_: Throwable) {
-            throw AffairsException.Protocol(service, "${service.label} JSON 解析失败")
-        }
+        return JsonCompat.parseObject(trimmed)
+            ?: throw AffairsException.Protocol(service, "${service.label} JSON 解析失败")
     }
 
     private fun normalizeSession(
@@ -860,55 +858,18 @@ class AffairsClient(
                 ?: obj.getAsJsonArrayOrNull("rows")
         }
 
-        private fun JsonObject.string(key: String): String? =
-            get(key)?.asStringOrNull()
+        private fun JsonObject.string(key: String): String? = optString(key)
 
-        private fun JsonObject.int(key: String): Int? {
-            val elem = get(key) ?: return null
-            if (elem.isJsonNull || !elem.isJsonPrimitive) return null
-            val prim = elem.asJsonPrimitive
-            return when {
-                prim.isNumber -> runCatching { prim.asInt }.getOrNull()
-                prim.isString -> prim.asString.trim().toIntOrNull()
-                else -> null
-            }
-        }
+        private fun JsonObject.int(key: String): Int? = optIntOrNull(key)
 
-        private fun JsonObject.boolean(key: String): Boolean? {
-            val elem = get(key) ?: return null
-            if (elem.isJsonNull || !elem.isJsonPrimitive) return null
-            val prim = elem.asJsonPrimitive
-            return when {
-                prim.isBoolean -> prim.asBoolean
-                prim.isString -> {
-                    val s = prim.asString.trim()
-                    s.equals("true", ignoreCase = true) || s == "1"
-                }
-                prim.isNumber -> prim.asInt != 0
-                else -> null
-            }
-        }
+        private fun JsonObject.boolean(key: String): Boolean? =
+            if (has(key)) optBoolean(key) else null
 
-        private fun JsonObject.getAsJsonObjectOrNull(key: String): JsonObject? =
-            get(key)?.asJsonObjectOrNull()
+        private fun JsonObject.getAsJsonObjectOrNull(key: String): JsonObject? = optObject(key)
 
-        private fun JsonObject.getAsJsonArrayOrNull(key: String): JsonArray? {
-            val elem = get(key) ?: return null
-            return if (elem.isJsonArray) elem.asJsonArray else null
-        }
+        private fun JsonObject.getAsJsonArrayOrNull(key: String): JsonArray? = optArray(key)
 
         private fun JsonElement.asJsonObjectOrNull(): JsonObject? =
             if (isJsonObject) asJsonObject else null
-
-        private fun JsonElement.asStringOrNull(): String? {
-            if (isJsonNull || !isJsonPrimitive) return null
-            val prim = asJsonPrimitive
-            return when {
-                prim.isString -> prim.asString
-                prim.isNumber -> prim.asNumber.toString()
-                prim.isBoolean -> prim.asBoolean.toString()
-                else -> null
-            }
-        }
     }
 }

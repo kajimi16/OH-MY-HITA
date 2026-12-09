@@ -4,7 +4,7 @@
   "type": "jar",
   "name": "校园门户与生活",
   "version": "0.1.0",
-  "requiresApi": 2,
+  "requiresApi": 3,
   "entryClass": "com.stupidtree.hita.desktop.portal.PortalDesktopPlugin",
   "provides": [
     "hita.desktop.portal"

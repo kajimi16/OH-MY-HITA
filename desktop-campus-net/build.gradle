@@ -4,38 +4,9 @@ plugins {
     id 'org.jetbrains.compose' version '1.12.2'
 }
 
+apply from: rootProject.file('gradle/desktop-plugin-conventions.gradle')
+
 // 桌面端深澜校园网与 8800 设备管理插件：纯 JVM，运行时依赖均由宿主提供。
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
-dependencies {
-    compileOnly project(':desktop-api')
-    compileOnly project(':core-api')
-    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
-    compileOnly 'com.google.code.gson:gson:2.8.9'
-    compileOnly compose.desktop.currentOs
-    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
-    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
-
-    testImplementation project(':desktop-api')
-    testImplementation project(':core-api')
-    testImplementation project(':desktop-host')
-    testImplementation project(':plugin-resolver')
-    testImplementation 'com.google.code.gson:gson:2.8.9'
-    testImplementation compose.desktop.currentOs
-    testImplementation 'org.jetbrains.compose.material:material:1.12.2'
-    testImplementation 'junit:junit:4.13.2'
-}
-
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions {
-        jvmTarget = '17'
-        freeCompilerArgs += ['-Xjvm-default=all']
-    }
-}
-
 tasks.named('jar') {
     archiveFileName = 'desktop-campus-net.jar'
 }
@@ -44,9 +15,4 @@ tasks.withType(Test).configureEach {
     dependsOn tasks.named('jar')
     systemProperty 'campusNetPluginJar',
         layout.buildDirectory.file('libs/desktop-campus-net.jar').get().asFile.absolutePath
-    jvmArgs '-Dskiko.renderApi=SOFTWARE'
-    testLogging {
-        events 'failed'
-        exceptionFormat 'full'
-    }
 }

@@ -4,7 +4,7 @@
   "type": "jar",
   "name": "大学城水电与体育",
   "version": "0.1.0",
-  "requiresApi": 2,
+  "requiresApi": 3,
   "entryClass": "com.stupidtree.hita.desktop.utsz.UtszLifeDesktopPlugin",
   "provides": [
     "hita.desktop.utsz"

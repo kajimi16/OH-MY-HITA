@@ -4,6 +4,8 @@ import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
 import java.awt.Desktop
 import java.net.URI
 import java.time.Instant
@@ -225,8 +227,10 @@ class CampusNetController(
                         infoMessage = null,
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
-                logger.warn("desktop-campus-net operation failed: ${t.javaClass.simpleName}")
+                SafeLog.warn(logger, "desktop-campus-net operation failed: ${t.javaClass.simpleName}")
                 updateState {
                     it.copy(
                         srunError = t.message,

@@ -4,8 +4,14 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-import java.io.IOException
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.PluginHttpSupport
+import com.stupidtree.hita.desktop.kit.optArray
+import com.stupidtree.hita.desktop.kit.optBoolean
+import com.stupidtree.hita.desktop.kit.optIntOrNull
+import com.stupidtree.hita.desktop.kit.optObject
+import com.stupidtree.hita.desktop.kit.optString
+import com.stupidtree.hita.desktop.kit.optStringFirst
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.URI
@@ -13,7 +19,6 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
@@ -27,10 +32,7 @@ import java.time.Duration
  * - 羽毛球场地查询、用户信息与人工滑块校验后的预约写接口（`/api/...`）。
  */
 class PortalClient(
-    private val httpClient: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(10))
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .build(),
+    private val httpClient: HttpClient = PluginHttpSupport.buildNoRedirectClient(),
     private val requestTimeout: Duration = Duration.ofSeconds(15),
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val extraAllowedHosts: Set<String> = emptySet(),
@@ -487,18 +489,19 @@ class PortalClient(
     )
 
     private fun send(request: HttpRequest): RawResponse {
-        val response = try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw PortalException.Network("请求被取消", e)
-        } catch (e: IOException) {
+        val result = try {
+            PluginHttpSupport.execute(
+                client = httpClient,
+                request = request,
+                rejectRedirectsWithCredentials = false,
+            )
+        } catch (e: PluginHttpSupport.PluginHttpException) {
             throw PortalException.Network("无法连接综合信息门户（请确认处于校园网或 VPN 环境）", e)
         }
         return RawResponse(
-            statusCode = response.statusCode(),
-            location = response.headers().firstValue("Location").orElse(null),
-            body = response.body().orEmpty(),
+            statusCode = result.statusCode,
+            location = result.location,
+            body = result.body,
         )
     }
 
@@ -530,13 +533,10 @@ class PortalClient(
             }
             throw PortalException.Protocol("门户接口返回了非 JSON 页面")
         }
-        val root = try {
-            JsonParser.parseString(trimmed).asJsonObject
-        } catch (t: Throwable) {
-            throw PortalException.Protocol("门户 JSON 解析失败")
-        }
-        val code = root.int("code")
-        val msg = root.string("msg").orEmpty()
+        val root = JsonCompat.parseObject(trimmed)
+            ?: throw PortalException.Protocol("门户 JSON 解析失败")
+        val code = root.optIntOrNull("code")
+        val msg = root.optString("msg").orEmpty()
         if (code == 401 || isTokenMissingMessage(code, msg)) {
             throw PortalException.SessionExpired(
                 msg.ifBlank { "门户 token 已失效或缺失，请重新登录" },
@@ -591,10 +591,9 @@ class PortalClient(
             val trimmed = raw.trim()
             require(trimmed.isNotEmpty()) { "token 不能为空" }
             val unwrapped = if (trimmed.startsWith("{")) {
-                runCatching {
-                    val obj = JsonParser.parseString(trimmed).asJsonObject
-                    obj.string("value") ?: obj.string("token")
-                }.getOrNull()?.trim().orEmpty()
+                JsonCompat.parseObject(trimmed)
+                    ?.optStringFirst("value", "token")
+                    .orEmpty()
             } else if (trimmed.startsWith("token=", ignoreCase = true)) {
                 trimmed.substringAfter('=').trim()
             } else {
@@ -737,39 +736,16 @@ class PortalClient(
         private fun urlEncode(raw: String): String =
             URLEncoder.encode(raw, StandardCharsets.UTF_8)
 
-        private fun JsonObject.string(key: String): String? =
-            get(key)?.asStringOrNull()
+        private fun JsonObject.string(key: String): String? = optString(key)
 
-        private fun JsonObject.int(key: String): Int? {
-            val elem = get(key) ?: return null
-            if (elem.isJsonNull || !elem.isJsonPrimitive) return null
-            val prim = elem.asJsonPrimitive
-            return when {
-                prim.isNumber -> runCatching { prim.asInt }.getOrNull()
-                prim.isString -> prim.asString.trim().toIntOrNull()
-                else -> null
-            }
-        }
+        private fun JsonObject.int(key: String): Int? = optIntOrNull(key)
 
-        private fun JsonObject.boolean(key: String): Boolean? {
-            val elem = get(key) ?: return null
-            if (elem.isJsonNull || !elem.isJsonPrimitive) return null
-            val prim = elem.asJsonPrimitive
-            return when {
-                prim.isBoolean -> prim.asBoolean
-                prim.isString -> prim.asString.trim().equals("true", ignoreCase = true) || prim.asString.trim() == "1"
-                prim.isNumber -> prim.asInt != 0
-                else -> null
-            }
-        }
+        private fun JsonObject.boolean(key: String): Boolean? =
+            if (has(key)) optBoolean(key) else null
 
-        private fun JsonObject.getAsJsonObjectOrNull(key: String): JsonObject? =
-            get(key)?.asJsonObjectOrNull()
+        private fun JsonObject.getAsJsonObjectOrNull(key: String): JsonObject? = optObject(key)
 
-        private fun JsonObject.getAsJsonArrayOrNull(key: String): JsonArray? {
-            val elem = get(key) ?: return null
-            return if (elem.isJsonArray) elem.asJsonArray else null
-        }
+        private fun JsonObject.getAsJsonArrayOrNull(key: String): JsonArray? = optArray(key)
 
         private fun JsonElement.asJsonObjectOrNull(): JsonObject? =
             if (isJsonObject) asJsonObject else null
