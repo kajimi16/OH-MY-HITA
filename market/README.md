@@ -1,8 +1,8 @@
 # 插件市场索引
 
-客户端通过 `PLUGIN_INDEX_URL` 读取这个目录下的 `index.json`（CI 构建默认指向
-`https://raw.githubusercontent.com/kajimi16/hita-community-plugins/master/registry/index.json`，
-`market` 分支的索引作为可替换源保留）。
+客户端通过 `PLUGIN_INDEX_URL` 读取市场索引（构建默认指向
+`https://raw.githubusercontent.com/oh-my-hita/registry/main/registry/index.json`，
+仓库 [`oh-my-hita/registry`](https://github.com/oh-my-hita/registry) 为市场总索引入口；本仓 `market/` 目录与 `market` 分支作为本地样例与可替换源保留）。
 
 ## 目录结构
 
@@ -15,7 +15,9 @@ market/
 └── community-0.1.0.apk         # 深圳课程浏览入口插件
 ```
 
-## 索引格式
+## 索引格式（v1 兼容 + 清单 v2 Schema）
+
+宿主的 Android 插件契约已演进至 `HITA_API_VERSION = 15`，并支持**清单 v2（`schema: 2`）** 与依赖拓扑解析（`tools/plugin-manifest/schema.json`）；缺少 v2 字段的历史 v1 条目仍按 v1 归一化加载。
 
 ```json
 {
@@ -24,14 +26,20 @@ market/
       "id": "com.example.hello",
       "name": "示例逻辑插件",
       "version": "0.1.0",
-      "apiVersion": 2,
+      "schema": 2,
+      "apiVersion": 15,
+      "requiresApi": 15,
       "url": "hello.dex",
       "sha256": "3fd0ef21…",
       "entryClass": "com.example.hello.HelloPlugin",
       "description": "可选的插件说明",
       "changelog": "可选的更新日志",
       "size": 3352,
-      "minHostApi": 2
+      "minHostApi": 15,
+      "provides": ["example.greeting"],
+      "dependencies": [
+        { "capability": "hita.host.core", "range": ">=15.0.0" }
+      ]
     }
   ],
   "uiPlugins": [
@@ -51,12 +59,14 @@ market/
 ```
 
 - `url` 可以是相对路径（相对索引所在位置）或绝对 HTTPS 地址
-- `sha256` 是完整性校验的唯一依据，必须与文件一致，否则安装会被拒绝
-- `apiVersion` 必须 ≤ 客户端的 `HITA_API_VERSION`（当前 8）
+- `sha256`（顶层或 `artifact.sha256`）是完整性校验的唯一依据，必须为 64 位十六进制且与文件一致，否则安装会被拒绝
+- `apiVersion` / `requiresApi` / `minHostApi` 必须 ≤ 客户端的 `HITA_API_VERSION`（当前 `15`）；`maxHostApi`（可选）不小于当前宿主 API
+- **清单 v2 新增字段**：支持 `schema: 2`、`provides`（能力声明，不可占用宿主保留前缀 `hita.host.*`）、`dependencies`（支持 `id` 或 `capability` 二选一及 SemVer 范围 `^ ~ >= <= = * ||`）、`conflicts` 与 `versions[]`；提交前可用 `python3 tools/plugin-manifest/validate.py` 与 `resolve.py` 做离线校验与依赖解析演练
 - `entryClass` 是 dex 中实现 `com.stupidtree.hita.api.Plugin` 的类
 - `description` / `changelog` / `size` / `minHostApi` 可选；旧客户端会忽略，新客户端用于详情弹窗与兼容性检查
 - `uiPlugins` 的 APK 必须包含 `assets/plugin.json`，字段为 `id`、`name`、`version`、`entryClass`、
   `apiVersion`、`composeVersion`、`capabilities`；`composeVersion` 需与宿主一致
+- 桌面端 JAR 插件清单使用独立的 `DESKTOP_API_VERSION = 3`（向下兼容 v1/v2），可通过 `python3 tools/plugin-manifest/validate.py --desktop-jar plugin.json` 校验
 
 ## 界面插件的安装方式
 
