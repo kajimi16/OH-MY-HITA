@@ -17,6 +17,10 @@ import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
+import com.stupidtree.hita.desktop.eas.hitsz.HitszCookieSanitizer
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasEndpointMode
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasException
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
 import com.stupidtree.hita.desktop.host.DesktopPluginHost
 import com.stupidtree.hita.desktop.host.JarPluginLoader
 import com.stupidtree.hita.resolver.ManifestCodec
@@ -530,7 +534,7 @@ class EasAdvancedPluginTest {
 
             // 2. 始终可打开原教务网页
             controller.openOriginalEasWebPage()
-            assertEquals(listOf(EasAdvancedPolicy.CAS_DIRECT_LOGIN_URL), openedUrls)
+            assertEquals(listOf(HitszEasPolicy.CAS_DIRECT_LOGIN_URL), openedUrls)
 
             // 3. 同意协议后，允许逐次发起写入，完成后写入计数增长
             controller.acceptWriteConsent()
@@ -557,13 +561,13 @@ class EasAdvancedPluginTest {
     @Test
     fun cookieSanitizerRejectsInjectionAndSessionsRedactSecrets() {
         try {
-            EasAdvancedCookieSanitizer.parseAndValidateEas("JSESSIONID=abc\r\nX-Injected: 1")
+            HitszCookieSanitizer.parseAndValidate("JSESSIONID=abc\r\nX-Injected: 1", requireSessionKeys = true)
             fail("Expected CRLF rejection")
-        } catch (_: EasAdvancedException.InvalidCookie) {
+        } catch (_: HitszEasException.InvalidCookie) {
             // expected
         }
         val webSession = EasWebSession(
-            baseUrl = EasAdvancedPolicy.DIRECT_BASE_URL,
+            baseUrl = HitszEasPolicy.DIRECT_BASE_URL,
             cookies = mapOf("JSESSIONID" to "secret-web-token-123"),
         )
         val mobileSession = EasMobileSession(
@@ -590,6 +594,8 @@ class EasAdvancedPluginTest {
                 .filter { name ->
                     name.endsWith(".class") && (
                         name.startsWith("com/stupidtree/hita/desktop/api/") ||
+                            name.startsWith("com/stupidtree/hita/desktop/uikit/") ||
+                            name.startsWith("com/stupidtree/hita/desktop/kit/") ||
                             name.startsWith("com/stupidtree/hita/api/") ||
                             name.startsWith("androidx/compose/") ||
                             name.startsWith("org/jetbrains/compose/") ||
@@ -625,7 +631,7 @@ class EasAdvancedPluginTest {
             val sha = JarPluginLoader.sha256(jar)
             val loaded = host.installFromJar(jar, sha)
             assertEquals(EasAdvancedDesktopPlugin.PLUGIN_ID, loaded.id)
-            assertEquals(2, loaded.requiresApi)
+            assertEquals(3, loaded.requiresApi)
             assertEquals("hita-eas-advanced-v2", host.service(EasAdvancedDesktopPlugin.CAPABILITY_SERVICE_KEY))
             val nav = host.navEntries().single { it.id == EasAdvancedDesktopPlugin.NAV_ID }
             assertEquals(EasAdvancedDesktopPlugin.PLUGIN_ORDER, nav.order)
@@ -674,7 +680,7 @@ class EasAdvancedPluginTest {
         val decoded = (result as ManifestCodec.Result.Success).decoded
         assertEquals(EasAdvancedDesktopPlugin.PLUGIN_ID, decoded.manifest.id.value)
         assertEquals(PluginType.JAR, decoded.manifest.type)
-        assertEquals(2, decoded.manifest.requiresApi)
+        assertEquals(3, decoded.manifest.requiresApi)
         assertEquals(
             "com.stupidtree.hita.desktop.eas.advanced.EasAdvancedDesktopPlugin",
             decoded.manifest.entryClass,
@@ -684,16 +690,16 @@ class EasAdvancedPluginTest {
     @Test
     fun webPolicyRespectsExplicitDirectModeForSessionCookie() {
         assertEquals(
-            EasAdvancedPolicy.DIRECT_BASE_URL,
-            EasAdvancedPolicy.resolveWebBaseUrl(mapOf("SESSION" to "mock-01"), EasEndpointMode.DIRECT),
+            HitszEasPolicy.DIRECT_BASE_URL,
+            HitszEasPolicy.resolveBaseUrl(mapOf("SESSION" to "mock-01"), HitszEasEndpointMode.DIRECT),
         )
         assertEquals(
-            EasAdvancedPolicy.PROXY_BASE_URL,
-            EasAdvancedPolicy.resolveWebBaseUrl(mapOf("SESSION" to "mock-01"), EasEndpointMode.PROXY),
+            HitszEasPolicy.PROXY_BASE_URL,
+            HitszEasPolicy.resolveBaseUrl(mapOf("SESSION" to "mock-01"), HitszEasEndpointMode.PROXY),
         )
         assertEquals(
-            EasAdvancedPolicy.PROXY_BASE_URL,
-            EasAdvancedPolicy.resolveWebBaseUrl(mapOf("SESSION" to "mock-01"), preferredMode = null),
+            HitszEasPolicy.PROXY_BASE_URL,
+            HitszEasPolicy.resolveBaseUrl(mapOf("SESSION" to "mock-01"), preferredMode = null),
         )
     }
 

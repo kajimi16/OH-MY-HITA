@@ -1,5 +1,6 @@
 package com.stupidtree.hita.desktop.campus
 
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
 import com.stupidtree.hita.plugin.campus.source.LibrarySmartWallSigner
 import com.stupidtree.hita.plugin.campus.source.SilentPodSigner
 import java.io.IOException
@@ -216,12 +217,12 @@ internal class LiveCampusBackend(private val transport: CampusTransport = HttpsC
     }
 }
 
-internal const val EAS_HOST = "mjw.hitsz.edu.cn"
-internal const val EAS_WEB_HOST = "jw.hitsz.edu.cn"
-internal const val EAS_WEB_PROXY_HOST = "jw-hitsz-edu-cn.hitsz.edu.cn"
+internal const val EAS_HOST = HitszEasPolicy.MOBILE_HOST
+internal const val EAS_WEB_HOST = HitszEasPolicy.DIRECT_HOST
+internal const val EAS_WEB_PROXY_HOST = HitszEasPolicy.PROXY_HOST
 internal const val LIBRARY_HOST = "www.utszlib.edu.cn"
 internal const val LIBRARY_GATEWAY = "www-utszlib-edu-cn-s.hitsz.edu.cn"
-internal fun easWebOrigin(proxy: Boolean) = "https://${if (proxy) EAS_WEB_PROXY_HOST else EAS_WEB_HOST}"
+internal fun easWebOrigin(proxy: Boolean) = if (proxy) HitszEasPolicy.PROXY_BASE_URL else HitszEasPolicy.DIRECT_BASE_URL
 internal fun libraryOrigin(gateway: Boolean) = "https://${if (gateway) LIBRARY_GATEWAY else LIBRARY_HOST}"
 
 private object HttpsCampusTransport : CampusTransport {

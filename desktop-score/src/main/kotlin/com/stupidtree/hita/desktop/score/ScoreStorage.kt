@@ -1,27 +1,37 @@
 package com.stupidtree.hita.desktop.score
 
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
+import com.stupidtree.hita.desktop.eas.hitsz.HitszCookieSanitizer
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
+import com.stupidtree.hita.desktop.kit.AtomicJsonFileStore
 import java.io.File
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.PosixFilePermission
 
 /**
  * 成绩插件本地隔离存储（会话凭据 + 离线成绩缓存）。
  *
  * 安全约束：
  * - 全部文件严格落盘于宿主分配的插件目录 [filesDir]；
- * - 写入时收敛为仅当前用户可读写权限（POSIX 0600 / Windows owner-only best-effort）；
+ * - 通过 [AtomicJsonFileStore] 原子写入并收敛文件权限；
  * - 清除时先零字节覆写再删除，避免敏感信息残留。
  */
 class ScoreStorage(
     private val filesDir: File,
     private val extraAllowedHosts: Set<String> = emptySet(),
 ) {
-    private val gson: Gson = GsonBuilder().create()
     private val sessionFile: File = File(filesDir, SESSION_FILE_NAME)
     private val cacheFile: File = File(filesDir, CACHE_FILE_NAME)
+
+    private val sessionStore = AtomicJsonFileStore.create<StoredSession>(
+        path = sessionFile.toPath(),
+        defaultValue = { StoredSession(schema = 0) },
+        ownerOnly = true,
+    )
+    private val cacheStore = AtomicJsonFileStore.create<CachedScoreArchive>(
+        path = cacheFile.toPath(),
+        defaultValue = { CachedScoreArchive(schema = 0) },
+        ownerOnly = true,
+    )
 
     private data class StoredSession(
         val schema: Int = 1,
@@ -39,12 +49,12 @@ class ScoreStorage(
                 .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
                 .associate { (k, v) -> k.trim() to v.trim() }
         } else {
-            ScoreCookieSanitizer.validateMap(session.cookies)
+            HitszCookieSanitizer.validateMap(session.cookies, requireSessionKeys = true)
         }
-        if (!ScorePolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
+        if (!HitszEasPolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
             throw ScoreException.Protocol("拒绝保存非法的教务域名会话")
         }
-        val payload = gson.toJson(
+        sessionStore.save(
             StoredSession(
                 schema = 1,
                 baseUrl = session.baseUrl,
@@ -54,16 +64,14 @@ class ScoreStorage(
                 accessToken = token,
             ),
         )
-        writeOwnerOnlyAtomically(sessionFile, payload)
     }
 
     fun loadSession(): ScoreSession? {
-        if (!sessionFile.isFile) return null
-        val stored = runCatching {
-            gson.fromJson(sessionFile.readText(Charsets.UTF_8), StoredSession::class.java)
-        }.getOrNull() ?: return null
+        if (!Files.isRegularFile(sessionStore.path)) return null
+        val stored = sessionStore.load()
+        if (stored.schema <= 0) return null
         val baseUrl = stored.baseUrl?.takeIf {
-            ScorePolicy.isAllowedEasUrl(it, extraAllowedHosts)
+            HitszEasPolicy.isAllowedEasUrl(it, extraAllowedHosts)
         } ?: return null
         val token = stored.accessToken?.trim()?.takeIf { it.isNotEmpty() }
         val rawCookies = stored.cookies.orEmpty()
@@ -72,7 +80,8 @@ class ScoreStorage(
                 .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
                 .associate { (k, v) -> k.trim() to v.trim() }
         } else {
-            runCatching { ScoreCookieSanitizer.validateMap(rawCookies) }.getOrNull() ?: return null
+            runCatching { HitszCookieSanitizer.validateMap(rawCookies, requireSessionKeys = true) }.getOrNull()
+                ?: return null
         }
         return ScoreSession(
             baseUrl = baseUrl,
@@ -84,103 +93,36 @@ class ScoreStorage(
     }
 
     fun saveCache(archive: CachedScoreArchive) {
-        val payload = gson.toJson(archive)
-        writeOwnerOnlyAtomically(cacheFile, payload)
+        cacheStore.save(archive)
     }
 
     fun loadCache(): CachedScoreArchive? {
-        if (!cacheFile.isFile) return null
-        return runCatching {
-            gson.fromJson(cacheFile.readText(Charsets.UTF_8), CachedScoreArchive::class.java)
-        }.getOrNull()
+        if (!Files.isRegularFile(cacheStore.path)) return null
+        val loaded = cacheStore.load()
+        return if (loaded.schema > 0) loaded else null
     }
 
     fun saveReportExport(fileName: String, content: String): File {
         val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val exportsDir = File(filesDir, EXPORTS_DIR_NAME)
         exportsDir.mkdirs()
-        restrictDirPermissions(exportsDir)
         val outFile = File(exportsDir, safeName)
-        writeOwnerOnlyAtomically(outFile, content)
+        Files.writeString(outFile.toPath(), content, StandardCharsets.UTF_8)
         return outFile
     }
 
     /** 彻底清除会话凭据与离线成绩缓存。 */
     fun clearAll(): Boolean {
-        val clearedSession = wipeAndDelete(sessionFile)
-        val clearedCache = wipeAndDelete(cacheFile)
+        val clearedSession = sessionStore.delete()
+        val clearedCache = cacheStore.delete()
         return clearedSession || clearedCache
     }
 
-    fun clearSessionOnly(): Boolean = wipeAndDelete(sessionFile)
+    fun clearSessionOnly(): Boolean = sessionStore.delete()
 
     fun sessionFilePath(): File = sessionFile
 
     fun cacheFilePath(): File = cacheFile
-
-    private fun writeOwnerOnlyAtomically(target: File, content: String) {
-        val parent = target.parentFile ?: filesDir
-        parent.mkdirs()
-        restrictDirPermissions(parent)
-
-        val tmp = File(parent, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
-        restrictFilePermissions(tmp)
-        try {
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: Exception) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        restrictFilePermissions(target)
-    }
-
-    private fun wipeAndDelete(file: File): Boolean {
-        if (!file.exists()) return false
-        runCatching {
-            val length = file.length().coerceIn(0L, 1024L * 1024L).toInt()
-            if (length > 0) {
-                file.writeBytes(ByteArray(length))
-            }
-        }
-        return file.delete()
-    }
-
-    private fun restrictFilePermissions(file: File) {
-        val posixApplied = runCatching {
-            Files.setPosixFilePermissions(
-                file.toPath(),
-                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            )
-            true
-        }.getOrDefault(false)
-        if (!posixApplied) {
-            runCatching {
-                file.setReadable(false, false)
-                file.setWritable(false, false)
-                file.setExecutable(false, false)
-                file.setReadable(true, true)
-                file.setWritable(true, true)
-            }
-        }
-    }
-
-    private fun restrictDirPermissions(dir: File) {
-        runCatching {
-            Files.setPosixFilePermissions(
-                dir.toPath(),
-                setOf(
-                    PosixFilePermission.OWNER_READ,
-                    PosixFilePermission.OWNER_WRITE,
-                    PosixFilePermission.OWNER_EXECUTE,
-                ),
-            )
-        }
-    }
 
     companion object {
         const val SESSION_FILE_NAME = "score-session.json"

@@ -4,7 +4,7 @@
   "type": "jar",
   "name": "校园服务",
   "version": "0.1.0",
-  "requiresApi": 2,
+  "requiresApi": 3,
   "entryClass": "com.stupidtree.hita.desktop.campus.CampusDesktopPlugin",
   "provides": ["hita.desktop.campus"],
   "dependencies": []

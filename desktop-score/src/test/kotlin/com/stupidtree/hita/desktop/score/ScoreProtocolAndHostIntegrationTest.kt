@@ -280,6 +280,8 @@ class ScoreProtocolAndHostIntegrationTest {
                 .filter { name ->
                     name.endsWith(".class") && (
                         name.startsWith("com/stupidtree/hita/desktop/api/") ||
+                            name.startsWith("com/stupidtree/hita/desktop/uikit/") ||
+                            name.startsWith("com/stupidtree/hita/desktop/kit/") ||
                             name.startsWith("com/stupidtree/hita/api/") ||
                             name.startsWith("androidx/compose/") ||
                             name.startsWith("org/jetbrains/compose/") ||
@@ -298,7 +300,7 @@ class ScoreProtocolAndHostIntegrationTest {
             val sha = JarPluginLoader.sha256(jar)
             val loaded = host.installFromJar(jar, sha)
             assertEquals(ScoreDesktopPlugin.PLUGIN_ID, loaded.id)
-            assertEquals(2, loaded.requiresApi)
+            assertEquals(3, loaded.requiresApi)
             assertEquals("hita-score-v2", host.service(ScoreDesktopPlugin.CAPABILITY_SERVICE_KEY))
             assertEquals(listOf(ScoreDesktopPlugin.NAV_ID), host.navEntries().map { it.id })
             val panel = host.panelEntries().single { it.entry.id == ScoreDesktopPlugin.PANEL_ID }
@@ -367,7 +369,7 @@ class ScoreProtocolAndHostIntegrationTest {
         val decoded = (result as ManifestCodec.Result.Success).decoded
         assertEquals(ScoreDesktopPlugin.PLUGIN_ID, decoded.manifest.id.value)
         assertEquals(PluginType.JAR, decoded.manifest.type)
-        assertEquals(2, decoded.manifest.requiresApi)
+        assertEquals(3, decoded.manifest.requiresApi)
         assertEquals("com.stupidtree.hita.desktop.score.ScoreDesktopPlugin", decoded.manifest.entryClass)
     }
 

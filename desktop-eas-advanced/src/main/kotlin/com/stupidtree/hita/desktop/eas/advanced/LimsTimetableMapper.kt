@@ -10,6 +10,7 @@ import com.stupidtree.hita.desktop.api.DesktopAgendaItem
 import com.stupidtree.hita.desktop.api.DesktopAgendaStatus
 import com.stupidtree.hita.desktop.api.DesktopTimetableImportMode
 import com.stupidtree.hita.desktop.api.DesktopTimetableImportRequest
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -210,7 +211,7 @@ object LimsTimetableMapper {
                 dueMillis = startMillis,
                 sourceLabel = "教务考试",
                 status = status,
-                actionUrl = "${EasAdvancedPolicy.DIRECT_BASE_URL}/authentication/main",
+                actionUrl = "${HitszEasPolicy.DIRECT_BASE_URL}/authentication/main",
             )
         }
         return out.sortedWith(compareBy<DesktopAgendaItem> { it.dueMillis }.thenBy { it.id })

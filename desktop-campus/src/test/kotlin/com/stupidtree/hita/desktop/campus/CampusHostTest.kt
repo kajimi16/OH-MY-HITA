@@ -21,8 +21,16 @@ class CampusHostTest {
         val jar = File(System.getProperty("campusPluginJar"))
         JarFile(jar).use { file ->
             val forbidden = file.entries().asSequence().filter { entry ->
-                listOf("android/", "androidx/", "kotlin/", "kotlinx/", "com/google/gson/",
-                    "com/stupidtree/hita/desktop/api/").any(entry.name::startsWith)
+                listOf(
+                    "android/",
+                    "androidx/",
+                    "kotlin/",
+                    "kotlinx/",
+                    "com/google/gson/",
+                    "com/stupidtree/hita/desktop/api/",
+                    "com/stupidtree/hita/desktop/uikit/",
+                    "com/stupidtree/hita/desktop/kit/",
+                ).any(entry.name::startsWith)
             }.toList()
             assertTrue(forbidden.isEmpty())
         }
@@ -30,6 +38,7 @@ class CampusHostTest {
         try {
             val loaded = host.installFromJar(jar, JarPluginLoader.sha256(jar))
             assertEquals("com.stupidtree.hita.desktop.campus", loaded.id)
+            assertEquals(3, loaded.requiresApi)
             val entry = host.panelEntries().single().entry
             assertEquals("校园服务", entry.title)
             for (colors in listOf(lightColors(), darkColors())) {

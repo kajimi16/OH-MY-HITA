@@ -10,7 +10,7 @@ import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 
 /**
- * 深圳教务桌面端插件入口（`DESKTOP_API_VERSION = 2`）。
+ * 深圳教务桌面端插件入口（`DESKTOP_API_VERSION = 3`）。
  *
  * 契约：
  * - `id` 与 `META-INF/plugin.json` 完全一致；

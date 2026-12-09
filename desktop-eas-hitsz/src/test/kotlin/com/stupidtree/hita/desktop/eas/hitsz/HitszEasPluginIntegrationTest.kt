@@ -206,6 +206,8 @@ class HitszEasPluginIntegrationTest {
                 .filter { name ->
                     name.endsWith(".class") && (
                         name.startsWith("com/stupidtree/hita/desktop/api/") ||
+                            name.startsWith("com/stupidtree/hita/desktop/uikit/") ||
+                            name.startsWith("com/stupidtree/hita/desktop/kit/") ||
                             name.startsWith("com/stupidtree/hita/api/") ||
                             name.startsWith("androidx/compose/") ||
                             name.startsWith("org/jetbrains/compose/") ||
@@ -224,7 +226,7 @@ class HitszEasPluginIntegrationTest {
             val sha = JarPluginLoader.sha256(jar)
             val loaded = host.installFromJar(jar, sha)
             assertEquals(HitszEasDesktopPlugin.PLUGIN_ID, loaded.id)
-            assertEquals(2, loaded.requiresApi)
+            assertEquals(3, loaded.requiresApi)
             assertEquals("hitsz-eas-v2", host.service(HitszEasDesktopPlugin.CAPABILITY_SERVICE_KEY))
             assertEquals(listOf(HitszEasDesktopPlugin.NAV_ID), host.navEntries().map { it.id })
             val panel = host.panelEntries().single { it.entry.id == HitszEasDesktopPlugin.PANEL_ID }

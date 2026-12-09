@@ -1,5 +1,8 @@
 package com.stupidtree.hita.desktop.eas.advanced
 
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasEndpointMode
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
+
 /** 深圳教务 Web 通道（校内直连 / 校外 Web 代理）。 */
 enum class EasEndpointMode(
     val label: String,
@@ -8,14 +11,19 @@ enum class EasEndpointMode(
 ) {
     DIRECT(
         label = "校内直连 (jw.hitsz.edu.cn)",
-        baseUrl = EasAdvancedPolicy.DIRECT_BASE_URL,
-        loginPortalUrl = EasAdvancedPolicy.CAS_DIRECT_LOGIN_URL,
+        baseUrl = HitszEasPolicy.DIRECT_BASE_URL,
+        loginPortalUrl = HitszEasPolicy.CAS_DIRECT_LOGIN_URL,
     ),
     PROXY(
         label = "校外代理 (jw-hitsz-edu-cn.hitsz.edu.cn)",
-        baseUrl = EasAdvancedPolicy.PROXY_BASE_URL,
-        loginPortalUrl = EasAdvancedPolicy.PROXY_LOGIN_URL,
-    ),
+        baseUrl = HitszEasPolicy.PROXY_BASE_URL,
+        loginPortalUrl = HitszEasPolicy.PROXY_LOGIN_URL,
+    );
+
+    fun toHitszMode(): HitszEasEndpointMode = when (this) {
+        DIRECT -> HitszEasEndpointMode.DIRECT
+        PROXY -> HitszEasEndpointMode.PROXY
+    }
 }
 
 /** 学生非敏感基础档案（供展示与学分审计上下文请求参数使用，不输出原始敏感字段）。 */
@@ -54,7 +62,7 @@ data class EasWebSession(
 
 /** 移动教务（mjw.hitsz.edu.cn/incoSpringBoot）Bearer Token 会话。 */
 data class EasMobileSession(
-    val baseUrl: String = EasAdvancedPolicy.MOBILE_BASE_URL,
+    val baseUrl: String = HitszEasPolicy.MOBILE_BASE_URL,
     val accessToken: String,
     val cookies: Map<String, String> = emptyMap(),
     val verifiedAtMillis: Long = 0L,
@@ -73,7 +81,7 @@ data class EasMobileSession(
 
 /** 实验中心 LIMS（lab.hitsz.edu.cn）独立 Cookie 会话。 */
 data class LimsSession(
-    val baseUrl: String = EasAdvancedPolicy.LAB_BASE_URL,
+    val baseUrl: String = HitszEasPolicy.LAB_BASE_URL,
     val cookies: Map<String, String>,
     val verifiedAtMillis: Long = 0L,
     val termId: String? = null,

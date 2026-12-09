@@ -7,6 +7,7 @@ import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
 import com.sun.net.httpserver.HttpServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -114,7 +115,7 @@ class ScoreAutoLoginTest {
             override val available: Boolean = true
             override val browserName: String = "Microsoft Edge"
             override fun login(request: DesktopWebLoginRequest): DesktopWebLoginResult {
-                assertEquals(setOf(ScorePolicy.DIRECT_HOST), request.targetHosts)
+                assertEquals(setOf(HitszEasPolicy.DIRECT_HOST), request.targetHosts)
                 assertTrue(request.allowHttpTargetLanding)
                 assertTrue(request.requiredCookieAnyOf.contains(setOf("SESSION")))
                 return nextResult

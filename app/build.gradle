@@ -245,6 +245,7 @@ tasks.register('verifyPluginBoundary') {
             'plugin-eas'     : [':api', ':model', ':component', ':style', ':user', ':sync'],
             'plugin-resource': [':api', ':model', ':component', ':style'],
             'plugin-user'    : [':api', ':model', ':user', ':component', ':style', ':sync'],
+            'plugin-campus'  : [':api', ':model', ':campus-signer'],
             'theta'          : [':api', ':style', ':component', ':user'],
     ]
     doLast {

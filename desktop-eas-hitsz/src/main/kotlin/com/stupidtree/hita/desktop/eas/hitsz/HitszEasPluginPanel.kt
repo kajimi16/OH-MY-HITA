@@ -2,6 +2,10 @@ package com.stupidtree.hita.desktop.eas.hitsz
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,9 +35,21 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stupidtree.hita.desktop.api.DesktopTimetableImportMode
+import com.stupidtree.hita.desktop.uikit.PluginAsyncProgressLine
+import com.stupidtree.hita.desktop.uikit.PluginBadge
+import com.stupidtree.hita.desktop.uikit.PluginBadgeTone
+import com.stupidtree.hita.desktop.uikit.PluginBanner
+import com.stupidtree.hita.desktop.uikit.PluginButton
+import com.stupidtree.hita.desktop.uikit.PluginButtonVariant
+import com.stupidtree.hita.desktop.uikit.PluginCard
+import com.stupidtree.hita.desktop.uikit.PluginFilterChip
+import com.stupidtree.hita.desktop.uikit.PluginTextField
+import com.stupidtree.hita.desktop.uikit.pluginUiTokens
+import com.stupidtree.hita.desktop.uikit.tnumTextStyle
 import javax.swing.SwingUtilities
 
 /**
@@ -270,8 +286,8 @@ internal fun HitszEasPluginPanel(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 for (mode in HitszEasEndpointMode.entries) {
-                                    PluginChoiceChip(
-                                        label = mode.label,
+                                    PluginFilterChip(
+                                        text = mode.label,
                                         selected = uiState.endpointMode == mode,
                                         enabled = !uiState.busy,
                                         onClick = { controller.selectEndpointMode(mode) },
@@ -369,7 +385,7 @@ internal fun HitszEasPluginPanel(
                                     ) {
                                         for (term in rowTerms) {
                                             val selected = uiState.selectedTerm?.termKey == term.termKey
-                                            PluginChoiceChip(
+                                            TermChoiceChip(
                                                 label = term.displayName,
                                                 selected = selected,
                                                 enabled = !uiState.busy,
@@ -492,8 +508,8 @@ internal fun HitszEasPluginPanel(
                                     DesktopTimetableImportMode.REPLACE_TIMETABLE to "替换本学期课表",
                                 )
                                 for ((mode, label) in modes) {
-                                    PluginChoiceChip(
-                                        label = label,
+                                    PluginFilterChip(
+                                        text = label,
                                         selected = uiState.importMode == mode,
                                         enabled = !uiState.busy,
                                         onClick = { controller.selectImportMode(mode) },
@@ -596,6 +612,75 @@ private fun StepProgressionStrip(
             }
             if (idx < steps.lastIndex) {
                 Text("→", fontSize = 12.sp, color = t.textMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TermChoiceChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    badge: String? = null,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val t = pluginUiTokens()
+    val shape = RoundedCornerShape(8.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        selected -> t.selectedSurface
+        hovered && enabled -> t.hoverSurface
+        else -> t.card
+    }
+    val border = if (selected) t.primary.copy(alpha = 0.45f) else t.border
+    val fg = when {
+        !enabled -> t.textMuted
+        selected -> t.primary
+        else -> t.textPrimary
+    }
+    Row(
+        modifier = modifier
+            .height(32.dp)
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.dp, border, shape)
+            .then(
+                if (enabled) {
+                    Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = tnumTextStyle(
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!badge.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(t.successBg, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = badge,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = t.successText,
+                )
             }
         }
     }

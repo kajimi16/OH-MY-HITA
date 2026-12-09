@@ -22,6 +22,7 @@ android {
 dependencies {
     compileOnly project(':api')
     compileOnly project(':model')
+    implementation project(':campus-signer')
 
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
@@ -33,3 +34,11 @@ dependencies {
 }
 
 apply from: rootProject.file('gradle/runtime-plugin-dex.gradle')
+
+tasks.named('pluginClassesJar').configure { jarTask ->
+    def signerJar = rootProject.project(':campus-signer').tasks.named('jar')
+    jarTask.dependsOn(signerJar)
+    jarTask.from({ zipTree(signerJar.get().archiveFile.get().asFile) }) {
+        include 'com/stupidtree/hita/plugin/campus/source/**'
+    }
+}
