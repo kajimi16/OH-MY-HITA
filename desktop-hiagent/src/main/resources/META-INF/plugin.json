@@ -4,7 +4,7 @@
   "type": "jar",
   "name": "校内免费 AI 算力",
   "version": "0.1.0",
-  "requiresApi": 2,
+  "requiresApi": 3,
   "entryClass": "com.stupidtree.hita.desktop.hiagent.HiAgentDesktopPlugin",
   "provides": [
     "hita.desktop.hiagent"

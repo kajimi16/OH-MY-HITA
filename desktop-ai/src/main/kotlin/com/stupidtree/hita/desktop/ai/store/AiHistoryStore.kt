@@ -1,15 +1,9 @@
 package com.stupidtree.hita.desktop.ai.store
 
-import com.google.gson.Gson
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import com.stupidtree.hita.desktop.ai.model.ChatMessage
 import com.stupidtree.hita.desktop.ai.model.ChatRole
+import com.stupidtree.hita.desktop.kit.AtomicJsonFileStore
 import java.io.File
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 /**
@@ -19,45 +13,44 @@ import java.util.UUID
  */
 class AiHistoryStore(private val filesDir: File) {
     private val lock = Any()
-    private val gson = Gson()
 
-    private val historyFile: File
-        get() = File(filesDir, HISTORY_FILE_NAME)
+    private data class StoredMessage(
+        val id: String? = null,
+        val role: String? = null,
+        val content: String? = null,
+        val createdAtMillis: Long? = null,
+        val isError: Boolean = false,
+        val contextAttached: Boolean = false,
+    )
+
+    private data class StoredHistory(
+        val version: Int = 1,
+        val messages: List<StoredMessage> = emptyList(),
+    )
+
+    private val store = AtomicJsonFileStore(
+        path = File(filesDir, HISTORY_FILE_NAME).toPath(),
+        clazz = StoredHistory::class.java,
+        defaultValue = { StoredHistory() },
+        ownerOnly = true,
+    )
 
     fun load(): List<ChatMessage> = synchronized(lock) {
-        val target = historyFile
-        if (!target.isFile) return emptyList()
-        return runCatching {
-            val root = JsonParser.parseString(target.readText(StandardCharsets.UTF_8)).asJsonObject
-            val array = root.getAsJsonArray("messages") ?: return emptyList()
-            buildList {
-                for (element in array) {
-                    if (!element.isJsonObject) continue
-                    val obj = element.asJsonObject
-                    val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
-                        ?: UUID.randomUUID().toString()
-                    val role = ChatRole.fromWire(obj.get("role")?.takeIf { !it.isJsonNull }?.asString)
-                    val content = obj.get("content")?.takeIf { !it.isJsonNull }?.asString ?: continue
-                    val createdAt = obj.get("createdAtMillis")?.takeIf { !it.isJsonNull }?.asLong
-                        ?: System.currentTimeMillis()
-                    val isError = obj.get("isError")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
-                    val contextAttached = obj.get("contextAttached")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
-                    if (role != ChatRole.SYSTEM) {
-                        add(
-                            ChatMessage(
-                                id = id,
-                                role = role,
-                                content = content,
-                                createdAtMillis = createdAt,
-                                isStreaming = false,
-                                isError = isError,
-                                contextAttached = contextAttached,
-                            ),
-                        )
-                    }
-                }
-            }.takeLast(MAX_STORED_MESSAGES)
-        }.getOrElse { emptyList() }
+        val loaded = store.load()
+        loaded.messages.mapNotNull { item ->
+            val role = ChatRole.fromWire(item.role)
+            val content = item.content ?: return@mapNotNull null
+            if (role == ChatRole.SYSTEM) return@mapNotNull null
+            ChatMessage(
+                id = item.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+                role = role,
+                content = content,
+                createdAtMillis = item.createdAtMillis ?: System.currentTimeMillis(),
+                isStreaming = false,
+                isError = item.isError,
+                contextAttached = item.contextAttached,
+            )
+        }.takeLast(MAX_STORED_MESSAGES)
     }
 
     fun save(messages: List<ChatMessage>) = synchronized(lock) {
@@ -65,54 +58,31 @@ class AiHistoryStore(private val filesDir: File) {
             .filter { it.role != ChatRole.SYSTEM && !it.isStreaming && it.content.isNotBlank() }
             .takeLast(MAX_STORED_MESSAGES)
         if (persistable.isEmpty()) {
-            runCatching { historyFile.delete() }
+            store.delete()
             return
         }
-        if (!filesDir.exists()) {
-            filesDir.mkdirs()
-        }
-        AiConfigStore.restrictDirectoryPermissions(filesDir)
-
-        val array = JsonArray()
-        for (msg in persistable) {
-            array.add(
-                JsonObject().apply {
-                    addProperty("id", msg.id)
-                    addProperty("role", msg.role.wireValue)
-                    addProperty("content", msg.content)
-                    addProperty("createdAtMillis", msg.createdAtMillis)
-                    addProperty("isError", msg.isError)
-                    addProperty("contextAttached", msg.contextAttached)
+        store.save(
+            StoredHistory(
+                version = 1,
+                messages = persistable.map { msg ->
+                    StoredMessage(
+                        id = msg.id,
+                        role = msg.role.wireValue,
+                        content = msg.content,
+                        createdAtMillis = msg.createdAtMillis,
+                        isError = msg.isError,
+                        contextAttached = msg.contextAttached,
+                    )
                 },
-            )
-        }
-        val root = JsonObject().apply {
-            addProperty("version", 1)
-            add("messages", array)
-        }
-
-        val tmp = File(filesDir, ".$HISTORY_FILE_NAME.${UUID.randomUUID()}.tmp")
-        try {
-            tmp.writeText(gson.toJson(root), StandardCharsets.UTF_8)
-            AiConfigStore.restrictFilePermissions(tmp)
-            Files.move(
-                tmp.toPath(),
-                historyFile.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-            )
-            AiConfigStore.restrictFilePermissions(historyFile)
-        } finally {
-            if (tmp.exists()) {
-                runCatching { tmp.delete() }
-            }
-        }
+            ),
+        )
     }
 
     fun clear() = synchronized(lock) {
-        runCatching { historyFile.delete() }
+        store.delete()
     }
 
-    fun storageFile(): File = historyFile
+    fun storageFile(): File = store.path.toFile()
 
     companion object {
         internal const val HISTORY_FILE_NAME = "ai-history.json"

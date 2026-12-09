@@ -6,8 +6,9 @@ import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.uikit.ProvidePluginUiTheme
 
-/** 桌面端「校内免费 AI 算力」插件入口（`DESKTOP_API_VERSION = 2`）。 */
+/** 桌面端「校内免费 AI 算力」插件入口（`DESKTOP_API_VERSION = 3`）。 */
 class HiAgentDesktopPlugin : DesktopPlugin {
 
     override val id: String = PLUGIN_ID
@@ -41,7 +42,9 @@ class HiAgentDesktopPlugin : DesktopPlugin {
             title = displayName,
             order = PLUGIN_ORDER,
         ) {
-            HiAgentPluginPanel(controller = ctrl, apiVersion = requiresApi)
+            ProvidePluginUiTheme {
+                HiAgentPluginPanel(controller = ctrl, apiVersion = requiresApi)
+            }
         }
         ctx.logger.info("desktop-hiagent plugin installed (api=$requiresApi)")
     }

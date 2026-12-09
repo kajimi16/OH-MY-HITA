@@ -23,14 +23,7 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions {
-        jvmTarget = '17'
-        if (!freeCompilerArgs.contains('-Xjvm-default=all')) {
-            freeCompilerArgs += ['-Xjvm-default=all']
-        }
-    }
-}
+// KotlinCompile defaults (jvmTarget = '17', -Xjvm-default=all) are configured by root build.gradle.
 
 dependencies {
     compileOnly project(':desktop-api')

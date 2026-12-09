@@ -2,9 +2,9 @@ package com.stupidtree.hita.desktop.homework.grader
 
 import com.stupidtree.hita.desktop.homework.model.HomeworkErrorCode
 import com.stupidtree.hita.desktop.homework.model.HomeworkException
+import com.stupidtree.hita.desktop.kit.PluginHttpSupport
 import java.io.IOException
 import java.net.URI
-import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -324,9 +324,7 @@ class GraderCasLoginClient(
     }
 
     private fun buildFormUrlEncoded(params: List<Pair<String, String>>): String =
-        params.joinToString("&") { (k, v) ->
-            "${URLEncoder.encode(k, StandardCharsets.UTF_8)}=${URLEncoder.encode(v, StandardCharsets.UTF_8)}"
-        }
+        PluginHttpSupport.encodeForm(params)
 
     companion object {
         const val DEFAULT_CAS_ORIGIN = "https://ids.hit.edu.cn"

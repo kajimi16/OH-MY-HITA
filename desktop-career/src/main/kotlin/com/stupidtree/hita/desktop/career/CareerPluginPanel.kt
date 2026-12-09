@@ -28,6 +28,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stupidtree.hita.desktop.uikit.PluginAsyncProgressLine
+import com.stupidtree.hita.desktop.uikit.PluginBadge
+import com.stupidtree.hita.desktop.uikit.PluginBadgeTone
+import com.stupidtree.hita.desktop.uikit.PluginBanner
+import com.stupidtree.hita.desktop.uikit.PluginButton
+import com.stupidtree.hita.desktop.uikit.PluginButtonVariant
+import com.stupidtree.hita.desktop.uikit.PluginSegmentedTabs
+import com.stupidtree.hita.desktop.uikit.PluginStatusBadge
+import com.stupidtree.hita.desktop.uikit.PluginTextField
+import com.stupidtree.hita.desktop.uikit.SegmentedTabItem
+import com.stupidtree.hita.desktop.uikit.pluginUiTokens
+import com.stupidtree.hita.desktop.uikit.tnumTextStyle
 import javax.swing.SwingUtilities
 
 @Suppress("UNUSED_PARAMETER")
@@ -83,15 +95,14 @@ internal fun CareerPluginPanel(
                     PluginSegmentedTabs(
                         items = tabItems,
                         selected = uiState.activeTab,
-                        onSelect = { controller.selectTab(it) },
-                        enabled = !uiState.busy,
+                        onSelect = { if (!uiState.busy) controller.selectTab(it) },
                     )
-                    PluginBadge(
+                    PluginStatusBadge(
                         text = "已同步 ${uiState.agendaSyncedCount} 场至日程",
-                        bg = t.infoBg,
-                        fg = t.infoText,
+                        accent = t.infoText,
+                        backgroundColor = t.infoBg,
                         dotColor = if (uiState.agendaSyncedCount > 0) t.successDot else null,
-                        tabularNums = true,
+                        tabular = true,
                     )
                 }
 
@@ -132,8 +143,8 @@ internal fun CareerPluginPanel(
         }
         if (!bannerText.isNullOrBlank()) {
             PluginBanner(
-                message = bannerText,
-                isError = !uiState.errorMessage.isNullOrBlank(),
+                text = bannerText,
+                tone = if (!uiState.errorMessage.isNullOrBlank()) PluginBadgeTone.DANGER else PluginBadgeTone.INFO,
             )
         }
 
@@ -225,8 +236,7 @@ internal fun CareerPluginPanel(
                                     talk.format?.takeIf { it.isNotBlank() }?.let { fmt ->
                                         PluginBadge(
                                             text = fmt,
-                                            bg = t.subtleSurface,
-                                            fg = t.textSecondary,
+                                            tone = PluginBadgeTone.NEUTRAL,
                                         )
                                     }
                                 }
@@ -265,8 +275,7 @@ internal fun CareerPluginPanel(
                         PluginSegmentedTabs(
                             items = jobTypeTabs,
                             selected = uiState.jobType,
-                            onSelect = { controller.refreshRecruitments(it) },
-                            enabled = !uiState.busy,
+                            onSelect = { if (!uiState.busy) controller.refreshRecruitments(it) },
                         )
                     }
 
@@ -298,8 +307,7 @@ internal fun CareerPluginPanel(
                                     if (job.pinned) {
                                         PluginBadge(
                                             text = "置顶",
-                                            bg = t.urgentBg,
-                                            fg = t.urgentText,
+                                            tone = PluginBadgeTone.URGENT,
                                         )
                                     }
                                     Text(
@@ -381,8 +389,7 @@ internal fun CareerPluginPanel(
                                         if (notice.pinned) {
                                             PluginBadge(
                                                 text = "置顶",
-                                                bg = t.urgentBg,
-                                                fg = t.urgentText,
+                                                tone = PluginBadgeTone.URGENT,
                                             )
                                         }
                                         Text(

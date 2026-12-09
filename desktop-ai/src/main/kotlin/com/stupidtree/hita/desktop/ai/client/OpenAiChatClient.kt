@@ -3,12 +3,15 @@ package com.stupidtree.hita.desktop.ai.client
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import com.stupidtree.hita.desktop.ai.model.AiClientException
 import com.stupidtree.hita.desktop.ai.model.AiEndpointConfig
 import com.stupidtree.hita.desktop.ai.model.AiErrorKind
 import com.stupidtree.hita.desktop.ai.model.ChatWireMessage
 import com.stupidtree.hita.desktop.ai.security.AiSecretRedactor
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.optArray
+import com.stupidtree.hita.desktop.kit.optObject
+import com.stupidtree.hita.desktop.kit.optString
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
@@ -384,55 +387,49 @@ class OpenAiChatClient(
         /**
          * 解析单条 SSE `data: {...}` JSON 片段中的增量文本。
          */
-        fun extractDeltaContent(jsonPayload: String): String? = runCatching {
-            val root = JsonParser.parseString(jsonPayload).asJsonObject
-            val choices = root.getAsJsonArray("choices") ?: return null
+        fun extractDeltaContent(jsonPayload: String): String? {
+            val root = JsonCompat.parseObject(jsonPayload) ?: return null
+            val choices = root.optArray("choices") ?: return null
             if (choices.size() == 0) return null
-            val first = choices.get(0).asJsonObject
-            val delta = first.getAsJsonObject("delta")
+            val first = choices.get(0)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            val delta = first.optObject("delta")
             if (delta != null) {
                 val contentEl = delta.get("content")
-                if (contentEl != null && !contentEl.isJsonNull) {
-                    return contentEl.asString
+                if (contentEl != null && !contentEl.isJsonNull && contentEl.isJsonPrimitive) {
+                    return runCatching { contentEl.asString }.getOrNull()
                 }
             }
-            val message = first.getAsJsonObject("message")
+            val message = first.optObject("message")
             if (message != null) {
                 val contentEl = message.get("content")
-                if (contentEl != null && !contentEl.isJsonNull) {
-                    return contentEl.asString
+                if (contentEl != null && !contentEl.isJsonNull && contentEl.isJsonPrimitive) {
+                    return runCatching { contentEl.asString }.getOrNull()
                 }
             }
-            null
-        }.getOrNull()
+            return null
+        }
 
         /**
          * 解析非流式 `/chat/completions` JSON 响应文本。
          */
-        fun extractNonStreamingContent(jsonPayload: String): String? = runCatching {
-            val root = JsonParser.parseString(jsonPayload).asJsonObject
-            val choices = root.getAsJsonArray("choices") ?: return null
+        fun extractNonStreamingContent(jsonPayload: String): String? {
+            val root = JsonCompat.parseObject(jsonPayload) ?: return null
+            val choices = root.optArray("choices") ?: return null
             if (choices.size() == 0) return null
-            val first = choices.get(0).asJsonObject
-            val message = first.getAsJsonObject("message") ?: return null
+            val first = choices.get(0)?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            val message = first.optObject("message") ?: return null
             val contentEl = message.get("content") ?: return null
-            if (contentEl.isJsonNull) "" else contentEl.asString
-        }.getOrNull()
+            if (contentEl.isJsonNull) return ""
+            return if (contentEl.isJsonPrimitive) runCatching { contentEl.asString }.getOrNull() else null
+        }
 
         internal fun extractErrorMessage(rawBody: String): String? {
-            if (rawBody.isBlank()) return null
-            return runCatching {
-                val root = JsonParser.parseString(rawBody).asJsonObject
-                val errEl = root.get("error")
-                when {
-                    errEl != null && errEl.isJsonObject ->
-                        errEl.asJsonObject.get("message")?.takeIf { !it.isJsonNull }?.asString
-                    errEl != null && errEl.isJsonPrimitive ->
-                        errEl.asString
-                    else ->
-                        root.get("message")?.takeIf { !it.isJsonNull }?.asString
-                }
-            }.getOrNull()
+            val root = JsonCompat.parseObject(rawBody) ?: return null
+            val errObj = root.optObject("error")
+            return when {
+                errObj != null -> errObj.optString("message")
+                else -> root.optString("error") ?: root.optString("message")
+            }
         }
     }
 }

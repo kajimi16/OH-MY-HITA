@@ -1,33 +1,11 @@
 plugins {
     id 'org.jetbrains.kotlin.jvm'
     id 'org.jetbrains.kotlin.plugin.compose'
+    id 'org.jetbrains.compose' version '1.12.2'
 }
 
 // 独立纯 JVM 桌面插件：契约、Compose 运行时与 Gson 均由宿主提供（compileOnly），不打包任何宿主类。
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
-dependencies {
-    compileOnly project(':desktop-api')
-    compileOnly project(':core-api')
-    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
-    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
-    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
-    compileOnly 'com.google.code.gson:gson:2.8.9'
-
-    testImplementation project(':desktop-api')
-    testImplementation project(':core-api')
-    testImplementation project(':desktop-host')
-    testImplementation 'com.google.code.gson:gson:2.8.9'
-    testImplementation 'androidx.compose.runtime:runtime:1.12.1'
-    testImplementation 'junit:junit:4.13.2'
-}
-
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions.jvmTarget = '17'
-}
+apply from: rootProject.file('gradle/desktop-plugin-conventions.gradle')
 
 tasks.named('jar') {
     archiveFileName = 'desktop-homework.jar'
@@ -37,8 +15,4 @@ tasks.withType(Test).configureEach {
     dependsOn tasks.named('jar')
     systemProperty 'homeworkPluginJar',
         layout.buildDirectory.file('libs/desktop-homework.jar').get().asFile.absolutePath
-    testLogging {
-        events 'failed'
-        exceptionFormat 'full'
-    }
 }
