@@ -348,6 +348,7 @@ class NavigationFragment : BaseFragment<NavigationViewModel, FragmentNavigationB
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         } catch (_: SecurityException) {
+            // SAF URI may not support persistable read permission across providers.
         }
 
         try {

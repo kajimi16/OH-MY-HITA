@@ -4,53 +4,22 @@ plugins {
     id 'org.jetbrains.compose' version '1.12.2'
 }
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
-// 两个签名格式是纯 JVM 实现；复用 Android 校园插件的同一源码，不依赖其 Android 模块。
-def syncCampusSigners = tasks.register('syncCampusSigners', Sync) {
-    from rootProject.file('plugin-campus/src/main/java')
-    include '**/LibrarySmartWallSigner.kt', '**/SilentPodSigner.kt'
-    into layout.buildDirectory.dir('generated/campus-signers')
-}
-sourceSets.main.kotlin.srcDir(syncCampusSigners)
+apply from: rootProject.file('gradle/desktop-plugin-conventions.gradle')
 
 dependencies {
-    compileOnly project(':desktop-api')
-    compileOnly project(':core-api')
-    compileOnly 'com.google.code.gson:gson:2.8.9'
-    compileOnly compose.desktop.currentOs
-    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
-    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
-    compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
-
-    testImplementation project(':desktop-api')
-    testImplementation project(':core-api')
-    testImplementation project(':desktop-host')
-    testImplementation 'com.google.code.gson:gson:2.8.9'
-    testImplementation compose.desktop.currentOs
-    testImplementation 'org.jetbrains.compose.material:material:1.12.2'
-    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
-    testImplementation 'junit:junit:4.13.2'
+    compileOnly project(':campus-signer')
+    compileOnly project(':hitsz-eas-protocol')
+    testImplementation project(':campus-signer')
+    testImplementation project(':hitsz-eas-protocol')
 }
 
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions {
-        jvmTarget = '17'
-        freeCompilerArgs += ['-Xjvm-default=all']
-    }
-}
+bundleCampusSigner()
+bundleHitszEasProtocol()
 
 tasks.named('jar') { archiveFileName = 'desktop-campus.jar' }
 tasks.withType(Test).configureEach {
     dependsOn tasks.named('jar')
     systemProperty 'campusPluginJar', layout.buildDirectory.file('libs/desktop-campus.jar').get().asFile.absolutePath
-    jvmArgs '-Dskiko.renderApi=SOFTWARE'
-}
-
-tasks.withType(Test).configureEach {
     if (project.hasProperty('campusEvidenceDir')) {
         systemProperty 'campusEvidenceDir', project.property('campusEvidenceDir')
         outputs.upToDateWhen { false }

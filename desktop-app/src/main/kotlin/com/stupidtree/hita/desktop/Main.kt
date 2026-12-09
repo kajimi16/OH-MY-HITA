@@ -30,7 +30,6 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
@@ -47,32 +46,31 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.awt.Rectangle
-import java.awt.Robot
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import javax.imageio.ImageIO
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
     configurePlatformDisplayProperties()
-    val smoke = "--smoke" in args
-    val smokeMarketUrl = argValue(args, "--smoke-market")
-    val smokeMarketPluginId = argValue(args, "--smoke-market-plugin")
-    val screenshotPath = argValue(args, "--screenshot")
-    val screenshotEmptyPath = argValue(args, "--screenshot-empty")
-    val installJar = argValue(args, "--install-jar")?.let(::File)
-    val importIcs = argValue(args, "--import-ics")?.let(::File)
-    val uninstallSmoke = "--uninstall-smoke" in args
-    val tabArg = argValue(args, "--tab")
-    val panelArg = argValue(args, "--panel")
-    val compactPinArg = "--compact-pin" in args
-    val closeAfterMillis = argValue(args, "--close-after")?.toLongOrNull()
+    val smokeArgs = parseDesktopSmokeArgs(args)
+    val smoke = smokeArgs.smoke
+    val smokeMarketUrl = smokeArgs.smokeMarketUrl
+    val smokeMarketPluginId = smokeArgs.smokeMarketPluginId
+    val screenshotPath = smokeArgs.screenshotPath
+    val screenshotEmptyPath = smokeArgs.screenshotEmptyPath
+    val installJar = smokeArgs.installJar
+    val verifyJars = smokeArgs.verifyJars
+    val importIcs = smokeArgs.importIcs
+    val uninstallSmoke = smokeArgs.uninstallSmoke
+    val tabArg = smokeArgs.tabArg
+    val panelArg = smokeArgs.panelArg
+    val compactPinArg = smokeArgs.compactPinArg
+    val closeAfterMillis = smokeArgs.closeAfterMillis
 
     // 所有桌面平台统一写入 desktop.log（尊重 XDG_DATA_HOME），不记录课表、学号、Cookie 或含密钥的 URL。
     val logFile = resolveDesktopLogFile()
@@ -105,23 +103,13 @@ fun main(args: Array<String>) {
             }
     }
     if (importIcs != null) {
-        if (store == null) {
-            startupErrors += "无法导入 ${importIcs.name}：课表数据库未打开"
-        } else {
-            runCatching { importIcsFile(store, importIcs) }
-                .onSuccess { outcome ->
-                    loadedBundle = runCatching { store.load() }.getOrDefault(outcome.bundle)
-                    println(
-                        "SMOKE_IMPORT file=${importIcs.absolutePath} " +
-                            "timetable=${outcome.result.timetableId} events=${outcome.result.importedCount}",
-                    )
-                }
-                .onFailure {
-                    val msg = "导入 ${importIcs.name} 失败：${it.message ?: it.javaClass.simpleName}"
-                    startupErrors += msg
-                    hostLogger.error(msg, it)
-                }
-        }
+        loadedBundle = runSmokeIcsImport(
+            store = store,
+            importIcs = importIcs,
+            initialBundle = loadedBundle,
+            startupErrors = startupErrors,
+            hostLogger = hostLogger,
+        )
     }
 
     val timetableState = mutableStateOf(loadedBundle)
@@ -877,133 +865,26 @@ fun main(args: Array<String>) {
 
         if (closeAfterMillis != null) {
             LaunchedEffect(closeAfterMillis) {
-                delay(closeAfterMillis)
-                println("CLOSE_BEGIN")
-                // 关闭若在 3 秒内没有让进程退出，视为失败，不能掩盖。
-                // halt 绕过 shutdown hooks，避免 exitProcess 在 JVM 已进入 shutdown 时永久阻塞。
-                Thread {
-                    val deadline = System.nanoTime() + 3_000_000_000L
-                    while (System.nanoTime() < deadline) {
-                        val remainingMs = (deadline - System.nanoTime()) / 1_000_000
-                        try {
-                            Thread.sleep(remainingMs.coerceAtLeast(1))
-                        } catch (_: InterruptedException) {
-                            // 关闭流程可能中断线程；继续等到 deadline 再判定失败。
-                        }
-                    }
-                    println("SMOKE_FAIL close did not exit")
-                    System.out.flush()
-                    Runtime.getRuntime().halt(1)
-                }.apply { isDaemon = true }.start()
-                quit()
+                runCloseAfterWatcher(closeAfterMillis) { quit() }
             }
         }
 
         if (smoke) {
             LaunchedEffect(Unit) {
-                delay(2500)
-                val frame = java.awt.Window.getWindows().filterIsInstance<java.awt.Frame>().firstOrNull()
-                if (frame == null) {
-                    println("SMOKE_FAIL no AWT frame")
-                    exitProcess(1)
-                }
-                println(
-                    "SMOKE_FRAME title='${frame.title}' size=${frame.width}x${frame.height} " +
-                        "bounds=${frame.bounds.x},${frame.bounds.y},${frame.bounds.width},${frame.bounds.height} " +
-                        "screen=${java.awt.Toolkit.getDefaultToolkit().screenSize} " +
-                        "showing=${frame.isShowing} displayable=${frame.isDisplayable} " +
-                        "alwaysOnTop=${frame.isAlwaysOnTop}",
+                runDesktopWindowSmoke(
+                    host = host,
+                    pluginsDir = pluginsDir,
+                    installJar = installJar,
+                    verifyJars = verifyJars,
+                    importIcs = importIcs,
+                    databaseFile = databaseFile,
+                    timetableState = timetableState,
+                    pluginRevision = pluginRevision,
+                    screenshotPath = screenshotPath,
+                    screenshotEmptyPath = screenshotEmptyPath,
+                    uninstallSmoke = uninstallSmoke,
+                    performShutdown = ::performShutdown,
                 )
-
-                val before = host.installedInfo()
-                println(
-                    "SMOKE_PLUGINS_BEFORE count=${before.size} " +
-                        before.joinToString("; ") {
-                            "${it.record.id} v=${it.record.version} entry=${it.record.entryClass} " +
-                                "services=${it.serviceCount} nav=${it.navCount} panels=${it.panelCount} " +
-                                "agenda=${it.agendaProviderCount}"
-                        },
-                )
-                var failure = false
-                if (installJar != null && before.isEmpty()) {
-                    println("SMOKE_FAIL expected installed plugin for ${installJar.name}")
-                    failure = true
-                }
-
-                val timetable = timetableState.value
-                println(
-                    "SMOKE_TIMETABLE timetables=${timetable.snapshot.timetables.size} " +
-                        "events=${timetable.events.size} " +
-                        timetable.events.joinToString("; ") {
-                            "${it.name}@day=${eventDayIndex(it) + 1},period=${it.fromNumber} " +
-                                "place=${it.place.orEmpty()}"
-                        },
-                )
-                if (importIcs != null) {
-                    if (timetable.events.isEmpty()) {
-                        println("SMOKE_FAIL expected imported events from ${importIcs.name}")
-                        failure = true
-                    }
-                    val reopened = runCatching {
-                        TimetableStore(databaseFile.toPath()).use { it.load() }
-                    }
-                    val reopenedIds = reopened.getOrNull()?.events?.map { it.id }?.sorted().orEmpty()
-                    val currentIds = timetable.events.map { it.id }.sorted()
-                    val reopenError = reopened.exceptionOrNull()?.let {
-                        "${it.javaClass.name}: ${it.message}"
-                    }
-                    println(
-                        "SMOKE_SQLITE_REOPEN ok=${reopened.isSuccess} events=${reopenedIds.size} " +
-                            "sameIds=${reopenedIds == currentIds} dbBytes=${databaseFile.length()} " +
-                            "error=$reopenError",
-                    )
-                    if (!reopened.isSuccess || reopenedIds != currentIds) {
-                        println("SMOKE_FAIL sqlite reopen mismatch")
-                        failure = true
-                    }
-                }
-                screenshotPath?.let { captureScreenshot(frame, it) }
-
-                if (uninstallSmoke) {
-                    val target = before.firstOrNull()
-                    if (target == null) {
-                        println("SMOKE_FAIL nothing to uninstall")
-                        failure = true
-                    } else {
-                        val id = target.record.id
-                        val removed = runCatching { host.uninstall(id) }.getOrDefault(false)
-                        pluginRevision.value++
-                        delay(700)
-                        val after = host.installedInfo()
-                        val remainingPanels = host.panelEntries().count { it.pluginId == id }
-                        val remainingAgenda = host.agendaItems().count { it.pluginId == id }
-                        println(
-                            "SMOKE_PLUGINS_AFTER_UNINSTALL removed=$removed count=${after.size} " +
-                                "stillInstalled=${host.isInstalled(id)} remainingPanels=$remainingPanels " +
-                                "remainingAgenda=$remainingAgenda",
-                        )
-                        if (
-                            !removed ||
-                            after.isNotEmpty() ||
-                            host.isInstalled(id) ||
-                            remainingPanels > 0 ||
-                            remainingAgenda > 0
-                        ) {
-                            println("SMOKE_FAIL uninstall did not clear $id")
-                            failure = true
-                        }
-                        screenshotEmptyPath?.let { captureScreenshot(frame, it) }
-                    }
-                }
-
-                if (failure) {
-                    println("SMOKE_FAIL")
-                    performShutdown()
-                    exitProcess(1)
-                }
-                println("SMOKE_OK")
-                performShutdown()
-                exitProcess(0)
             }
         }
     }
@@ -1096,92 +977,6 @@ internal class DesktopFileAndConsoleLogger(
     }
 }
 
-internal fun runSmokeMarket(
-    host: DesktopPluginHost,
-    pluginsDir: File,
-    indexUrl: String,
-    targetPluginId: String? = null,
-    logger: DesktopLogger? = null,
-    client: DesktopMarketClient = DesktopMarketClient(),
-    resolver: DesktopMarketResolver = DesktopMarketResolver(DESKTOP_API_VERSION),
-    out: (String) -> Unit = ::println,
-): Boolean {
-    fun emitSuccess(line: String) {
-        out(line)
-        logger?.info(line)
-    }
-
-    fun emitFailure(id: String, reason: String, error: Throwable? = null) {
-        val cleanReason = reason.replace('\r', ' ').replace('\n', ' ').trim()
-        val line = "SMOKE_MARKET_FAIL id=$id reason=$cleanReason"
-        out(line)
-        logger?.error(line, error)
-    }
-
-    val index = try {
-        client.fetchIndex(indexUrl)
-    } catch (t: Throwable) {
-        emitFailure(targetPluginId ?: "*", t.message ?: t.javaClass.simpleName, t)
-        return false
-    }
-
-    val initialPreviews = resolver.previewAll(index, host.installedInfo())
-    val targetIds: List<String> = if (targetPluginId != null) {
-        val match = initialPreviews.firstOrNull { it.plugin.id == targetPluginId }
-        if (match == null) {
-            emitFailure(targetPluginId, "plugin not found in index")
-            return false
-        }
-        if (!match.canInstall) {
-            val detail = match.errorSummaries.joinToString("; ").ifBlank {
-                "incompatible with host API v$DESKTOP_API_VERSION"
-            }
-            emitFailure(targetPluginId, detail)
-            return false
-        }
-        listOf(targetPluginId)
-    } else {
-        val compatible = initialPreviews.filter { it.hostCompatible }
-        if (compatible.isEmpty()) {
-            emitFailure("*", "no compatible desktop plugins found in index")
-            return false
-        }
-        compatible.map { it.plugin.id }
-    }
-
-    var allSucceeded = true
-    for (id in targetIds) {
-        try {
-            val currentPreview = resolver.previewAll(index, host.installedInfo())
-                .firstOrNull { it.plugin.id == id }
-                ?: throw DesktopMarketException("plugin disappeared from index: $id")
-            if (!currentPreview.canInstall) {
-                val detail = currentPreview.errorSummaries.joinToString("; ").ifBlank {
-                    "resolution failed for $id"
-                }
-                throw DesktopMarketException(detail)
-            }
-            if (targetPluginId == null && currentPreview.installStatus == MarketInstallStatus.INSTALLED_SAME) {
-                emitSuccess("SMOKE_MARKET_OK id=$id version=${currentPreview.plugin.version} alreadyInstalled=true")
-                continue
-            }
-            val plan = requireNotNull(currentPreview.plan)
-            val outcome = client.installPlan(host, pluginsDir, plan)
-            val installedSummary = outcome.plugins.joinToString(",") { "${it.id}@${it.version}" }
-            emitSuccess("SMOKE_MARKET_OK id=$id version=${currentPreview.plugin.version} plan=$installedSummary")
-        } catch (t: Throwable) {
-            emitFailure(id, t.message ?: t.javaClass.simpleName, t)
-            allSucceeded = false
-        }
-    }
-    return allSucceeded
-}
-
-private fun argValue(args: Array<String>, name: String): String? {
-    val index = args.indexOf(name)
-    return if (index >= 0) args.getOrNull(index + 1) else null
-}
-
 internal fun resolveInitialTab(tabArg: String?, savedTab: Int): Int = when (tabArg?.trim()?.lowercase()) {
     "today" -> DesktopConfig.TAB_TODAY
     "plugins" -> DesktopConfig.TAB_PLUGINS
@@ -1194,11 +989,3 @@ internal fun recordRecentPanelId(current: List<String>, panelId: String): List<S
         listOf(panelId) + current.filterNot { it == panelId },
         DesktopConfig.MAX_RECENT_PANEL_IDS,
     )
-
-private fun captureScreenshot(frame: java.awt.Frame, path: String) {
-    val image = Robot().createScreenCapture(Rectangle(frame.bounds))
-    val target = File(path)
-    target.parentFile?.mkdirs()
-    ImageIO.write(image, "png", target)
-    println("SMOKE_SCREENSHOT ${target.absolutePath} ${image.width}x${image.height} exists=${target.isFile}")
-}

@@ -6,7 +6,9 @@ import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 
-/** 桌面端「教师与课程资源」插件（`DESKTOP_API_VERSION = 2`）。 */
+import com.stupidtree.hita.desktop.uikit.ProvidePluginUiTheme
+
+/** 桌面端「教师与课程资源」插件（`DESKTOP_API_VERSION = 3`）。 */
 class ResourcesDesktopPlugin : DesktopPlugin {
 
     override val id: String = PLUGIN_ID
@@ -36,7 +38,9 @@ class ResourcesDesktopPlugin : DesktopPlugin {
             title = displayName,
             order = 240,
         ) {
-            ResourcesPluginPanel(controller = ctrl, apiVersion = requiresApi)
+            ProvidePluginUiTheme {
+                ResourcesPluginPanel(controller = ctrl, apiVersion = requiresApi)
+            }
         }
         ctx.logger.info("desktop-resources plugin installed (api=$requiresApi)")
     }

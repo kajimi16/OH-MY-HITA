@@ -59,6 +59,16 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stupidtree.hita.desktop.uikit.PluginAsyncProgressLine
+import com.stupidtree.hita.desktop.uikit.PluginBadge
+import com.stupidtree.hita.desktop.uikit.PluginBadgeTone
+import com.stupidtree.hita.desktop.uikit.PluginBanner
+import com.stupidtree.hita.desktop.uikit.PluginButton
+import com.stupidtree.hita.desktop.uikit.PluginButtonVariant
+import com.stupidtree.hita.desktop.uikit.PluginFilterChip
+import com.stupidtree.hita.desktop.uikit.PluginStatusBadge
+import com.stupidtree.hita.desktop.uikit.PluginTextField
+import com.stupidtree.hita.desktop.uikit.pluginUiTokens
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import javax.swing.SwingUtilities
@@ -114,27 +124,17 @@ internal fun HiAgentPluginPanel(
                             uiState.sessionExpired -> "会话已过期"
                             else -> "未登录"
                         },
-                        bg = when {
-                            connected -> t.successBg
-                            uiState.sessionExpired -> t.dangerBg
-                            else -> t.warningBg
+                        tone = when {
+                            connected -> PluginBadgeTone.SUCCESS
+                            uiState.sessionExpired -> PluginBadgeTone.DANGER
+                            else -> PluginBadgeTone.WARNING
                         },
-                        fg = when {
-                            connected -> t.successText
-                            uiState.sessionExpired -> t.dangerText
-                            else -> t.warningText
-                        },
-                        dotColor = when {
-                            connected -> t.successDot
-                            uiState.sessionExpired -> t.dangerDot
-                            else -> t.warningDot
-                        },
+                        showDot = true,
                     )
                     if (uiState.csrfReady) {
                         PluginBadge(
                             text = "CSRF 就绪",
-                            bg = t.infoBg,
-                            fg = t.infoText,
+                            tone = PluginBadgeTone.INFO,
                         )
                     }
                     val userSummary = uiState.userInfo?.let { u ->
@@ -267,8 +267,8 @@ internal fun HiAgentPluginPanel(
         }
         if (!bannerText.isNullOrBlank()) {
             PluginBanner(
-                message = bannerText,
-                isError = !uiState.errorMessage.isNullOrBlank(),
+                text = bannerText,
+                tone = if (!uiState.errorMessage.isNullOrBlank()) PluginBadgeTone.DANGER else PluginBadgeTone.INFO,
             )
         }
 
@@ -315,14 +315,14 @@ internal fun HiAgentPluginPanel(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    PluginChip(
-                        label = "全部",
+                    PluginFilterChip(
+                        text = "全部",
                         selected = uiState.selectedCategoryCode == null,
                         onClick = { controller.selectCategory(null) },
                     )
                     uiState.categories.forEach { cat ->
-                        PluginChip(
-                            label = cat.name,
+                        PluginFilterChip(
+                            text = cat.name,
                             selected = uiState.selectedCategoryCode == cat.code,
                             onClick = { controller.selectCategory(cat.code) },
                         )
@@ -442,8 +442,7 @@ internal fun HiAgentPluginPanel(
                             if (modelTag != null) {
                                 PluginBadge(
                                     text = modelTag,
-                                    bg = t.infoBg,
-                                    fg = t.infoText,
+                                    tone = PluginBadgeTone.INFO,
                                 )
                             }
                         }
@@ -524,8 +523,8 @@ internal fun HiAgentPluginPanel(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             uiState.suggestedFollowUps.forEach { suggestion ->
-                                PluginChip(
-                                    label = suggestion,
+                                PluginFilterChip(
+                                    text = suggestion,
                                     selected = false,
                                     enabled = uiState.loggedIn && !uiState.chatBusy,
                                     onClick = { controller.sendChatMessage(suggestion) },
@@ -705,10 +704,10 @@ private fun AgentListRow(
                 )
                 if (app.modelName.isNotBlank()) {
                     Spacer(modifier = Modifier.width(6.dp))
-                    PluginBadge(
+                    PluginStatusBadge(
                         text = app.modelName,
-                        bg = if (selected) t.card else t.subtleSurface,
-                        fg = if (selected) t.primary else t.textSecondary,
+                        accent = if (selected) t.primary else t.textSecondary,
+                        backgroundColor = if (selected) t.card else t.subtleSurface,
                     )
                 }
             }

@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -110,9 +111,13 @@ private fun BlogTab() {
     LaunchedEffect(reload) {
         loading = true
         error = null
-        runCatching { withContext(Dispatchers.IO) { fetchBlog() } }
-            .onSuccess { articles = it }
-            .onFailure { error = it.message ?: "加载失败" }
+        try {
+            articles = withContext(Dispatchers.IO) { fetchBlog() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            error = t.message ?: "加载失败"
+        }
         loading = false
     }
 
@@ -200,9 +205,13 @@ private fun NoticeTab() {
         if (cookie.isBlank()) return@LaunchedEffect
         loading = true
         error = null
-        runCatching { withContext(Dispatchers.IO) { NoticeFetcher.fetch(cookie) } }
-            .onSuccess { notices = it }
-            .onFailure { error = it.message ?: "加载失败" }
+        try {
+            notices = withContext(Dispatchers.IO) { NoticeFetcher.fetch(cookie) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            error = t.message ?: "加载失败"
+        }
         loading = false
     }
 

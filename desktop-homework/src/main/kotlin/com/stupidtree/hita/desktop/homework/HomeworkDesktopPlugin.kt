@@ -7,9 +7,10 @@ import com.stupidtree.hita.desktop.api.DesktopPluginContext
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.homework.store.HomeworkCredentialStore
 import com.stupidtree.hita.desktop.homework.ui.HomeworkPluginPanel
+import com.stupidtree.hita.desktop.uikit.ProvidePluginUiTheme
 
 /**
- * Grader & GeniusTA 桌面端插件入口（`DESKTOP_API_VERSION = 2`）。
+ * Grader & GeniusTA 桌面端插件入口（`DESKTOP_API_VERSION = 3`）。
  *
  * 契约：
  * - `id` 与 `META-INF/plugin.json` 完全一致；
@@ -57,7 +58,9 @@ class HomeworkDesktopPlugin : DesktopPlugin {
             title = "作业与实验",
             order = 200,
         ) {
-            HomeworkPluginPanel(controller = activeController)
+            ProvidePluginUiTheme {
+                HomeworkPluginPanel(controller = activeController)
+            }
         }
 
         ctx.logger.info("Grader & GeniusTA desktop homework plugin installed (api=$requiresApi)")

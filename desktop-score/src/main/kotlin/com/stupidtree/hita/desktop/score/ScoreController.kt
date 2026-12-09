@@ -4,9 +4,14 @@ import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopSharedSession
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
-import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.eas.hitsz.HitszCookieSanitizer
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasException
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
+import com.stupidtree.hita.desktop.eas.hitsz.HitszWebLoginFactory
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -156,7 +161,7 @@ class ScoreController(
         val savedCache = runCatching { storage.loadCache() }.getOrNull()
         if (savedSession != null) {
             currentSession = savedSession
-            val mode = if (savedSession.baseUrl.contains(ScorePolicy.PROXY_HOST)) {
+            val mode = if (savedSession.baseUrl.contains(HitszEasPolicy.PROXY_HOST)) {
                 ScoreEndpointMode.PROXY
             } else {
                 ScoreEndpointMode.DIRECT
@@ -182,7 +187,7 @@ class ScoreController(
                 )
             }
             publishSharedSession(savedSession)
-            logger.info("restored score session (${ScoreCookieSanitizer.redactForLog(savedSession.cookies)})")
+            SafeLog.info(logger, "restored score session (${HitszCookieSanitizer.redactForLog(savedSession.cookies)})")
         } else if (savedCache != null && savedCache.scoresByTerm.isNotEmpty()) {
             val defaultTermKey = savedCache.terms.firstOrNull { it.isCurrent }?.termKey
                 ?: ScoreAnalytics.ALL_TERMS_KEY
@@ -196,7 +201,7 @@ class ScoreController(
                     infoMessage = "已从本地离线缓存加载成绩记录（${savedCache.sourceLabel.ifBlank { "离线" }}）。",
                 )
             }
-            logger.info("restored offline score cache (terms=${savedCache.terms.size})")
+            SafeLog.info(logger, "restored offline score cache (terms=${savedCache.terms.size})")
         }
     }
 
@@ -206,7 +211,7 @@ class ScoreController(
 
     fun openBrowserLogin() {
         val url = state.endpointMode.loginPortalUrl
-        if (!ScorePolicy.isAllowedLoginUrl(url)) {
+        if (!HitszEasPolicy.isAllowedLoginUrl(url)) {
             updateState { it.copy(errorMessage = "登录入口地址不在深圳教务白名单内") }
             return
         }
@@ -218,7 +223,7 @@ class ScoreController(
                     errorMessage = null,
                 )
             }
-            logger.info("opened browser for HITSZ score login (mode=${state.endpointMode.name})")
+            SafeLog.info(logger, "opened browser for HITSZ score login (mode=${state.endpointMode.name})")
         } else {
             val copyFallback = clipboardCopier(url)
             val hint = if (copyFallback.isSuccess) {
@@ -254,11 +259,13 @@ class ScoreController(
         }
         loggedOutByUser = false
         val mode = state.endpointMode
+        val title = if (mode == ScoreEndpointMode.PROXY) "成绩与 GPA（校外代理）· 一键登录" else "成绩与 GPA · 一键登录深圳教务"
+        val request = HitszWebLoginFactory.buildWebLoginRequest(mode.toHitszMode(), title = title)
         runAsync("正在等待独立登录窗完成教务认证…") {
-            when (val result = service.login(buildLoginRequest(mode))) {
+            when (val result = service.login(request)) {
                 is DesktopWebLoginResult.Completed -> {
                     if (closed.get()) return@runAsync
-                    val clean = ScoreCookieSanitizer.validateMap(result.cookies)
+                    val clean = HitszCookieSanitizer.validateMap(result.cookies, requireSessionKeys = true)
                     updateState { it.copy(busyMessage = "正在验证教务会话并拉取学期与成绩…") }
                     verifyAndSyncFromCookies(clean, mode, baseUrlOverride = mode.baseUrl)
                 }
@@ -281,7 +288,7 @@ class ScoreController(
         }
         if (closed.get() || state.busy) return
         loggedOutByUser = false
-        logger.info("logging into score plugin via mobile LDAP credentials")
+        SafeLog.info(logger, "logging into score plugin via mobile LDAP credentials")
         runAsync("正在登录深圳移动教务并同步成绩…") {
             val loginCall = client.loginWithCredentials(cleanUser, password)
             if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
@@ -305,16 +312,16 @@ class ScoreController(
                 .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
                 .associate { (k, v) -> k.trim() to v.trim() }
         } else {
-            runCatching { ScoreCookieSanitizer.validateMap(shared.cookies) }.getOrNull() ?: return
+            runCatching { HitszCookieSanitizer.validateMap(shared.cookies, requireSessionKeys = true) }.getOrNull() ?: return
         }
-        val mode = if (shared.baseUrl.contains(ScorePolicy.PROXY_HOST)) {
+        val mode = if (shared.baseUrl.contains(HitszEasPolicy.PROXY_HOST)) {
             ScoreEndpointMode.PROXY
         } else {
             ScoreEndpointMode.DIRECT
         }
         val baseUrl = shared.baseUrl.takeIf { it.isNotBlank() }
-            ?: if (sharedToken != null) ScorePolicy.MOBILE_BASE_URL
-            else ScorePolicy.resolveBaseUrl(clean, mode)
+            ?: if (sharedToken != null) HitszEasPolicy.MOBILE_BASE_URL
+            else HitszEasPolicy.resolveBaseUrl(clean, mode.toHitszMode())
         updateState { it.copy(endpointMode = mode) }
         runAsync("正在复用已连接的深圳教务会话同步成绩…") {
             verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = clean, accessToken = sharedToken))
@@ -323,13 +330,13 @@ class ScoreController(
 
     fun loginWithCookie(rawCookieInput: String) {
         val cookies = try {
-            ScoreCookieSanitizer.parseAndValidate(rawCookieInput)
-        } catch (e: ScoreException.InvalidCookie) {
+            HitszCookieSanitizer.parseAndValidate(rawCookieInput, requireSessionKeys = true)
+        } catch (e: HitszEasException.InvalidCookie) {
             updateState { it.copy(errorMessage = e.message, infoMessage = null) }
             return
         }
         loggedOutByUser = false
-        logger.info("verifying score cookie (${ScoreCookieSanitizer.redactForLog(cookies)})")
+        SafeLog.info(logger, "verifying score cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
 
         runAsync("正在验证教务会话并拉取学期与成绩…") {
             verifyAndSyncFromCookies(cookies, state.endpointMode)
@@ -341,17 +348,13 @@ class ScoreController(
         preferredMode: ScoreEndpointMode,
         baseUrlOverride: String? = null,
     ) {
-        val baseUrl = baseUrlOverride?.takeIf { it.isNotBlank() }
-            ?: ScorePolicy.resolveBaseUrl(cookies, preferredMode)
-        val fallbackBaseUrl = if (baseUrlOverride == null) {
-            when (baseUrl) {
-                ScorePolicy.DIRECT_BASE_URL -> ScorePolicy.PROXY_BASE_URL
-                ScorePolicy.PROXY_BASE_URL -> ScorePolicy.DIRECT_BASE_URL
-                else -> null
-            }
+        val candidates = if (baseUrlOverride?.isNotBlank() == true) {
+            listOf(baseUrlOverride)
         } else {
-            null
+            HitszWebLoginFactory.buildCookieBaseUrlCandidates(cookies, preferredMode.toHitszMode())
         }
+        val baseUrl = candidates.first()
+        val fallbackBaseUrl = candidates.getOrNull(1)
         try {
             verifyAndSyncFromSession(ScoreSession(baseUrl = baseUrl, cookies = cookies))
         } catch (primaryErr: ScoreException.SessionExpired) {
@@ -360,7 +363,8 @@ class ScoreController(
             }
             try {
                 verifyAndSyncFromSession(ScoreSession(baseUrl = fallbackBaseUrl, cookies = cookies))
-            } catch (_: Throwable) {
+            } catch (fallbackErr: Throwable) {
+                if (fallbackErr is CancellationException) throw fallbackErr
                 throw primaryErr
             }
         }
@@ -398,8 +402,8 @@ class ScoreController(
 
         val count = selectedTerm?.let { scoresByTerm[it.termKey]?.size ?: 0 } ?: 0
         val resolvedMode = when {
-            activeSession.baseUrl.contains(ScorePolicy.PROXY_HOST) -> ScoreEndpointMode.PROXY
-            activeSession.baseUrl.contains(ScorePolicy.DIRECT_HOST) -> ScoreEndpointMode.DIRECT
+            activeSession.baseUrl.contains(HitszEasPolicy.PROXY_HOST) -> ScoreEndpointMode.PROXY
+            activeSession.baseUrl.contains(HitszEasPolicy.DIRECT_HOST) -> ScoreEndpointMode.DIRECT
             else -> state.endpointMode
         }
         updateState {
@@ -421,7 +425,7 @@ class ScoreController(
                 errorMessage = null,
             )
         }
-        logger.info("score session verified (terms=${terms.size}, currentTermScores=$count)")
+        SafeLog.info(logger, "score session verified (terms=${terms.size}, currentTermScores=$count)")
     }
 
     fun refreshScores() {
@@ -713,7 +717,7 @@ class ScoreController(
                 errorMessage = null,
             )
         }
-        logger.info("loaded score bundle (terms=${bundle.terms.size}, courses=$totalCount)")
+        SafeLog.info(logger, "loaded score bundle (terms=${bundle.terms.size}, courses=$totalCount)")
     }
 
     fun exportMarkdownReport(): String {
@@ -768,7 +772,7 @@ class ScoreController(
                 infoMessage = "已退出并彻底清除本地教务凭据与离线成绩缓存。",
             )
         }
-        logger.info("cleared local score credentials and cache")
+        SafeLog.info(logger, "cleared local score credentials and cache")
     }
 
     fun close() {
@@ -796,40 +800,6 @@ class ScoreController(
         }
     }
 
-    private fun buildLoginRequest(mode: ScoreEndpointMode): DesktopWebLoginRequest = when (mode) {
-        ScoreEndpointMode.DIRECT -> DesktopWebLoginRequest(
-            title = "成绩与 GPA · 一键登录深圳教务",
-            entryUrl = ScorePolicy.CAS_DIRECT_LOGIN_URL,
-            targetHosts = setOf(ScorePolicy.DIRECT_HOST),
-            targetPathPrefixes = emptySet(),
-            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust", "caslogin", "/logout"),
-            cookieDomains = setOf(ScorePolicy.DIRECT_HOST),
-            requiredCookieNames = emptySet(),
-            allowedCookieNames = setOf("SESSION", "JSESSIONID", "route"),
-            requiredCookiePath = "/",
-            requireSecureCookies = false,
-            requiredCookieAnyOf = listOf(
-                setOf("SESSION"),
-                setOf("JSESSIONID", "route"),
-                setOf("JSESSIONID"),
-            ),
-            allowHttpTargetLanding = true,
-        )
-
-        ScoreEndpointMode.PROXY -> DesktopWebLoginRequest(
-            title = "成绩与 GPA（校外代理）· 一键登录",
-            entryUrl = ScorePolicy.PROXY_LOGIN_URL,
-            targetHosts = setOf(ScorePolicy.PROXY_HOST),
-            targetPathPrefixes = emptySet(),
-            blockedPathSubstrings = setOf("login", "authserver", "/portal", "/authentication/require", "/trust", "caslogin", "/logout"),
-            cookieDomains = setOf(ScorePolicy.PROXY_HOST, "hitsz.edu.cn"),
-            requiredCookieNames = setOf("SESSION"),
-            allowedCookieNames = setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid"),
-            requiredCookiePath = null,
-            requireSecureCookies = false,
-        )
-    }
-
     private fun runAsync(busyText: String, block: () -> Unit) {
         if (closed.get()) return
         updateState { it.copy(busy = true, busyMessage = busyText, errorMessage = null) }
@@ -837,6 +807,8 @@ class ScoreController(
             if (closed.get()) return@execute
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ScoreException.SessionExpired) {
                 updateState {
                     it.copy(
@@ -845,7 +817,15 @@ class ScoreController(
                         infoMessage = null,
                     )
                 }
-                logger.warn("score session expired")
+                SafeLog.warn(logger, "score session expired")
+            } catch (e: HitszEasException.InvalidCookie) {
+                updateState {
+                    it.copy(
+                        errorMessage = e.message ?: "教务 Cookie 无效",
+                        infoMessage = null,
+                    )
+                }
+                SafeLog.warn(logger, "score invalid cookie")
             } catch (e: ScoreException) {
                 updateState {
                     it.copy(
@@ -853,7 +833,7 @@ class ScoreController(
                         infoMessage = null,
                     )
                 }
-                logger.warn("score operation failed: ${e.javaClass.simpleName}")
+                SafeLog.warn(logger, "score operation failed: ${e.javaClass.simpleName}")
             } catch (t: Throwable) {
                 updateState {
                     it.copy(
@@ -861,7 +841,7 @@ class ScoreController(
                         infoMessage = null,
                     )
                 }
-                logger.error("unexpected score controller error: ${t.javaClass.simpleName}")
+                SafeLog.error(logger, "unexpected score controller error: ${t.javaClass.simpleName}")
             } finally {
                 updateState { it.copy(busy = false, busyMessage = null) }
             }

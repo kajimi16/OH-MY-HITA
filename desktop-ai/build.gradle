@@ -5,35 +5,10 @@ plugins {
 }
 
 // 桌面端 AI 助手纯 JVM 插件：契约、Kotlin 标准库、Gson 与 Compose 运行时均由宿主提供（compileOnly），不打包任何宿主类。
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
+apply from: rootProject.file('gradle/desktop-plugin-conventions.gradle')
 
 dependencies {
-    compileOnly project(':desktop-api')
-    compileOnly project(':core-api')
-    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
-    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
-    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
-    compileOnly 'com.google.code.gson:gson:2.8.9'
-
-    testImplementation project(':desktop-api')
-    testImplementation project(':core-api')
-    testImplementation project(':desktop-host')
     testImplementation project(':desktop-data')
-    testImplementation project(':plugin-resolver')
-    testImplementation 'com.google.code.gson:gson:2.8.9'
-    testImplementation compose.desktop.currentOs
-    testImplementation 'org.jetbrains.compose.material:material:1.12.2'
-    testImplementation 'junit:junit:4.13.2'
-}
-
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions {
-        jvmTarget = '17'
-        freeCompilerArgs += ['-Xjvm-default=all']
-    }
 }
 
 tasks.named('jar') {
@@ -44,9 +19,4 @@ tasks.withType(Test).configureEach {
     dependsOn tasks.named('jar')
     systemProperty 'aiPluginJar',
         layout.buildDirectory.file('libs/desktop-ai.jar').get().asFile.absolutePath
-    jvmArgs '-Dskiko.renderApi=SOFTWARE'
-    testLogging {
-        events 'failed'
-        exceptionFormat 'full'
-    }
 }

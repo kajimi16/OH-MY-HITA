@@ -4,7 +4,7 @@
   "type": "jar",
   "name": "成绩与 GPA",
   "version": "0.1.0",
-  "requiresApi": 2,
+  "requiresApi": 3,
   "entryClass": "com.stupidtree.hita.desktop.score.ScoreDesktopPlugin",
   "trustTier": "official",
   "description": "OH-MY-HITA 桌面端成绩查询与 GPA 分析插件：支持学期/全学期切换、4.0/4.3 GPA 与学分加权均分分析、课程筛选与模拟 GPA 试算、单科成绩明细、脱敏报告导出与隔离凭据管理。",

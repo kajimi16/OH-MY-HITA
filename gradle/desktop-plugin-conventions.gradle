@@ -1,0 +1,97 @@
+// Shared build conventions for pure-JVM Desktop JAR plugins.
+// Host-provided SDKs (desktop-api, core-api, desktop-ui-kit, desktop-plugin-kit) and Compose Desktop 1.12.2
+// are compileOnly so plugin JARs stay lean and load cleanly via JarPluginLoader.
+
+if (!pluginManager.hasPlugin('org.jetbrains.kotlin.jvm')) {
+    apply plugin: 'org.jetbrains.kotlin.jvm'
+}
+if (!pluginManager.hasPlugin('org.jetbrains.kotlin.plugin.compose')) {
+    apply plugin: 'org.jetbrains.kotlin.plugin.compose'
+}
+
+def libsCatalog = rootProject.extensions.findByType(org.gradle.api.artifacts.VersionCatalogsExtension)?.named('libs')
+def composeVersion = libsCatalog ? libsCatalog.findVersion('composeDesktop').get().requiredVersion : '1.12.2'
+def gsonVersion = libsCatalog ? libsCatalog.findVersion('gson').get().requiredVersion : '2.8.9'
+def junitVersion = libsCatalog ? libsCatalog.findVersion('junit').get().requiredVersion : '4.13.2'
+def coroutinesVersion = libsCatalog ? libsCatalog.findVersion('coroutines').get().requiredVersion : '1.10.2'
+def kotlinVer = rootProject.ext.has('kotlin_version')
+    ? rootProject.ext.kotlin_version
+    : (libsCatalog ? libsCatalog.findVersion('kotlin').get().requiredVersion : '2.2.21')
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+// KotlinCompile defaults (jvmTarget = '17', -Xjvm-default=all) are configured by root build.gradle.
+
+dependencies {
+    compileOnly project(':desktop-api')
+    compileOnly project(':core-api')
+    compileOnly project(':desktop-ui-kit')
+    compileOnly project(':desktop-plugin-kit')
+    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:${kotlinVer}"
+    compileOnly "org.jetbrains.kotlinx:kotlinx-coroutines-core:${coroutinesVersion}"
+    compileOnly "com.google.code.gson:gson:${gsonVersion}"
+    compileOnly "org.jetbrains.compose.runtime:runtime:${composeVersion}"
+    compileOnly "org.jetbrains.compose.foundation:foundation:${composeVersion}"
+    compileOnly "org.jetbrains.compose.material:material:${composeVersion}"
+    compileOnly "org.jetbrains.compose.ui:ui:${composeVersion}"
+
+    testImplementation project(':desktop-api')
+    testImplementation project(':core-api')
+    testImplementation project(':desktop-host')
+    testImplementation project(':desktop-ui-kit')
+    testImplementation project(':desktop-plugin-kit')
+    testImplementation project(':plugin-resolver')
+    testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-core:${coroutinesVersion}"
+    testImplementation "com.google.code.gson:gson:${gsonVersion}"
+    testImplementation "org.jetbrains.compose.foundation:foundation:${composeVersion}"
+    testImplementation "org.jetbrains.compose.material:material:${composeVersion}"
+    testImplementation "org.jetbrains.compose.ui:ui:${composeVersion}"
+    testImplementation "junit:junit:${junitVersion}"
+
+    if (extensions.findByName('compose') != null) {
+        compileOnly compose.desktop.currentOs
+        testImplementation compose.desktop.currentOs
+    }
+}
+
+tasks.withType(Test).configureEach {
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
+
+// Helper closures for HITSZ-specific desktop plugins to bundle only allowed pure-JVM helper classes.
+ext.bundlePluginDependencies = { Map<String, List<String>> moduleIncludes ->
+    tasks.named('jar').configure { jarTask ->
+        moduleIncludes.each { modulePath, includePatterns ->
+            def depJar = rootProject.project(modulePath).tasks.named('jar')
+            jarTask.dependsOn(depJar)
+            jarTask.from({ zipTree(depJar.get().archiveFile.get().asFile) }) {
+                include(includePatterns)
+            }
+        }
+    }
+}
+
+ext.bundleHitszEasProtocol = {
+    ext.bundlePluginDependencies([
+        ':hitsz-eas-protocol': [
+            'com/stupidtree/hita/eas/protocol/**',
+            'com/stupidtree/hita/desktop/eas/hitsz/**',
+        ],
+    ])
+}
+
+ext.bundleCampusSigner = {
+    ext.bundlePluginDependencies([
+        ':campus-signer': [
+            'com/stupidtree/hita/plugin/campus/source/**',
+            'com/stupidtree/hita/campus/signer/**',
+        ],
+    ])
+}

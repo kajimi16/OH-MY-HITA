@@ -1,18 +1,14 @@
 package com.stupidtree.hita.desktop.hiagent
 
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
+import com.stupidtree.hita.desktop.kit.AtomicJsonFileStore
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.PosixFilePermission
 
 /**
  * 校内免费 AI 算力插件本地隔离会话存储（`hiagent-session.json`）。
  *
  * 安全约束：
  * - 文件仅落盘于宿主分配的插件目录 [filesDir]；
- * - 写入时收敛为仅当前用户可读写权限（POSIX 0600 / Windows owner-only best-effort）；
+ * - 通过 [AtomicJsonFileStore] 原子写盘并收敛为仅当前用户可读写权限；
  * - 清除时先零字节覆写再删除，避免会话 Cookie 或 CSRF 令牌残留；
  * - 短期 AI Gateway JWT 仅保留于内存，不落盘；
  * - [toString] 严格脱敏，绝不输出任何会话字段。
@@ -21,7 +17,6 @@ class HiAgentSessionStore(
     private val filesDir: File,
     private val extraAllowedHosts: Set<String> = emptySet(),
 ) {
-    private val gson: Gson = GsonBuilder().create()
     private val sessionFile: File = File(filesDir, SESSION_FILE_NAME)
 
     private data class StoredSession(
@@ -37,6 +32,13 @@ class HiAgentSessionStore(
         val tenantName: String? = null,
     )
 
+    private val store = AtomicJsonFileStore(
+        path = sessionFile.toPath(),
+        clazz = StoredSession::class.java,
+        defaultValue = { StoredSession() },
+        ownerOnly = true,
+    )
+
     fun save(session: HiAgentSession) {
         val cleanBase = HiAgentClient.validateAllowedBaseUrl(session.baseUrl, extraAllowedHosts)
         val cleanCookies = sanitizeCookies(session.cookies)
@@ -46,7 +48,7 @@ class HiAgentSessionStore(
         } else {
             cleanCookies
         }
-        val payload = gson.toJson(
+        store.save(
             StoredSession(
                 schema = 1,
                 baseUrl = cleanBase,
@@ -60,14 +62,11 @@ class HiAgentSessionStore(
                 tenantName = session.tenantName,
             ),
         )
-        writeOwnerOnlyAtomically(sessionFile, payload)
     }
 
     fun load(): HiAgentSession? {
         if (!sessionFile.isFile) return null
-        val stored = runCatching {
-            gson.fromJson(sessionFile.readText(Charsets.UTF_8), StoredSession::class.java)
-        }.getOrNull() ?: return null
+        val stored = store.load()
         val baseUrl = stored.baseUrl?.let { raw ->
             runCatching { HiAgentClient.validateAllowedBaseUrl(raw, extraAllowedHosts) }.getOrNull()
         } ?: return null
@@ -87,16 +86,7 @@ class HiAgentSessionStore(
         )
     }
 
-    fun clear(): Boolean {
-        if (!sessionFile.exists()) return false
-        runCatching {
-            val len = sessionFile.length().coerceIn(0L, 1024L * 1024L).toInt()
-            if (len > 0) {
-                sessionFile.writeBytes(ByteArray(len))
-            }
-        }
-        return runCatching { Files.deleteIfExists(sessionFile.toPath()) }.getOrDefault(false)
-    }
+    fun clear(): Boolean = store.delete()
 
     fun sessionFilePath(): File = sessionFile
 
@@ -122,59 +112,6 @@ class HiAgentSessionStore(
         val clean = raw.trim()
         require(clean.none { it == '\r' || it == '\n' }) { "CSRF 令牌包含非法字符" }
         return clean
-    }
-
-    private fun writeOwnerOnlyAtomically(target: File, content: String) {
-        val parent = target.parentFile ?: filesDir
-        parent.mkdirs()
-        restrictDirPermissions(parent)
-
-        val tmp = File(parent, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
-        restrictFilePermissions(tmp)
-        try {
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: Exception) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        restrictFilePermissions(target)
-    }
-
-    private fun restrictFilePermissions(file: File) {
-        val posixApplied = runCatching {
-            Files.setPosixFilePermissions(
-                file.toPath(),
-                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            )
-            true
-        }.getOrDefault(false)
-        if (!posixApplied) {
-            runCatching {
-                file.setReadable(false, false)
-                file.setWritable(false, false)
-                file.setExecutable(false, false)
-                file.setReadable(true, true)
-                file.setWritable(true, true)
-            }
-        }
-    }
-
-    private fun restrictDirPermissions(dir: File) {
-        runCatching {
-            Files.setPosixFilePermissions(
-                dir.toPath(),
-                setOf(
-                    PosixFilePermission.OWNER_READ,
-                    PosixFilePermission.OWNER_WRITE,
-                    PosixFilePermission.OWNER_EXECUTE,
-                ),
-            )
-        }
     }
 
     companion object {

@@ -7,6 +7,8 @@ import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopTimetableImportMode
 import com.stupidtree.hita.desktop.api.DesktopTimetableImportResult
 import com.stupidtree.hita.desktop.api.DesktopTimetableImporter
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -144,7 +146,7 @@ class HitszEasController(
             )
         }
         publishSharedSession(saved)
-        logger.info("restored local HITSZ EAS session (${HitszCookieSanitizer.redactForLog(saved.cookies)})")
+        SafeLog.info(logger, "restored local HITSZ EAS session (${HitszCookieSanitizer.redactForLog(saved.cookies)})")
     }
 
     fun selectEndpointMode(mode: HitszEasEndpointMode) {
@@ -169,7 +171,7 @@ class HitszEasController(
                     errorMessage = null,
                 )
             }
-            logger.info("opened system browser for HITSZ login (mode=${state.endpointMode.name})")
+            SafeLog.info(logger, "opened system browser for HITSZ login (mode=${state.endpointMode.name})")
         } else {
             val copyFallback = clipboardCopier(url)
             val fallbackHint = if (copyFallback.isSuccess) {
@@ -183,7 +185,7 @@ class HitszEasController(
                     errorMessage = "无法自动唤起系统浏览器：$fallbackHint",
                 )
             }
-            logger.warn("failed to open system browser; provided fallback URL hint")
+            SafeLog.warn(logger, "failed to open system browser; provided fallback URL hint")
         }
     }
 
@@ -205,7 +207,7 @@ class HitszEasController(
         }
         if (closed.get() || state.busy) return
         loggedOutByUser = false
-        logger.info("logging into HITSZ EAS via mobile LDAP credentials")
+        SafeLog.info(logger, "logging into HITSZ EAS via mobile LDAP credentials")
         runAsync("正在登录深圳移动教务并拉取学期列表…") {
             val loginResult = client.loginWithCredentials(cleanUser, password)
             if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
@@ -227,13 +229,10 @@ class HitszEasController(
             return
         }
         loggedOutByUser = false
-        val baseUrl = HitszEasPolicy.resolveBaseUrl(cookies, state.endpointMode)
-        val fallbackBaseUrl = when (baseUrl) {
-            HitszEasPolicy.DIRECT_BASE_URL -> HitszEasPolicy.PROXY_BASE_URL
-            HitszEasPolicy.PROXY_BASE_URL -> HitszEasPolicy.DIRECT_BASE_URL
-            else -> null
-        }
-        logger.info("verifying HITSZ EAS cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
+        val candidates = HitszWebLoginFactory.buildCookieBaseUrlCandidates(cookies, state.endpointMode)
+        val baseUrl = candidates.first()
+        val fallbackBaseUrl = candidates.getOrNull(1)
+        SafeLog.info(logger, "verifying HITSZ EAS cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
 
         runAsync("正在验证深圳教务会话并拉取学期列表…") {
             try {
@@ -298,8 +297,8 @@ class HitszEasController(
                 is EmbeddedLoginResult.Completed -> {
                     if (closed.get()) return@runAsync
                     val cookies = HitszCookieSanitizer.validateMap(result.cookies)
-                    if (!HostWebLoginHitszEmbeddedLogin.hasSession(mode, cookies) ||
-                        !cookies.keys.all(HostWebLoginHitszEmbeddedLogin.allowedCookies(mode)::contains)) {
+                    if (!HitszWebLoginFactory.hasWebSession(mode, cookies) ||
+                        !cookies.keys.all(HitszWebLoginFactory.allowedWebCookies(mode)::contains)) {
                         throw HitszEasException.InvalidCookie("未收到有效的教务会话，请改用系统浏览器。")
                     }
                     updateState { it.copy(busyMessage = "正在验证深圳教务会话并拉取学期列表…") }
@@ -370,7 +369,7 @@ class HitszEasController(
                 },
             )
         }
-        logger.info("HITSZ EAS session verified and stored (terms=${terms.size})")
+        SafeLog.info(logger, "HITSZ EAS session verified and stored (terms=${terms.size})")
     }
 
     fun refreshSessionAndTerms() {
@@ -504,7 +503,8 @@ class HitszEasController(
                 errorMessage = null,
             )
         }
-        logger.info(
+        SafeLog.info(
+            logger,
             "fetched HITSZ timetable term=${term.termKey}, courses=${preview.uniqueCourseCount}, events=${preview.totalEventCount}",
         )
     }
@@ -548,7 +548,8 @@ class HitszEasController(
                     errorMessage = null,
                 )
             }
-            logger.info(
+            SafeLog.info(
+                logger,
                 "imported HITSZ timetable id=${importResult.timetableId}, added=${importResult.addedEvents}, " +
                     "updated=${importResult.updatedEvents}, skipped=${importResult.skippedDuplicates}",
             )
@@ -585,7 +586,7 @@ class HitszEasController(
                 infoMessage = "已退出登录并彻底清除本地教务会话凭据。",
             )
         }
-        logger.info("cleared local HITSZ EAS credentials and session state")
+        SafeLog.info(logger, "cleared local HITSZ EAS credentials and session state")
     }
 
     fun close() {
@@ -629,7 +630,7 @@ class HitszEasController(
                         infoMessage = null,
                     )
                 }
-                logger.warn("HITSZ EAS session expired")
+                SafeLog.warn(logger, "HITSZ EAS session expired")
             } catch (e: HitszEasException) {
                 updateState {
                     it.copy(
@@ -637,15 +638,16 @@ class HitszEasController(
                         infoMessage = null,
                     )
                 }
-                logger.warn("HITSZ EAS operation failed: ${e.javaClass.simpleName}")
+                SafeLog.warn(logger, "HITSZ EAS operation failed: ${e.javaClass.simpleName}")
             } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 updateState {
                     it.copy(
                         errorMessage = "操作失败：${t.message ?: t.javaClass.simpleName}",
                         infoMessage = null,
                     )
                 }
-                logger.error("unexpected HITSZ EAS controller error: ${t.javaClass.simpleName}")
+                SafeLog.error(logger, "unexpected HITSZ EAS controller error: ${t.javaClass.simpleName}")
             } finally {
                 updateState { it.copy(busy = false, busyMessage = null) }
             }

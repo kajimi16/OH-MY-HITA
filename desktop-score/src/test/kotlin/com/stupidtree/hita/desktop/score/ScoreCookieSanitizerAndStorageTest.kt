@@ -1,5 +1,9 @@
 package com.stupidtree.hita.desktop.score
 
+import com.stupidtree.hita.desktop.eas.hitsz.HitszCookieSanitizer
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasEndpointMode
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasException
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -17,23 +21,23 @@ class ScoreCookieSanitizerAndStorageTest {
 
     @Test
     fun parsesValidCookiesAndRejectsCrlfOrMalformedHeaders() {
-        val direct = ScoreCookieSanitizer.parseAndValidate("Cookie: JSESSIONID=test-sid-123456; route=test-route-1")
+        val direct = HitszCookieSanitizer.parseAndValidate("Cookie: JSESSIONID=test-sid-123456; route=test-route-1")
         assertEquals("test-sid-123456", direct["JSESSIONID"])
         assertEquals("test-route-1", direct["route"])
-        assertEquals(ScorePolicy.DIRECT_BASE_URL, ScorePolicy.resolveBaseUrl(direct))
+        assertEquals(HitszEasPolicy.DIRECT_BASE_URL, HitszEasPolicy.resolveBaseUrl(direct))
 
-        val proxy = ScoreCookieSanitizer.parseAndValidate("SESSION=test-proxy-session-888")
+        val proxy = HitszCookieSanitizer.parseAndValidate("SESSION=test-proxy-session-888")
         assertEquals("test-proxy-session-888", proxy["SESSION"])
-        assertEquals(ScorePolicy.PROXY_BASE_URL, ScorePolicy.resolveBaseUrl(proxy))
-        assertEquals(ScorePolicy.DIRECT_BASE_URL, ScorePolicy.resolveBaseUrl(proxy, ScoreEndpointMode.DIRECT))
-        assertEquals(ScorePolicy.PROXY_BASE_URL, ScorePolicy.resolveBaseUrl(direct, ScoreEndpointMode.PROXY))
+        assertEquals(HitszEasPolicy.PROXY_BASE_URL, HitszEasPolicy.resolveBaseUrl(proxy))
+        assertEquals(HitszEasPolicy.DIRECT_BASE_URL, HitszEasPolicy.resolveBaseUrl(proxy, HitszEasEndpointMode.DIRECT))
+        assertEquals(HitszEasPolicy.PROXY_BASE_URL, HitszEasPolicy.resolveBaseUrl(direct, HitszEasEndpointMode.PROXY))
 
-        val redacted = ScoreCookieSanitizer.redactForLog(direct)
+        val redacted = HitszCookieSanitizer.redactForLog(direct)
         assertFalse(redacted.contains("test-sid-123456"))
         assertTrue(redacted.contains("JSESSIONID"))
 
-        assertEquals("20****99", ScoreCookieSanitizer.maskStudentId("20990099"))
-        assertEquals("***", ScoreCookieSanitizer.maskStudentId("1234"))
+        assertEquals("20****99", HitszCookieSanitizer.maskStudentId("20990099"))
+        assertEquals("***", HitszCookieSanitizer.maskStudentId("1234"))
 
         val invalidInputs = listOf(
             "",
@@ -47,9 +51,9 @@ class ScoreCookieSanitizerAndStorageTest {
         )
         for (bad in invalidInputs) {
             try {
-                ScoreCookieSanitizer.parseAndValidate(bad)
+                HitszCookieSanitizer.parseAndValidate(bad)
                 fail("Expected InvalidCookie for input: $bad")
-            } catch (_: ScoreException.InvalidCookie) {
+            } catch (_: HitszEasException.InvalidCookie) {
                 // expected
             }
         }
@@ -57,7 +61,7 @@ class ScoreCookieSanitizerAndStorageTest {
 
     @Test
     fun parsesSetCookieHeadersAndIgnoresInjectedHeaders() {
-        val rotated = ScoreCookieSanitizer.parseSetCookieHeaders(
+        val rotated = HitszCookieSanitizer.parseSetCookieHeaders(
             listOf(
                 "JSESSIONID=test-rotated-999; Path=/; HttpOnly",
                 "route=test-route-2; Secure",

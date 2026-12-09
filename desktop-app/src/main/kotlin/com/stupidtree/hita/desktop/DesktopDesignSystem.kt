@@ -13,22 +13,15 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.Icon
-import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -38,7 +31,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -48,11 +40,56 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stupidtree.hita.desktop.uikit.PluginAsyncProgressLine
+import com.stupidtree.hita.desktop.uikit.PluginButton
+import com.stupidtree.hita.desktop.uikit.PluginButtonVariant
+import com.stupidtree.hita.desktop.uikit.PluginCard
+import com.stupidtree.hita.desktop.uikit.PluginEmptyState
+import com.stupidtree.hita.desktop.uikit.PluginSegmentedTabs
+import com.stupidtree.hita.desktop.uikit.PluginStatusBadge
+import com.stupidtree.hita.desktop.uikit.PluginTextField
+import com.stupidtree.hita.desktop.uikit.PluginUiTokens
+import com.stupidtree.hita.desktop.uikit.ProvidePluginUiTheme
+import com.stupidtree.hita.desktop.uikit.SegmentedTabItem
+
+internal fun DesktopPalette.toPluginUiTokens(): PluginUiTokens = PluginUiTokens(
+    isLight = !isDark,
+    canvas = canvas,
+    card = card,
+    elevated = elevated,
+    subtleSurface = subtleSurface,
+    hoverSurface = hoverSurface,
+    selectedSurface = selectedSurface,
+    border = border,
+    borderStrong = borderStrong,
+    primary = primary,
+    primaryHover = primaryHover,
+    primarySoft = primarySoft,
+    primaryBorder = primaryBorder,
+    onPrimary = onPrimary,
+    textPrimary = textPrimary,
+    textSecondary = textSecondary,
+    textMuted = textMuted,
+    infoText = infoText,
+    infoDot = infoDot,
+    infoBg = infoBg,
+    successText = successText,
+    successDot = successDot,
+    successBg = successBg,
+    warningText = warningText,
+    warningDot = warningDot,
+    warningBg = warningBg,
+    urgentText = urgentText,
+    urgentDot = urgentDot,
+    urgentBg = urgentBg,
+    dangerText = dangerText,
+    dangerDot = dangerDot,
+    dangerBg = dangerBg,
+)
 
 @Composable
 internal fun DesktopCard(
@@ -64,32 +101,17 @@ internal fun DesktopCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val palette = DesktopDesign.palette
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val effectiveBorder = if (onClick != null && hovered) palette.borderStrong else borderColor
-    val effectiveBg = if (onClick != null && hovered && backgroundColor == palette.card) {
-        palette.hoverSurface.copy(alpha = 0.45f)
-    } else {
-        backgroundColor
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginCard(
+            modifier = modifier,
+            shape = shape,
+            backgroundColor = backgroundColor,
+            borderColor = borderColor,
+            padding = padding,
+            onClick = onClick,
+            content = content,
+        )
     }
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(effectiveBg, shape)
-            .border(1.dp, effectiveBorder, shape)
-            .then(
-                if (onClick != null) {
-                    Modifier
-                        .hoverable(interaction)
-                        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(padding),
-        content = content,
-    )
 }
 
 @Composable
@@ -100,30 +122,13 @@ internal fun DesktopBadge(
     modifier: Modifier = Modifier,
     dotColor: Color? = null,
 ) {
-    val shape = RoundedCornerShape(999.dp)
-    Row(
-        modifier = modifier
-            .heightIn(min = 22.dp)
-            .background(backgroundColor, shape)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (dotColor != null) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .background(dotColor, CircleShape),
-            )
-        }
-        Text(
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginStatusBadge(
             text = text,
-            color = accent,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            style = TabularNumeralStyle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            accent = accent,
+            backgroundColor = backgroundColor,
+            modifier = modifier,
+            dotColor = dotColor,
         )
     }
 }
@@ -135,49 +140,13 @@ internal fun <T> DesktopSegmentedControl(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val palette = DesktopDesign.palette
-    val trackShape = RoundedCornerShape(10.dp)
-    val itemShape = RoundedCornerShape(7.dp)
-    Row(
-        modifier = modifier
-            .height(34.dp)
-            .clip(trackShape)
-            .background(palette.subtleSurface, trackShape)
-            .border(1.dp, palette.border, trackShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items.forEach { (key, label) ->
-            val active = key == selected
-            val interaction = remember(key) { MutableInteractionSource() }
-            val hovered by interaction.collectIsHoveredAsState()
-            val bg = when {
-                active -> palette.card
-                hovered -> palette.hoverSurface.copy(alpha = 0.7f)
-                else -> Color.Transparent
-            }
-            Box(
-                modifier = Modifier
-                    .height(28.dp)
-                    .clip(itemShape)
-                    .background(bg, itemShape)
-                    .then(if (active) Modifier.border(0.75.dp, palette.border, itemShape) else Modifier)
-                    .hoverable(interaction)
-                    .clickable(interactionSource = interaction, indication = null) { onSelect(key) }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (active) palette.textPrimary else palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginSegmentedTabs(
+            items = items.map { (key, label) -> SegmentedTabItem(key = key, label = label) },
+            selected = selected,
+            onSelect = onSelect,
+            modifier = modifier,
+        )
     }
 }
 
@@ -190,43 +159,16 @@ internal fun DesktopPrimaryButton(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
 ) {
-    val palette = DesktopDesign.palette
-    val shape = RoundedCornerShape(8.dp)
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val bg = when {
-        !enabled -> palette.subtleSurface
-        hovered -> palette.primaryHover
-        else -> palette.primary
-    }
-    val fg = if (!enabled) palette.textMuted else palette.onPrimary
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 32.dp)
-            .clip(shape)
-            .background(bg, shape)
-            .then(if (!enabled) Modifier.border(1.dp, palette.border, shape) else Modifier)
-            .then(
-                if (enabled) {
-                    Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-        }
-        Text(
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginButton(
             text = text,
-            color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            onClick = onClick,
+            modifier = modifier,
+            variant = PluginButtonVariant.PRIMARY,
+            enabled = enabled,
+            height = 32.dp,
+            icon = icon,
+            contentPadding = contentPadding,
         )
     }
 }
@@ -241,47 +183,17 @@ internal fun DesktopSecondaryButton(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
 ) {
-    val palette = DesktopDesign.palette
-    val shape = RoundedCornerShape(8.dp)
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val bg = when {
-        !enabled -> palette.subtleSurface
-        hovered -> palette.subtleSurface
-        else -> palette.card
-    }
-    val fg = when {
-        !enabled -> palette.textMuted
-        accent != null -> accent
-        else -> palette.textPrimary
-    }
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 32.dp)
-            .clip(shape)
-            .background(bg, shape)
-            .border(1.dp, if (hovered && enabled) palette.borderStrong else palette.border, shape)
-            .then(
-                if (enabled) {
-                    Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-        }
-        Text(
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginButton(
             text = text,
-            color = fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            onClick = onClick,
+            modifier = modifier,
+            variant = PluginButtonVariant.OUTLINE,
+            enabled = enabled,
+            height = 32.dp,
+            icon = icon,
+            accent = accent,
+            contentPadding = contentPadding,
         )
     }
 }
@@ -296,37 +208,17 @@ internal fun DesktopGhostButton(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
 ) {
-    val palette = DesktopDesign.palette
-    val shape = RoundedCornerShape(8.dp)
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val effectiveColor = if (enabled) color else palette.textMuted
-    Row(
-        modifier = modifier
-            .defaultMinSize(minHeight = 30.dp)
-            .clip(shape)
-            .background(if (hovered && enabled) palette.hoverSurface else Color.Transparent, shape)
-            .then(
-                if (enabled) {
-                    Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-    ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = effectiveColor, modifier = Modifier.size(15.dp))
-        }
-        Text(
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginButton(
             text = text,
-            color = effectiveColor,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            onClick = onClick,
+            modifier = modifier,
+            variant = PluginButtonVariant.GHOST,
+            enabled = enabled,
+            height = 30.dp,
+            icon = icon,
+            accent = color,
+            contentPadding = contentPadding,
         )
     }
 }
@@ -509,49 +401,17 @@ internal fun DesktopEmptyState(
     onSecondaryAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val palette = DesktopDesign.palette
-    DesktopCard(
-        modifier = modifier.fillMaxWidth(),
-        padding = PaddingValues(horizontal = 24.dp, vertical = 28.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(palette.primarySoft, CircleShape)
-                    .border(1.dp, palette.primaryBorder, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = palette.primary, modifier = Modifier.size(20.dp))
-            }
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.textPrimary,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = subtitle,
-                fontSize = 13.sp,
-                color = palette.textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 460.dp),
-            )
-            if (actionLabel != null && onAction != null) {
-                Spacer(Modifier.size(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DesktopSecondaryButton(text = actionLabel, onClick = onAction)
-                    if (secondaryActionLabel != null && onSecondaryAction != null) {
-                        DesktopGhostButton(text = secondaryActionLabel, onClick = onSecondaryAction)
-                    }
-                }
-            }
-        }
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginEmptyState(
+            title = title,
+            description = subtitle,
+            modifier = modifier,
+            icon = icon,
+            actionLabel = actionLabel,
+            onAction = onAction,
+            secondaryActionLabel = secondaryActionLabel,
+            onSecondaryAction = onSecondaryAction,
+        )
     }
 }
 
@@ -662,65 +522,22 @@ internal fun DesktopTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
-    val palette = DesktopDesign.palette
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(8.dp)
-    val stroke = when {
-        !enabled -> palette.border.copy(alpha = 0.6f)
-        isError -> palette.danger
-        focused -> palette.primary
-        else -> palette.border
-    }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (!label.isNullOrBlank()) {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (isError) palette.danger else palette.textSecondary,
-            )
-        }
-        val boxModifier = if (singleLine) {
-            Modifier.fillMaxWidth().height(height)
-        } else {
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = height)
-        }
-        Box(
-            modifier = boxModifier
-                .clip(shape)
-                .background(if (enabled) palette.subtleSurface else palette.subtleSurface.copy(alpha = 0.5f), shape)
-                .border(1.dp, stroke, shape)
-                .padding(horizontal = 10.dp, vertical = if (singleLine) 0.dp else 8.dp),
-            contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
-        ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    fontSize = 13.sp,
-                    color = palette.textMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = singleLine,
-                maxLines = maxLines,
-                keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                textStyle = TextStyle(
-                    fontSize = 13.sp,
-                    color = if (enabled) palette.textPrimary else palette.textMuted,
-                    fontFamily = MaterialTheme.typography.body1.fontFamily,
-                ).merge(textStyleExtra),
-                cursorBrush = SolidColor(palette.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { focused = it.isFocused },
-            )
-        }
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = placeholder,
+            modifier = modifier,
+            label = label,
+            enabled = enabled,
+            isError = isError,
+            height = height,
+            singleLine = singleLine,
+            maxLines = maxLines,
+            textStyleExtra = textStyleExtra,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+        )
     }
 }
 
@@ -729,14 +546,7 @@ internal fun DesktopAsyncProgressLine(
     busy: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val palette = DesktopDesign.palette
-    Box(modifier = modifier.fillMaxWidth().height(2.dp)) {
-        if (busy) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxSize(),
-                color = palette.primary,
-                backgroundColor = palette.primary.copy(alpha = 0.12f),
-            )
-        }
+    ProvidePluginUiTheme(tokens = DesktopDesign.palette.toPluginUiTokens()) {
+        PluginAsyncProgressLine(busy = busy, modifier = modifier)
     }
 }

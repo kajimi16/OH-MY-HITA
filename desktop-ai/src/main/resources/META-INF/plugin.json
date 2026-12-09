@@ -4,7 +4,7 @@
   "type": "jar",
   "name": "AI 助手",
   "version": "0.1.0",
-  "requiresApi": 2,
+  "requiresApi": 3,
   "entryClass": "com.stupidtree.hita.desktop.ai.AiDesktopPlugin",
   "provides": [
     "hita.desktop.ai"

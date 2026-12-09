@@ -11,7 +11,7 @@ import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 
 /**
- * 桌面端「教务进阶与实验课表」插件入口（`DESKTOP_API_VERSION = 2`）。
+ * 桌面端「教务进阶与实验课表」插件入口（`DESKTOP_API_VERSION = 3`）。
  *
  * 契约：
  * - `id` 与 `META-INF/plugin.json` 完全一致；

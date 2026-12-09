@@ -1,5 +1,8 @@
 package com.stupidtree.hita.desktop.score
 
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasEndpointMode
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
+
 /** 深圳教务连接通道（校内直连 / 校外 Web 代理）。 */
 enum class ScoreEndpointMode(
     val label: String,
@@ -8,14 +11,19 @@ enum class ScoreEndpointMode(
 ) {
     DIRECT(
         label = "校内直连 (jw.hitsz.edu.cn)",
-        baseUrl = ScorePolicy.DIRECT_BASE_URL,
-        loginPortalUrl = ScorePolicy.CAS_DIRECT_LOGIN_URL,
+        baseUrl = HitszEasPolicy.DIRECT_BASE_URL,
+        loginPortalUrl = HitszEasPolicy.CAS_DIRECT_LOGIN_URL,
     ),
     PROXY(
         label = "校外代理 (jw-hitsz-edu-cn.hitsz.edu.cn)",
-        baseUrl = ScorePolicy.PROXY_BASE_URL,
-        loginPortalUrl = ScorePolicy.PROXY_LOGIN_URL,
-    ),
+        baseUrl = HitszEasPolicy.PROXY_BASE_URL,
+        loginPortalUrl = HitszEasPolicy.PROXY_LOGIN_URL,
+    );
+
+    fun toHitszMode(): HitszEasEndpointMode = when (this) {
+        DIRECT -> HitszEasEndpointMode.DIRECT
+        PROXY -> HitszEasEndpointMode.PROXY
+    }
 }
 
 /** 成绩查询考试类型（对齐教务 `qzqmFlag` 语义）。 */

@@ -1,0 +1,25 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+// 桌面插件公共基础设施库：纯 JVM，提供原子 JSON 存储、安全 HTTP 工具、Gson 兼容扩展、日志脱敏与生命周期协程作用域。
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    compileOnly project(':desktop-api')
+    implementation libs.gson
+    implementation libs.kotlinx.coroutines.core
+
+    testImplementation project(':desktop-api')
+    testImplementation libs.junit
+}
+
+tasks.withType(Test).configureEach {
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}

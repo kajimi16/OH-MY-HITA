@@ -1,6 +1,7 @@
 plugins {
     id 'org.jetbrains.kotlin.jvm'
     id 'org.jetbrains.kotlin.plugin.compose'
+    id 'org.jetbrains.compose' version '1.12.2'
 }
 
 // 桌面插件宿主：只负责 JAR 装载、服务/面板/日程注册与回滚；Compose 运行时仅 compileOnly。
@@ -12,11 +13,18 @@ java {
 dependencies {
     api project(':desktop-api')
     implementation project(':core-api')
+    implementation project(':desktop-ui-kit')
+    implementation project(':desktop-plugin-kit')
     implementation project(':plugin-resolver')
-    implementation 'com.google.code.gson:gson:2.8.9'
+    implementation libs.gson
     compileOnly 'androidx.compose.runtime:runtime:1.12.1'
     testImplementation 'androidx.compose.runtime:runtime:1.12.1'
-    testImplementation 'junit:junit:4.13.2'
+    testImplementation compose.desktop.currentOs
+    testImplementation libs.compose.desktop.foundation
+    testImplementation libs.compose.desktop.material
+    testImplementation libs.compose.desktop.ui
+    testImplementation libs.kotlinx.coroutines.core
+    testImplementation libs.junit
 }
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
@@ -25,6 +33,7 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
 
 tasks.withType(Test).configureEach {
     dependsOn ':sample-desktop-plugin:jar'
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
     systemProperty 'samplePluginJar',
         rootProject.project(':sample-desktop-plugin')
             .layout.buildDirectory.file('libs/sample-desktop-plugin.jar').get().asFile.absolutePath

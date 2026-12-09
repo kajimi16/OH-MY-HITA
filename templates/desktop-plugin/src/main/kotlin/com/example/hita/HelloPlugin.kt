@@ -1,7 +1,6 @@
 package com.example.hita
 
 import androidx.compose.material.Text
-import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopAgendaItem
 import com.stupidtree.hita.desktop.api.DesktopAgendaProvider
 import com.stupidtree.hita.desktop.api.DesktopPlugin
@@ -11,7 +10,7 @@ import java.time.ZoneId
 
 class HelloPlugin : DesktopPlugin {
     override val id = "com.example.hita.hello"
-    override val requiresApi = DESKTOP_API_VERSION
+    override val requiresApi = 2
     override val displayName = "Hello Desktop"
 
     override fun install(ctx: DesktopPluginContext) {

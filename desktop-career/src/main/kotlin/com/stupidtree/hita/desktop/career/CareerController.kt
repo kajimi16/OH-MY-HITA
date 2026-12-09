@@ -3,6 +3,11 @@ package com.stupidtree.hita.desktop.career
 import com.stupidtree.hita.desktop.api.DesktopAgendaItem
 import com.stupidtree.hita.desktop.api.DesktopAgendaStatus
 import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.kit.DesktopPluginScope
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.net.URI
 import java.time.Instant
@@ -14,7 +19,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class CareerController(
@@ -24,14 +28,17 @@ class CareerController(
     private val browserOpener: (String) -> Result<Unit> = ::defaultOpenBrowser,
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
     private val zone: ZoneId = SHANGHAI_ZONE,
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "desktop-career-worker").apply { isDaemon = true }
-    },
+    private val executor: ExecutorService? = null,
     initialYearMonth: String = YearMonth.now(zone).format(YEAR_MONTH_FORMATTER),
 ) {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
     private val listeners = CopyOnWriteArrayList<(CareerUiState) -> Unit>()
+    private val scope: DesktopPluginScope? = if (executor == null) {
+        DesktopPluginScope(name = "desktop-career", dispatcher = Dispatchers.IO, logger = logger)
+    } else {
+        null
+    }
 
     @Volatile
     private var state: CareerUiState = CareerUiState(yearMonth = initialYearMonth)
@@ -182,28 +189,38 @@ class CareerController(
     fun close() {
         if (closed.compareAndSet(false, true)) {
             listeners.clear()
-            runCatching { executor.shutdownNow() }
+            scope?.close()
+            executor?.let { runCatching { it.shutdownNow() } }
         }
     }
 
     private fun runAsync(busyText: String, block: () -> Unit) {
         if (closed.get()) return
         updateState { it.copy(busy = true, busyMessage = busyText, errorMessage = null) }
-        executor.execute {
-            if (closed.get()) return@execute
-            try {
-                block()
-            } catch (t: Throwable) {
-                logger.warn("desktop-career operation failed: ${t.javaClass.simpleName}")
-                updateState {
-                    it.copy(
-                        errorMessage = t.message ?: "请求失败（${t.javaClass.simpleName}）",
-                        infoMessage = null,
-                    )
+        val task = {
+            if (!closed.get()) {
+                try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    SafeLog.warn(logger, "desktop-career operation failed: ${t.javaClass.simpleName}", t)
+                    updateState {
+                        it.copy(
+                            errorMessage = SafeLog.redactForLog(t.message)
+                                .ifBlank { "请求失败（${t.javaClass.simpleName}）" },
+                            infoMessage = null,
+                        )
+                    }
+                } finally {
+                    updateState { it.copy(busy = false, busyMessage = null) }
                 }
-            } finally {
-                updateState { it.copy(busy = false, busyMessage = null) }
             }
+        }
+        if (executor != null) {
+            executor.execute(task)
+        } else {
+            scope?.launch { task() }
         }
     }
 

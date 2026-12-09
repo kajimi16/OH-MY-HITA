@@ -4,6 +4,11 @@ import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.kit.DesktopPluginScope
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.net.URI
 import java.time.Instant
@@ -12,7 +17,6 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class HiAgentController(
@@ -23,13 +27,16 @@ class HiAgentController(
     private val baseUrl: String = HiAgentClient.DEFAULT_BASE_URL,
     private val browserOpener: (String) -> Result<Unit> = ::defaultOpenBrowser,
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai"),
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "desktop-hiagent-worker").apply { isDaemon = true }
-    },
+    private val executor: ExecutorService? = null,
 ) {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
     private val listeners = CopyOnWriteArrayList<(HiAgentUiState) -> Unit>()
+    private val scope: DesktopPluginScope? = if (executor == null) {
+        DesktopPluginScope(name = "desktop-hiagent", dispatcher = Dispatchers.IO, logger = logger)
+    } else {
+        null
+    }
 
     @Volatile
     private var currentSession: HiAgentSession? = null
@@ -380,8 +387,7 @@ class HiAgentController(
             )
         }
 
-        executor.execute {
-            if (closed.get()) return@execute
+        dispatchBackground {
             try {
                 val (afterConv, convId) = if (!existingConvId.isNullOrBlank()) {
                     session to existingConvId
@@ -413,6 +419,8 @@ class HiAgentController(
                         errorMessage = null,
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (expired: HiAgentClient.HiAgentException.SessionExpired) {
                 updateState {
                     it.copy(
@@ -428,9 +436,12 @@ class HiAgentController(
                     )
                 }
             } catch (t: Throwable) {
-                logger.warn("desktop-hiagent chat failed: ${t.javaClass.simpleName}")
+                SafeLog.warn(logger, "desktop-hiagent chat failed: ${t.javaClass.simpleName}", t)
                 updateState {
-                    it.copy(errorMessage = t.message ?: "发送消息失败（${t.javaClass.simpleName}）")
+                    it.copy(
+                        errorMessage = SafeLog.redactForLog(t.message)
+                            .ifBlank { "发送消息失败（${t.javaClass.simpleName}）" },
+                    )
                 }
             } finally {
                 updateState { it.copy(chatBusy = false) }
@@ -442,8 +453,7 @@ class HiAgentController(
         val session = requireActiveSession() ?: return
         if (closed.get()) return
         updateState { it.copy(gatewayBusy = true, errorMessage = null) }
-        executor.execute {
-            if (closed.get()) return@execute
+        dispatchBackground {
             try {
                 val (updated, issued) = executeWithCsrfRecovery(session) { active ->
                     client.fetchAigwToken(active, appKey = appKey)
@@ -459,6 +469,8 @@ class HiAgentController(
                         errorMessage = null,
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (expired: HiAgentClient.HiAgentException.SessionExpired) {
                 updateState {
                     it.copy(
@@ -474,9 +486,12 @@ class HiAgentController(
                     )
                 }
             } catch (t: Throwable) {
-                logger.warn("desktop-hiagent gateway token failed: ${t.javaClass.simpleName}")
+                SafeLog.warn(logger, "desktop-hiagent gateway token failed: ${t.javaClass.simpleName}", t)
                 updateState {
-                    it.copy(errorMessage = t.message ?: "获取 AI Gateway 令牌失败（${t.javaClass.simpleName}）")
+                    it.copy(
+                        errorMessage = SafeLog.redactForLog(t.message)
+                            .ifBlank { "获取 AI Gateway 令牌失败（${t.javaClass.simpleName}）" },
+                    )
                 }
             } finally {
                 updateState { it.copy(gatewayBusy = false) }
@@ -522,7 +537,8 @@ class HiAgentController(
         if (closed.compareAndSet(false, true)) {
             currentGatewayToken = null
             listeners.clear()
-            runCatching { executor.shutdownNow() }
+            scope?.close()
+            executor?.let { runCatching { it.shutdownNow() } }
         }
     }
 
@@ -637,7 +653,9 @@ class HiAgentController(
     private fun persistActiveSession(session: HiAgentSession) {
         currentSession = session
         runCatching { sessionStore.save(session) }
-            .onFailure { err -> logger.warn("desktop-hiagent failed to persist session: ${err.javaClass.simpleName}") }
+            .onFailure { err ->
+                SafeLog.warn(logger, "desktop-hiagent failed to persist session: ${err.javaClass.simpleName}", err)
+            }
     }
 
     private fun requireActiveSession(): HiAgentSession? {
@@ -652,10 +670,11 @@ class HiAgentController(
     private fun runAsync(busyText: String, block: () -> Unit) {
         if (closed.get()) return
         updateState { it.copy(busy = true, busyMessage = busyText, errorMessage = null) }
-        executor.execute {
-            if (closed.get()) return@execute
+        dispatchBackground {
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (expired: HiAgentClient.HiAgentException.SessionExpired) {
                 updateState {
                     it.copy(
@@ -673,16 +692,30 @@ class HiAgentController(
                     )
                 }
             } catch (t: Throwable) {
-                logger.warn("desktop-hiagent operation failed: ${t.javaClass.simpleName}")
+                SafeLog.warn(logger, "desktop-hiagent operation failed: ${t.javaClass.simpleName}", t)
                 updateState {
                     it.copy(
-                        errorMessage = t.message ?: "请求失败（${t.javaClass.simpleName}）",
+                        errorMessage = SafeLog.redactForLog(t.message)
+                            .ifBlank { "请求失败（${t.javaClass.simpleName}）" },
                         infoMessage = null,
                     )
                 }
             } finally {
                 updateState { it.copy(busy = false, busyMessage = null) }
             }
+        }
+    }
+
+    private fun dispatchBackground(block: () -> Unit) {
+        val wrapped = {
+            if (!closed.get()) {
+                block()
+            }
+        }
+        if (executor != null) {
+            executor.execute(wrapped)
+        } else {
+            scope?.launch { wrapped() }
         }
     }
 

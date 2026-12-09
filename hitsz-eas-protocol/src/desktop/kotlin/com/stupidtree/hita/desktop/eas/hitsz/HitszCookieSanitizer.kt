@@ -1,12 +1,12 @@
 package com.stupidtree.hita.desktop.eas.hitsz
 
 /**
- * 深圳教务 Cookie 清洗、校验与脱敏工具。
+ * 深圳教务与实验中心 Cookie 清洗、校验与脱敏工具。
  *
  * 安全约束：
  * - 严格拒绝任何控制字符（含 `\r`、`\n`、`\u0000`），阻断 HTTP Header / CRLF 注入；
  * - 校验 Cookie 名称与值字符集；
- * - 校验至少包含一个有效的教务会话 Cookie（`JSESSIONID` / `SESSION` / `CASTGC`）；
+ * - 可按场景要求至少包含一个有效的教务会话 Cookie（`JSESSIONID` / `SESSION` / `CASTGC`）；
  * - 提供日志脱敏辅助方法，确保日志与报错永远不泄露 Cookie 值或完整学号。
  */
 object HitszCookieSanitizer {
@@ -23,12 +23,13 @@ object HitszCookieSanitizer {
      * - `Cookie: JSESSIONID=...; route=...`
      * - `SESSION=...`
      */
-    fun parseAndValidate(rawInput: String): Map<String, String> {
+    @JvmOverloads
+    fun parseAndValidate(rawInput: String, requireSessionKeys: Boolean = true): Map<String, String> {
         if (rawInput.isEmpty()) {
             throw HitszEasException.InvalidCookie("请输入从浏览器复制的教务 Cookie")
         }
         if (rawInput.length > MAX_HEADER_LENGTH) {
-            throw HitszEasException.InvalidCookie("Cookie 内容过长，请仅复制教务站点的 Cookie 请求头")
+            throw HitszEasException.InvalidCookie("Cookie 内容过长，请仅复制对应站点的 Cookie 请求头")
         }
         if (rawInput.any { ch -> ch == '\r' || ch == '\n' || ch.code < 0x20 || ch.code == 0x7F }) {
             throw HitszEasException.InvalidCookie("Cookie 包含非法换行或控制字符，已拒绝")
@@ -64,10 +65,7 @@ object HitszCookieSanitizer {
         if (parsed.isEmpty()) {
             throw HitszEasException.InvalidCookie("未解析到任何有效 Cookie 键值")
         }
-        val hasRequiredSession = SESSION_COOKIE_KEYS.any { key ->
-            parsed.entries.any { (k, v) -> k.equals(key, ignoreCase = false) && v.isNotBlank() }
-        }
-        if (!hasRequiredSession) {
+        if (requireSessionKeys && !hasRequiredSessionKey(parsed)) {
             throw HitszEasException.InvalidCookie(
                 "未检测到深圳教务会话 Cookie（需包含 JSESSIONID、SESSION 或 CASTGC）",
             )
@@ -76,7 +74,8 @@ object HitszCookieSanitizer {
     }
 
     /** 校验并规范化已经结构化的 Cookie Map（用于从磁盘恢复或合并 Set-Cookie）。 */
-    fun validateMap(cookies: Map<String, String>): Map<String, String> {
+    @JvmOverloads
+    fun validateMap(cookies: Map<String, String>, requireSessionKeys: Boolean = true): Map<String, String> {
         val clean = LinkedHashMap<String, String>()
         for ((rawName, rawValue) in cookies) {
             val name = rawName.trim()
@@ -89,8 +88,10 @@ object HitszCookieSanitizer {
             }
             clean[name] = value
         }
-        val hasRequiredSession = SESSION_COOKIE_KEYS.any { key -> !clean[key].isNullOrBlank() }
-        if (!hasRequiredSession) {
+        if (clean.isEmpty()) {
+            throw HitszEasException.InvalidCookie("会话缺少有效的凭据 Cookie")
+        }
+        if (requireSessionKeys && !hasRequiredSessionKey(clean)) {
             throw HitszEasException.InvalidCookie("会话缺少有效的教务凭据 Cookie")
         }
         return clean
@@ -114,8 +115,9 @@ object HitszCookieSanitizer {
     }
 
     /** 将已校验的 Cookie 序列化为 HTTP `Cookie` 请求头。 */
-    fun toHeaderValue(cookies: Map<String, String>): String {
-        val safe = validateMap(cookies)
+    @JvmOverloads
+    fun toHeaderValue(cookies: Map<String, String>, requireSessionKeys: Boolean = true): String {
+        val safe = validateMap(cookies, requireSessionKeys = requireSessionKeys)
         return safe.entries.joinToString("; ") { (k, v) -> "$k=$v" }
     }
 
@@ -132,6 +134,11 @@ object HitszCookieSanitizer {
         if (clean.length <= 4) return "***"
         return "${clean.take(2)}${"*".repeat((clean.length - 4).coerceAtLeast(2))}${clean.takeLast(2)}"
     }
+
+    private fun hasRequiredSessionKey(cookies: Map<String, String>): Boolean =
+        SESSION_COOKIE_KEYS.any { key ->
+            cookies.entries.any { (k, v) -> k == key && v.isNotBlank() }
+        }
 
     private fun isValidCookieValue(value: String): Boolean {
         for (ch in value) {

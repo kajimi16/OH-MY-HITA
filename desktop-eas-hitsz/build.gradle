@@ -4,59 +4,25 @@ plugins {
     id 'org.jetbrains.compose' version '1.12.2'
 }
 
-// 深圳教务桌面端插件：纯 JVM，契约、Gson 与 Compose 运行时均由宿主提供，插件 JAR 仅 compileOnly。
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
+apply from: rootProject.file('gradle/desktop-plugin-conventions.gradle')
 
+// 深圳教务桌面端插件：纯 JVM，契约、Gson 与 Compose 运行时均由宿主提供，插件 JAR 仅 compileOnly。
 dependencies {
     compileOnly project(':hitsz-eas-protocol')
     testImplementation project(':hitsz-eas-protocol')
-    compileOnly project(':desktop-api')
-    compileOnly project(':core-api')
-    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
-    compileOnly 'com.google.code.gson:gson:2.8.9'
-    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
-    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
-
-    testImplementation project(':desktop-api')
-    testImplementation project(':core-api')
-    testImplementation project(':desktop-host')
     testImplementation project(':desktop-data')
-    testImplementation project(':plugin-resolver')
-    testImplementation 'com.google.code.gson:gson:2.8.9'
-    testImplementation compose.desktop.currentOs
-    testImplementation 'org.jetbrains.compose.material:material:1.12.2'
-    testImplementation 'junit:junit:4.13.2'
 }
 
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions {
-        jvmTarget = '17'
-        freeCompilerArgs += ['-Xjvm-default=all']
-    }
-}
+bundleHitszEasProtocol()
 
 tasks.named('jar') {
     archiveFileName = 'desktop-eas-hitsz.jar'
-    // Only these project-owned JVM classes travel with the sandboxed plugin.
-    def protocolJar = project(':hitsz-eas-protocol').tasks.named('jar')
-    dependsOn protocolJar
-    from({ zipTree(protocolJar.get().archiveFile.get().asFile) }) {
-        include 'com/stupidtree/hita/eas/protocol/**', 'com/stupidtree/hita/desktop/eas/hitsz/**'
-    }
 }
 
 tasks.withType(Test).configureEach {
     dependsOn tasks.named('jar')
     systemProperty 'easPluginJar',
         layout.buildDirectory.file('libs/desktop-eas-hitsz.jar').get().asFile.absolutePath
-    jvmArgs '-Dskiko.renderApi=SOFTWARE'
-    testLogging {
-        events 'failed'
-        exceptionFormat 'full'
-    }
 }
 
 // Optional artifact only. The normal plugin and desktop distribution never compile or bundle a browser.

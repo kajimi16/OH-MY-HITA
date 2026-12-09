@@ -15,6 +15,7 @@ import com.stupidtree.hitax.agent.tools.SuspendingReActTool
 import com.stupidtree.hitax.agent.tools.ToolParam
 import com.stupidtree.hitax.agent.tools.ToolParamType
 import com.stupidtree.hitax.agent.tools.ToolSpec
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -108,12 +109,16 @@ object ShellChatService {
 
         repeat(MAX_STEPS) { step ->
             onTrace(AgentTraceEvent(stage = "react_step", message = "步骤 ${step + 1}/$MAX_STEPS", payload = ""))
-            val response = runCatching {
+            val response = try {
                 LlmClient.chatCompletion(
                     application,
                     ChatCompletionRequest(model = LlmClient.MODEL, messages = messages),
                 )
-            }.getOrElse { return@withContext LlmChatResult.Error(it.message ?: "网络错误") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                return@withContext LlmChatResult.Error(t.message ?: "网络错误")
+            }
             if (!response.isSuccessful) {
                 return@withContext LlmChatResult.Error("LLM HTTP ${response.code()}")
             }

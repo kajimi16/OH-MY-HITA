@@ -1,13 +1,14 @@
 package com.stupidtree.hita.desktop.campusnet
 
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-import java.io.IOException
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.PluginHttpSupport
+import com.stupidtree.hita.desktop.kit.optLongOrNull
+import com.stupidtree.hita.desktop.kit.optString
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
@@ -19,10 +20,7 @@ import java.time.Duration
  * - 强制 `Redirect.NEVER` 检测会话失效（302 跳转 `/site/login` 或 CAS）。
  */
 class CampusNetClient(
-    private val httpClient: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(10))
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .build(),
+    private val httpClient: HttpClient = PluginHttpSupport.buildNoRedirectClient(),
     private val requestTimeout: Duration = Duration.ofSeconds(15),
     private val srunBaseUrl: String = SRUN_BASE_URL,
     private val selfServiceBaseUrl: String = SELF_SERVICE_BASE_URL,
@@ -133,19 +131,20 @@ class CampusNetClient(
     )
 
     private fun send(request: HttpRequest): RawResponse {
-        val response = try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString(Charsets.UTF_8))
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw CampusNetException.Network("请求被取消", e)
-        } catch (e: IOException) {
+        val result = try {
+            PluginHttpSupport.execute(
+                client = httpClient,
+                request = request,
+                rejectRedirectsWithCredentials = false,
+            )
+        } catch (e: PluginHttpSupport.PluginHttpException) {
             throw CampusNetException.Network("无法连接校园网服务（请确认处于校园网/内网环境）", e)
         }
-        val rotated = parseSetCookieHeaders(response.headers().allValues("Set-Cookie"))
+        val rotated = parseSetCookieHeaders(result.setCookieHeaders())
         return RawResponse(
-            statusCode = response.statusCode(),
-            location = response.headers().firstValue("Location").orElse(null),
-            body = response.body().orEmpty(),
+            statusCode = result.statusCode,
+            location = result.location,
+            body = result.body,
             rotatedCookies = rotated,
         )
     }
@@ -181,8 +180,7 @@ class CampusNetClient(
 
         fun parseSrunOnlineJsonp(raw: String): SrunOnlineStatus {
             val unwrapped = unwrapJsonp(raw)
-            val root = runCatching { JsonParser.parseString(unwrapped) }
-                .getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+            val root = JsonCompat.parseObject(unwrapped)
                 ?: throw CampusNetException.Protocol("深澜 JSONP 响应解析失败")
             val err = root.optString("error").orEmpty()
             val online = err == "ok" && !root.optString("online_ip").isNullOrBlank()
@@ -191,11 +189,11 @@ class CampusNetClient(
                 statusText = if (online) "已在线" else if (err == "not_online_error") "当前设备未认证上线" else err.ifBlank { "未知状态" },
                 onlineIp = root.optString("online_ip"),
                 userMac = root.optString("user_mac"),
-                sumBytes = root.optLong("sum_bytes") ?: 0L,
-                allBytes = root.optLong("all_bytes") ?: 0L,
-                sumSeconds = root.optLong("sum_seconds") ?: 0L,
-                userBalance = root.optDouble("user_balance"),
-                walletBalance = root.optDouble("wallet_balance"),
+                sumBytes = root.optLongOrNull("sum_bytes") ?: 0L,
+                allBytes = root.optLongOrNull("all_bytes") ?: 0L,
+                sumSeconds = root.optLongOrNull("sum_seconds") ?: 0L,
+                userBalance = root.optDoubleOrNull("user_balance"),
+                walletBalance = root.optDoubleOrNull("wallet_balance"),
                 productName = root.optString("products_name"),
                 billingName = root.optString("billing_name"),
             )
@@ -320,19 +318,15 @@ class CampusNetClient(
 
         private fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
 
-        private fun JsonObject.optString(key: String): String? {
+        private fun JsonObject.optDoubleOrNull(key: String): Double? {
             val el = get(key) ?: return null
-            return if (el.isJsonPrimitive) el.asString.trim().takeIf { it.isNotEmpty() } else null
-        }
-
-        private fun JsonObject.optLong(key: String): Long? {
-            val el = get(key) ?: return null
-            return runCatching { if (el.isJsonPrimitive) el.asLong else null }.getOrNull()
-        }
-
-        private fun JsonObject.optDouble(key: String): Double? {
-            val el = get(key) ?: return null
-            return runCatching { if (el.isJsonPrimitive) el.asDouble else null }.getOrNull()
+            if (el.isJsonNull || !el.isJsonPrimitive) return null
+            val prim = el.asJsonPrimitive
+            return when {
+                prim.isNumber -> runCatching { prim.asDouble }.getOrNull()
+                prim.isString -> prim.asString.trim().toDoubleOrNull()
+                else -> null
+            }
         }
     }
 }

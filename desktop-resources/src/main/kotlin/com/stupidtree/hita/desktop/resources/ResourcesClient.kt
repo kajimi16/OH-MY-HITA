@@ -2,13 +2,18 @@ package com.stupidtree.hita.desktop.resources
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.PluginHttpSupport
+import com.stupidtree.hita.desktop.kit.optArray
+import com.stupidtree.hita.desktop.kit.optInt
+import com.stupidtree.hita.desktop.kit.optLongOrNull
+import com.stupidtree.hita.desktop.kit.optObject
+import com.stupidtree.hita.desktop.kit.optString
 import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
@@ -44,9 +49,9 @@ class ResourcesClient(
                     "X-Requested-With" to "XMLHttpRequest",
                 ),
             )
-            val root = parseJsonObject(body) ?: continue
+            val root = JsonCompat.parseObject(body) ?: continue
             // 实测无结果时 totalCount 仍可能非零，必须严格以 rows 是否为空判断。
-            val rows = root.getAsJsonArray("rows") ?: continue
+            val rows = root.optArray("rows") ?: continue
             for (elem in rows) {
                 if (!elem.isJsonObject) continue
                 val obj = elem.asJsonObject
@@ -102,13 +107,13 @@ class ResourcesClient(
             url = "$base/mooc-api/v1/lms/get_classify_list/?micro_id=250&has_product_classify=1&term=latest&uv_id=$RAIN_UV_ID",
             headers = rainHeaders(),
         )
-        val root = parseJsonObject(body) ?: return emptyList()
+        val root = JsonCompat.parseObject(body) ?: return emptyList()
         val data = root.optObject("data") ?: return emptyList()
-        val list = data.getAsJsonArray("classify_list") ?: return emptyList()
+        val list = data.optArray("classify_list") ?: return emptyList()
         return list.mapNotNull { elem ->
             if (!elem.isJsonObject) return@mapNotNull null
             val obj = elem.asJsonObject
-            val id = obj.optLong("id") ?: return@mapNotNull null
+            val id = obj.optLongOrNull("id") ?: return@mapNotNull null
             val name = obj.optString("name") ?: return@mapNotNull null
             RainClassify(id = id, name = name)
         }
@@ -135,14 +140,14 @@ class ResourcesClient(
             jsonBody = reqObj.toString(),
             headers = rainHeaders(),
         )
-        val root = parseJsonObject(body) ?: throw IOException("深圳雨课堂返回格式异常")
+        val root = JsonCompat.parseObject(body) ?: throw IOException("深圳雨课堂返回格式异常")
         val data = root.optObject("data") ?: return 0 to emptyList()
-        val count = data.optInt("count") ?: 0
-        val arr = data.getAsJsonArray("product_list") ?: return count to emptyList()
+        val count = data.optInt("count")
+        val arr = data.optArray("product_list") ?: return count to emptyList()
         val courses = arr.mapNotNull { elem ->
             if (!elem.isJsonObject) return@mapNotNull null
             val obj = elem.asJsonObject
-            val productId = obj.optLong("id") ?: return@mapNotNull null
+            val productId = obj.optLongOrNull("id") ?: return@mapNotNull null
             val name = obj.optString("name") ?: return@mapNotNull null
             val classroomId = obj.optFirstArrayLong("classroom_id")
             val categories = obj.optStringArray("classify_name")
@@ -155,7 +160,7 @@ class ResourcesClient(
                 sellTypeName = obj.optString("sell_type_name"),
                 teacherName = teacherName,
                 categories = categories,
-                enrollCount = obj.optInt("enroll_num_v4") ?: 0,
+                enrollCount = obj.optInt("enroll_num_v4"),
                 sign = obj.optString("sign"),
             )
         }
@@ -169,11 +174,11 @@ class ResourcesClient(
             url = "$base/mooc-api/v1/lms/product/get_course_detail/?cid=$classroomId&term=latest&uv_id=$RAIN_UV_ID",
             headers = rainHeaders(),
         )
-        val root = parseJsonObject(body) ?: throw IOException("课程详情响应不是合法 JSON")
+        val root = JsonCompat.parseObject(body) ?: throw IOException("课程详情响应不是合法 JSON")
         val data = root.optObject("data") ?: throw IOException("未找到课程详情数据")
         val basic = data.optObject("basic_data") ?: data
         val teachers = mutableListOf<String>()
-        basic.getAsJsonArray("teacher_list")?.forEach { t ->
+        basic.optArray("teacher_list")?.forEach { t ->
             if (t.isJsonObject) {
                 t.asJsonObject.optString("name")?.let { teachers += it }
             }
@@ -261,11 +266,7 @@ class ResourcesClient(
             .timeout(requestTimeout)
             .GET()
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val response = execute(builder.build())
-        if (response.statusCode() !in 200..299) {
-            throw IOException("HTTP ${response.statusCode()}（$url）")
-        }
-        return response.body().orEmpty()
+        return executeText(builder.build(), url)
     }
 
     private fun sendPostJson(url: String, jsonBody: String, headers: Map<String, String>): String {
@@ -275,35 +276,30 @@ class ResourcesClient(
             .header("Content-Type", "application/json; charset=UTF-8")
             .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val response = execute(builder.build())
-        if (response.statusCode() !in 200..299) {
-            throw IOException("HTTP ${response.statusCode()}（$url）")
-        }
-        return response.body().orEmpty()
+        return executeText(builder.build(), url)
     }
 
     private fun sendPostForm(url: String, form: Map<String, String>, headers: Map<String, String>): String {
-        val encodedBody = form.entries.joinToString("&") { (k, v) ->
-            "${urlEncode(k)}=${urlEncode(v)}"
-        }
+        val encodedBody = PluginHttpSupport.encodeForm(form)
         val builder = HttpRequest.newBuilder()
             .uri(URI.create(url))
             .timeout(requestTimeout)
             .header("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             .POST(HttpRequest.BodyPublishers.ofString(encodedBody, StandardCharsets.UTF_8))
         headers.forEach { (k, v) -> builder.header(k, v) }
-        val response = execute(builder.build())
-        if (response.statusCode() !in 200..299) {
-            throw IOException("HTTP ${response.statusCode()}（$url）")
-        }
-        return response.body().orEmpty()
+        return executeText(builder.build(), url)
     }
 
-    private fun execute(request: HttpRequest): HttpResponse<String> = try {
-        httpClient.send(request, HttpResponse.BodyHandlers.ofString(Charsets.UTF_8))
-    } catch (e: InterruptedException) {
-        Thread.currentThread().interrupt()
-        throw IOException("请求已取消", e)
+    private fun executeText(request: HttpRequest, url: String): String {
+        val result = PluginHttpSupport.execute(
+            client = httpClient,
+            request = request,
+            rejectRedirectsWithCredentials = false,
+        )
+        if (!result.isSuccess) {
+            throw IOException("HTTP ${result.statusCode}（$url）")
+        }
+        return result.body
     }
 
     companion object {
@@ -420,15 +416,14 @@ class ResourcesClient(
             val objPattern = Regex("""\{[^{}]*"versionid"\s*:\s*"?([^",}]+)"?[^{}]*\}""")
             for (match in objPattern.findAll(html)) {
                 val snippet = match.value
-                val obj = runCatching { JsonParser.parseString(snippet) }
-                    .getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                val obj = JsonCompat.parseObject(snippet) ?: continue
                 val vid = obj.optString("versionid") ?: continue
                 val name = obj.optString("versionName")
                     ?: obj.optString("name")
                     ?: obj.optString("edition")
                     ?: "版本 #$vid"
                 val md5 = obj.optString("md5")?.takeIf { it.matches(Regex("[0-9a-fA-F]{32}")) }
-                val sort = obj.optInt("sort") ?: versions.size
+                val sort = obj.optInt("sort", versions.size)
                 versions.putIfAbsent(vid, LicensedSoftwareVersion(vid, name, md5, sort))
             }
             return versions.values.sortedBy { it.sort }
@@ -456,41 +451,18 @@ class ResourcesClient(
             return null
         }
 
-        private fun parseJsonObject(raw: String): JsonObject? =
-            runCatching { JsonParser.parseString(raw) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
-
-        private fun JsonObject.optObject(key: String): JsonObject? {
-            val el = get(key) ?: return null
-            return if (el.isJsonObject) el.asJsonObject else null
-        }
-
-        private fun JsonObject.optString(key: String): String? {
-            val el = get(key) ?: return null
-            return if (el.isJsonPrimitive) el.asString.trim().takeIf { it.isNotEmpty() } else null
-        }
-
-        private fun JsonObject.optInt(key: String): Int? {
-            val el = get(key) ?: return null
-            return runCatching { if (el.isJsonPrimitive) el.asInt else null }.getOrNull()
-        }
-
-        private fun JsonObject.optLong(key: String): Long? {
-            val el = get(key) ?: return null
-            return runCatching { if (el.isJsonPrimitive) el.asLong else null }.getOrNull()
-        }
-
         private fun JsonObject.optDouble(key: String): Double? {
             val el = get(key) ?: return null
             return runCatching { if (el.isJsonPrimitive) el.asDouble else null }.getOrNull()
         }
 
         private fun JsonObject.optFirstArrayLong(key: String): Long? {
-            val arr = get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+            val arr = optArray(key) ?: return null
             return runCatching { arr.firstOrNull()?.asLong }.getOrNull()
         }
 
         private fun JsonObject.optStringArray(key: String): List<String> {
-            val arr = get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+            val arr = optArray(key) ?: return emptyList()
             return arr.mapNotNull { el ->
                 if (el.isJsonPrimitive) el.asString.trim().takeIf { it.isNotEmpty() } else null
             }

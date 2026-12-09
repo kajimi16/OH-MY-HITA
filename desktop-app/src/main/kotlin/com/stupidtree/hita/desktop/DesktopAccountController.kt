@@ -1,89 +1,29 @@
 package com.stupidtree.hita.desktop
 
-import androidx.compose.runtime.Immutable
 import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopSharedSession
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionScopes
 import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
-import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.data.DesktopConfig
 import com.stupidtree.hita.desktop.eas.hitsz.HitszCookieSanitizer
-import com.stupidtree.hita.desktop.eas.hitsz.HitszEasCallResult
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasClient
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasEndpointMode
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasException
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
 import com.stupidtree.hita.desktop.eas.hitsz.HitszEasSession
 import com.stupidtree.hita.desktop.eas.hitsz.HitszStudentProfile
+import com.stupidtree.hita.desktop.eas.hitsz.HitszWebLoginFactory
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
 import java.io.File
-import java.net.URI
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
-
-/** 已编码 PNG 头像快照，按递增版本号触发 Compose 安全解码与刷新。 */
-@Immutable
-internal class AvatarImageData(
-    val version: Long,
-    val bytes: ByteArray,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is AvatarImageData) return false
-        return version == other.version && bytes.contentEquals(other.bytes)
-    }
-
-    override fun hashCode(): Int {
-        var result = version.hashCode()
-        result = 31 * result + bytes.contentHashCode()
-        return result
-    }
-}
-
-/** 宿主内置校园账号中心与头像 UI 状态（绝不包含原始 Cookie、Token 或密码）。 */
-internal data class DesktopAccountUiState(
-    val loggedIn: Boolean = false,
-    val sessionExpired: Boolean = false,
-    val usingMobileToken: Boolean = false,
-    val endpointMode: HitszEasEndpointMode = HitszEasEndpointMode.DIRECT,
-    val connectedBaseUrl: String? = null,
-    val easDisplayName: String? = null,
-    val maskedStudentId: String? = null,
-    val department: String? = null,
-    val studentType: String? = null,
-    val verifiedAtText: String? = null,
-    val nickname: String = "",
-    val bio: String = "",
-    val avatarData: AvatarImageData? = null,
-    val busy: Boolean = false,
-    val busyMessage: String? = null,
-    val infoMessage: String? = null,
-    val errorMessage: String? = null,
-    val webLoginAvailable: Boolean = false,
-    val webLoginBrowserName: String? = null,
-    val hasSharedBrowserProfile: Boolean = false,
-) {
-    fun effectiveDisplayName(): String =
-        nickname.ifBlank { easDisplayName?.takeIf { it.isNotBlank() } ?: "未登录校园账号" }
-
-    fun effectiveSubtitle(): String = if (loggedIn) {
-        bio.ifBlank {
-            listOfNotNull(maskedStudentId, department)
-                .filter { it.isNotBlank() }
-                .joinToString(" · ")
-                .ifBlank { "教务会话已连接" }
-        }
-    } else {
-        bio.ifBlank { "登录深圳教务 · 全局插件自动复用" }
-    }
-}
 
 /**
  * 宿主内置深圳教务账号与本地个人资料控制器。
@@ -110,7 +50,7 @@ internal class DesktopAccountController(
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val cookieBaseUrlCandidates: (Map<String, String>, HitszEasEndpointMode) -> List<String> =
-        ::defaultCookieBaseUrlCandidates,
+        HitszWebLoginFactory::buildCookieBaseUrlCandidates,
     private val mobileBaseUrl: String = HitszEasPolicy.MOBILE_BASE_URL,
 ) : AutoCloseable {
 
@@ -135,11 +75,7 @@ internal class DesktopAccountController(
     init {
         val cleanNickname = DesktopConfig.normalizeProfileText(initialNickname, DesktopConfig.MAX_USER_NICKNAME_LENGTH)
         val cleanBio = DesktopConfig.normalizeProfileText(initialBio, DesktopConfig.MAX_USER_BIO_LENGTH)
-        val initialAvatarBytes = runCatching { accountStore.loadAvatarBytes() }.getOrNull()
-        val initialAvatarData = initialAvatarBytes?.let { bytes ->
-            val version = if (initialAvatarVersion > 0L) initialAvatarVersion else clockMillis().coerceAtLeast(1L)
-            AvatarImageData(version = version, bytes = bytes)
-        }
+        val initialAvatarData = loadInitialAvatarData(accountStore, initialAvatarVersion, clockMillis)
         state = DesktopAccountUiState(
             nickname = cleanNickname,
             bio = cleanBio,
@@ -183,7 +119,7 @@ internal class DesktopAccountController(
         }
         if (closed.get() || state.busy) return
         loggedOutByUser = false
-        logger?.info("logging into host HITSZ EAS via mobile LDAP credentials")
+        SafeLog.info(logger, "logging into host HITSZ EAS via mobile LDAP credentials")
         runAsync("正在登录深圳移动教务并同步全局会话…") {
             val result = easClient.loginWithCredentials(cleanUser, password, mobileBaseUrl = mobileBaseUrl)
             if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
@@ -214,31 +150,20 @@ internal class DesktopAccountController(
         loggedOutByUser = false
         val mode = state.endpointMode
         runAsync("正在等待独立登录窗完成认证…") {
-            val result = service.login(buildWebLoginRequest(mode))
-            val hasShared = runCatching { service.hasSharedProfile }.getOrDefault(false)
-            if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
-            when (result) {
-                is DesktopWebLoginResult.Completed -> {
-                    val allowed = allowedWebCookies(mode)
-                    val cookies = runCatching {
-                        HitszCookieSanitizer.validateMap(result.cookies.filterKeys(allowed::contains))
-                    }.getOrElse {
-                        throw HitszEasException.InvalidCookie("未收到有效的深圳教务会话 Cookie，请重试或改用其他方式登录。")
-                    }
-                    if (!hasWebSession(mode, cookies)) {
-                        throw HitszEasException.InvalidCookie("登录窗未返回有效的教务凭据，请完成登录后重试。")
-                    }
-                    val targetBaseUrl = resolveWebPopupBaseUrl(mode, result.finalUrl)
+            executeWebPopupLogin(
+                service = service,
+                easClient = easClient,
+                mode = mode,
+                shouldAbort = { closed.get() || Thread.currentThread().isInterrupted },
+                onBusyValidating = { hasShared ->
                     updateState {
                         it.copy(
                             busyMessage = "正在校验教务会话并同步至全局插件…",
                             hasSharedBrowserProfile = hasShared,
                         )
                     }
-                    val verified = easClient.verifySession(
-                        HitszEasSession(baseUrl = targetBaseUrl, cookies = cookies),
-                    )
-                    if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
+                },
+                onSuccess = { verified ->
                     saveAndPublishSession(
                         session = verified.session,
                         profile = verified.value,
@@ -246,39 +171,11 @@ internal class DesktopAccountController(
                         infoMessage = "已通过独立登录窗连接深圳教务，全局插件将自动复用会话。",
                         publishToShared = true,
                     )
-                }
-
-                DesktopWebLoginResult.Cancelled -> {
-                    updateState {
-                        it.copy(
-                            infoMessage = "已取消独立窗口登录。",
-                            errorMessage = null,
-                            hasSharedBrowserProfile = hasShared,
-                        )
-                    }
-                }
-
-                is DesktopWebLoginResult.Unavailable -> {
-                    updateState {
-                        it.copy(
-                            webLoginAvailable = service.available,
-                            hasSharedBrowserProfile = hasShared,
-                            errorMessage = result.reason.ifBlank { "独立登录窗当前不可用，请改用学号密码或手动 Cookie。" },
-                            infoMessage = null,
-                        )
-                    }
-                }
-
-                is DesktopWebLoginResult.Failed -> {
-                    updateState {
-                        it.copy(
-                            hasSharedBrowserProfile = hasShared,
-                            errorMessage = result.reason.ifBlank { "独立登录窗认证失败，请重试或改用其他登录方式。" },
-                            infoMessage = null,
-                        )
-                    }
-                }
-            }
+                },
+                onNonCompleted = { result, hasShared ->
+                    updateState { it.withWebLoginNonCompleted(result, service.available, hasShared) }
+                },
+            )
         }
     }
 
@@ -297,27 +194,15 @@ internal class DesktopAccountController(
             updateState { it.copy(errorMessage = "未找到可用的深圳教务通道地址", infoMessage = null) }
             return
         }
-        logger?.info("verifying host HITSZ EAS cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
+        SafeLog.info(logger, "verifying host HITSZ EAS cookie (${HitszCookieSanitizer.redactForLog(cookies)})")
 
         runAsync("正在校验深圳教务 Cookie 并同步全局会话…") {
-            val verified = try {
-                easClient.verifySession(HitszEasSession(baseUrl = candidates.first(), cookies = cookies))
-            } catch (primaryErr: HitszEasException.SessionExpired) {
-                if (candidates.size < 2 || closed.get() || Thread.currentThread().isInterrupted) {
-                    throw primaryErr
-                }
-                var recovered: HitszEasCallResult<HitszStudentProfile>? = null
-                for (fallbackUrl in candidates.drop(1)) {
-                    val attempt = runCatching {
-                        easClient.verifySession(HitszEasSession(baseUrl = fallbackUrl, cookies = cookies))
-                    }.getOrNull()
-                    if (attempt != null) {
-                        recovered = attempt
-                        break
-                    }
-                }
-                recovered ?: throw primaryErr
-            }
+            val verified = verifyCookieSessionWithFallback(
+                easClient = easClient,
+                candidates = candidates,
+                cookies = cookies,
+                shouldAbort = { closed.get() || Thread.currentThread().isInterrupted },
+            )
             if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
             saveAndPublishSession(
                 session = verified.session,
@@ -352,29 +237,15 @@ internal class DesktopAccountController(
     fun logout(clearBrowserProfile: Boolean = false) {
         loggedOutByUser = true
         currentSession = null
-        runCatching { accountStore.clearSession() }
-        if (clearBrowserProfile) {
-            runCatching { webLoginService?.clearSharedProfile() }
-        }
-        val hasShared = runCatching { webLoginService?.hasSharedProfile == true }.getOrDefault(false)
+        val hasShared = clearLocalAndSharedBrowserSession(accountStore, webLoginService, clearBrowserProfile)
         updateState {
-            it.copy(
-                loggedIn = false,
-                sessionExpired = false,
-                usingMobileToken = false,
-                connectedBaseUrl = null,
-                easDisplayName = null,
-                maskedStudentId = null,
-                department = null,
-                studentType = null,
-                verifiedAtText = null,
+            it.withLoggedOutSession(
                 hasSharedBrowserProfile = hasShared,
                 infoMessage = if (clearBrowserProfile) {
                     "已退出教务登录并清理独立登录窗浏览器缓存。"
                 } else {
                     "已退出教务登录并清除本地会话凭据。"
                 },
-                errorMessage = null,
             )
         }
         suppressSharedClear = true
@@ -383,7 +254,7 @@ internal class DesktopAccountController(
         } finally {
             suppressSharedClear = false
         }
-        logger?.info("logged out host HITSZ EAS account (clearBrowserProfile=$clearBrowserProfile)")
+        SafeLog.info(logger, "logged out host HITSZ EAS account (clearBrowserProfile=$clearBrowserProfile)")
     }
 
     fun updateProfile(nickname: String, bio: String) {
@@ -401,27 +272,25 @@ internal class DesktopAccountController(
     }
 
     fun prepareAvatarCrop(file: File): Result<LoadedAvatarSource> {
-        return try {
-            val loaded = accountStore.loadSourceImageForCrop(file)
+        val result = prepareAvatarCropFromStore(accountStore, file, logger)
+        result.onSuccess {
             updateState { it.copy(errorMessage = null) }
-            Result.success(loaded)
-        } catch (e: IllegalArgumentException) {
-            val msg = e.message ?: "无法读取所选图片，请选择 PNG、JPG、BMP 或 GIF 图片。"
-            updateState { it.copy(errorMessage = msg, infoMessage = null) }
-            Result.failure(IllegalArgumentException(msg, e))
-        } catch (t: Throwable) {
-            logger?.warn("failed to prepare avatar image for crop: ${t.javaClass.simpleName}")
-            val msg = "加载头像原图失败，请确认图片格式有效后重试。"
-            updateState { it.copy(errorMessage = msg, infoMessage = null) }
-            Result.failure(IllegalArgumentException(msg, t))
+        }.onFailure { err ->
+            updateState { it.copy(errorMessage = err.message, infoMessage = null) }
         }
+        return result
     }
 
     fun uploadAvatar(file: File, crop: AvatarCropSpec = AvatarCropSpec()) {
-        try {
-            val pngBytes = accountStore.saveAvatarFromFile(file, crop)
-            val nextVersion = maxOf(clockMillis(), (state.avatarData?.version ?: 0L) + 1L)
-            val avatarData = AvatarImageData(version = nextVersion, bytes = pngBytes)
+        val result = saveAvatarFromStore(
+            accountStore = accountStore,
+            file = file,
+            crop = crop,
+            currentAvatarVersion = state.avatarData?.version ?: 0L,
+            clockMillis = clockMillis,
+            logger = logger,
+        )
+        result.onSuccess { avatarData ->
             val nextState = updateState {
                 it.copy(
                     avatarData = avatarData,
@@ -429,22 +298,9 @@ internal class DesktopAccountController(
                     errorMessage = null,
                 )
             }
-            onProfileConfigChanged(nextState.nickname, nextState.bio, nextVersion)
-        } catch (e: IllegalArgumentException) {
-            updateState {
-                it.copy(
-                    errorMessage = e.message ?: "头像文件无效，请选择 PNG、JPG、BMP 或 GIF 图片。",
-                    infoMessage = null,
-                )
-            }
-        } catch (t: Throwable) {
-            logger?.warn("failed to update desktop avatar: ${t.javaClass.simpleName}")
-            updateState {
-                it.copy(
-                    errorMessage = "保存头像失败，请确认图片格式有效后重试。",
-                    infoMessage = null,
-                )
-            }
+            onProfileConfigChanged(nextState.nickname, nextState.bio, avatarData.version)
+        }.onFailure { err ->
+            updateState { it.copy(errorMessage = err.message, infoMessage = null) }
         }
     }
 
@@ -470,54 +326,18 @@ internal class DesktopAccountController(
     }
 
     private fun restoreSavedSession() {
-        val stored = runCatching { accountStore.loadSession() }.getOrNull() ?: return
-        val mode = resolveEndpointMode(stored.baseUrl, stored.endpointMode, state.endpointMode)
-        val storedProfile = stored.displayName?.let { name ->
-            HitszStudentProfile(
-                displayName = name,
-                maskedStudentId = stored.maskedStudentId,
-                school = stored.department,
-                studentType = stored.studentType,
-            )
-        }?.takeUnless(::isPlaceholderEasProfile)
-        val candidate = HitszEasSession(
-            baseUrl = stored.baseUrl,
-            cookies = stored.cookies,
-            verifiedAtMillis = stored.verifiedAtMillis,
-            profile = storedProfile,
-            accessToken = stored.accessToken,
-        )
-        val effectiveProfile = resolveEffectiveProfile(storedProfile, candidate)
-        val restored = candidate.copy(profile = effectiveProfile)
-        if (effectiveProfile != null && effectiveProfile != storedProfile) {
-            runCatching {
-                accountStore.saveSession(
-                    stored.copy(
-                        displayName = effectiveProfile.displayName,
-                        maskedStudentId = effectiveProfile.maskedStudentId,
-                        department = effectiveProfile.school,
-                        studentType = effectiveProfile.studentType,
-                    ),
-                )
-            }
-        }
-        currentSession = restored
+        val restored = restoreStoredAccountSession(accountStore, currentSession, state.endpointMode) ?: return
+        currentSession = restored.session
         updateState {
-            it.copy(
-                loggedIn = true,
-                sessionExpired = false,
-                usingMobileToken = !restored.accessToken.isNullOrBlank(),
-                endpointMode = mode,
-                connectedBaseUrl = restored.baseUrl,
-                easDisplayName = effectiveProfile?.displayName,
-                maskedStudentId = effectiveProfile?.maskedStudentId,
-                department = effectiveProfile?.school,
-                studentType = effectiveProfile?.studentType,
-                verifiedAtText = formatTimestamp(stored.verifiedAtMillis),
+            it.withActiveSession(
+                session = restored.session,
+                profile = restored.profile,
+                mode = restored.mode,
+                verifiedAtText = formatAccountTimestamp(restored.verifiedAtMillis, zone),
             )
         }
-        publishSharedSession(restored)
-        logger?.info("restored host HITSZ EAS session (${HitszCookieSanitizer.redactForLog(restored.cookies)})")
+        publishSharedSession(restored.session)
+        SafeLog.info(logger, "restored host HITSZ EAS session (${HitszCookieSanitizer.redactForLog(restored.session.cookies)})")
     }
 
     private fun handleIncomingSharedSession(incoming: DesktopSharedSession?) {
@@ -526,58 +346,27 @@ internal class DesktopAccountController(
                 currentSession = null
                 loggedOutByUser = true
                 runCatching { accountStore.clearSession() }
-                updateState {
-                    it.copy(
-                        loggedIn = false,
-                        sessionExpired = false,
-                        usingMobileToken = false,
-                        connectedBaseUrl = null,
-                        easDisplayName = null,
-                        maskedStudentId = null,
-                        department = null,
-                        studentType = null,
-                        verifiedAtText = null,
-                        infoMessage = "教务会话已退出登录。",
-                        errorMessage = null,
-                    )
-                }
+                updateState { it.withLoggedOutSession(infoMessage = "教务会话已退出登录。") }
             }
             return
         }
         if (incoming.sourcePluginId == HOST_SOURCE_ID) return
-        if (matchesSession(currentSession, incoming)) return
+        if (matchesEasSession(currentSession, incoming)) return
         syncFromSharedSession(incoming)
     }
 
     private fun syncFromSharedSession(incoming: DesktopSharedSession) {
-        val sharedToken = incoming.accessToken?.trim()?.takeIf { it.isNotEmpty() }
-        val cleanCookies = if (sharedToken != null) {
-            incoming.cookies.entries
-                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
-                .associateTo(LinkedHashMap()) { (k, v) -> k.trim() to v.trim() }
-        } else {
-            runCatching { HitszCookieSanitizer.validateMap(incoming.cookies) }.getOrNull() ?: return
-        }
-        val baseUrl = incoming.baseUrl.trim().takeIf { it.isNotEmpty() }
-            ?: if (sharedToken != null) mobileBaseUrl else HitszEasPolicy.resolveBaseUrl(cleanCookies, state.endpointMode)
-        val candidate = HitszEasSession(
-            baseUrl = baseUrl,
-            cookies = cleanCookies,
-            accessToken = sharedToken,
-        )
+        val candidate = sanitizeIncomingSharedCandidate(incoming, mobileBaseUrl, state.endpointMode) ?: return
         loggedOutByUser = false
         runAsync("正在同步插件教务会话…") {
             val verified = easClient.verifySession(candidate)
             if (closed.get() || Thread.currentThread().isInterrupted) return@runAsync
-            val cookiesRotated = verified.session.cookies != cleanCookies ||
-                verified.session.baseUrl != baseUrl ||
-                verified.session.accessToken != sharedToken
             saveAndPublishSession(
                 session = verified.session,
                 profile = verified.value,
                 fallbackMode = state.endpointMode,
                 infoMessage = "已同步全局教务会话。",
-                publishToShared = cookiesRotated,
+                publishToShared = isSharedSessionRotated(candidate, verified.session),
             )
         }
     }
@@ -589,72 +378,35 @@ internal class DesktopAccountController(
         infoMessage: String,
         publishToShared: Boolean,
     ) {
-        val resolvedMode = resolveEndpointMode(session.baseUrl, null, fallbackMode)
-        val effectiveProfile = resolveEffectiveProfile(profile, session)
-        val effectiveSession = session.copy(profile = effectiveProfile)
-        val stored = StoredHostEasSession(
-            baseUrl = effectiveSession.baseUrl,
-            cookies = effectiveSession.cookies,
-            accessToken = effectiveSession.accessToken,
-            endpointMode = resolvedMode.name,
-            displayName = effectiveProfile?.displayName,
-            maskedStudentId = effectiveProfile?.maskedStudentId,
-            department = effectiveProfile?.school,
-            studentType = effectiveProfile?.studentType,
-            verifiedAtMillis = effectiveSession.verifiedAtMillis,
+        val (effectiveSession, effectiveProfile, resolvedMode) = persistActiveAccountSession(
+            session = session,
+            profile = profile,
+            currentSession = currentSession,
+            fallbackMode = fallbackMode,
+            accountStore = accountStore,
         )
-        accountStore.saveSession(stored)
         currentSession = effectiveSession
-        if (publishToShared) {
-            publishSharedSession(effectiveSession)
-        }
+        if (publishToShared) publishSharedSession(effectiveSession)
         val hasShared = runCatching { webLoginService?.hasSharedProfile == true }.getOrDefault(false)
         updateState {
-            it.copy(
-                loggedIn = true,
-                sessionExpired = false,
-                usingMobileToken = !effectiveSession.accessToken.isNullOrBlank(),
-                endpointMode = resolvedMode,
-                connectedBaseUrl = effectiveSession.baseUrl,
-                easDisplayName = effectiveProfile?.displayName,
-                maskedStudentId = effectiveProfile?.maskedStudentId,
-                department = effectiveProfile?.school,
-                studentType = effectiveProfile?.studentType,
-                verifiedAtText = formatTimestamp(effectiveSession.verifiedAtMillis),
+            it.withActiveSession(
+                session = effectiveSession,
+                profile = effectiveProfile,
+                mode = resolvedMode,
+                verifiedAtText = formatAccountTimestamp(effectiveSession.verifiedAtMillis, zone),
                 hasSharedBrowserProfile = hasShared,
                 infoMessage = infoMessage,
-                errorMessage = null,
             )
         }
-        logger?.info(
+        SafeLog.info(
+            logger,
             "host HITSZ EAS session active (mode=${resolvedMode.name}, ${HitszCookieSanitizer.redactForLog(effectiveSession.cookies)}, hasToken=${!effectiveSession.accessToken.isNullOrBlank()})",
         )
     }
 
-    private fun resolveEffectiveProfile(
-        incoming: HitszStudentProfile?,
-        session: HitszEasSession,
-    ): HitszStudentProfile? {
-        if (!isPlaceholderEasProfile(incoming)) return incoming
-        val existing = currentSession
-        if (matchesSameCredentials(existing, session) && !isPlaceholderEasProfile(existing?.profile)) {
-            return existing?.profile
-        }
-        return accountStore.findMatchingLegacyProfile(session.accessToken, session.cookies)
-    }
-
     private fun publishSharedSession(session: HitszEasSession) {
         runCatching {
-            sharedSessionStore.publish(
-                DesktopSharedSession(
-                    scope = DesktopSharedSessionScopes.HITSZ_EAS,
-                    baseUrl = session.baseUrl,
-                    cookies = session.cookies,
-                    sourcePluginId = HOST_SOURCE_ID,
-                    updatedAtMillis = clockMillis(),
-                    accessToken = session.accessToken,
-                ),
-            )
+            sharedSessionStore.publish(buildSharedEasSession(session, HOST_SOURCE_ID, clockMillis()))
         }
     }
 
@@ -678,31 +430,10 @@ internal class DesktopAccountController(
                 }
                 try {
                     block()
-                } catch (e: HitszEasException.SessionExpired) {
-                    updateState {
-                        it.copy(
-                            sessionExpired = true,
-                            errorMessage = e.message ?: "教务会话已过期，请重新登录。",
-                            infoMessage = null,
-                        )
-                    }
-                    logger?.warn("host HITSZ EAS session expired")
-                } catch (e: HitszEasException) {
-                    updateState {
-                        it.copy(
-                            errorMessage = e.message ?: "教务登录失败",
-                            infoMessage = null,
-                        )
-                    }
-                    logger?.warn("host HITSZ EAS operation failed: ${e.javaClass.simpleName}")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (t: Throwable) {
-                    updateState {
-                        it.copy(
-                            errorMessage = "操作失败：${t.message ?: t.javaClass.simpleName}",
-                            infoMessage = null,
-                        )
-                    }
-                    logger?.error("unexpected host HITSZ EAS error: ${t.javaClass.simpleName}")
+                    updateState { it.withAccountWorkerError(t, logger) }
                 } finally {
                     updateState { it.copy(busy = false, busyMessage = null) }
                 }
@@ -727,130 +458,7 @@ internal class DesktopAccountController(
         }
     }
 
-    private fun formatTimestamp(millis: Long): String? {
-        if (millis <= 0L) return null
-        return Instant.ofEpochMilli(millis)
-            .atZone(zone)
-            .format(TIME_FORMATTER)
-    }
-
     companion object {
         const val HOST_SOURCE_ID = "hita.desktop.host.account"
-        private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-
-        private val BLOCKED_WEB_PATHS = setOf(
-            "login",
-            "authserver",
-            "/portal",
-            "/authentication/require",
-            "/trust",
-            "caslogin",
-            "/logout",
-        )
-
-        private fun defaultCookieBaseUrlCandidates(
-            cookies: Map<String, String>,
-            mode: HitszEasEndpointMode,
-        ): List<String> {
-            val primary = HitszEasPolicy.resolveBaseUrl(cookies, mode)
-            val fallback = when (primary) {
-                HitszEasPolicy.DIRECT_BASE_URL -> HitszEasPolicy.PROXY_BASE_URL
-                HitszEasPolicy.PROXY_BASE_URL -> HitszEasPolicy.DIRECT_BASE_URL
-                else -> null
-            }
-            return listOfNotNull(primary, fallback)
-        }
-
-        private fun resolveEndpointMode(
-            baseUrl: String,
-            storedMode: String?,
-            fallback: HitszEasEndpointMode,
-        ): HitszEasEndpointMode = when {
-            storedMode?.equals("PROXY", ignoreCase = true) == true -> HitszEasEndpointMode.PROXY
-            storedMode?.equals("DIRECT", ignoreCase = true) == true -> HitszEasEndpointMode.DIRECT
-            baseUrl.contains(HitszEasPolicy.PROXY_HOST) -> HitszEasEndpointMode.PROXY
-            baseUrl.contains(HitszEasPolicy.DIRECT_HOST) -> HitszEasEndpointMode.DIRECT
-            else -> fallback
-        }
-
-        private fun matchesSession(current: HitszEasSession?, incoming: DesktopSharedSession): Boolean {
-            if (current == null) return false
-            val incomingToken = incoming.accessToken?.trim()?.takeIf { it.isNotEmpty() }
-            val currentToken = current.accessToken?.trim()?.takeIf { it.isNotEmpty() }
-            if (incomingToken != currentToken) return false
-            if (current.baseUrl != incoming.baseUrl.trim()) return false
-            val incomingCookies = incoming.cookies.entries
-                .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
-                .associate { (k, v) -> k.trim() to v.trim() }
-            return current.cookies == incomingCookies
-        }
-
-        private fun matchesSameCredentials(a: HitszEasSession?, b: HitszEasSession): Boolean {
-            if (a == null) return false
-            val aToken = a.accessToken?.trim()?.takeIf { it.isNotEmpty() }
-            val bToken = b.accessToken?.trim()?.takeIf { it.isNotEmpty() }
-            if (aToken != null && aToken == bToken) return true
-            val aJsid = a.cookies["JSESSIONID"]?.trim()?.takeIf { it.isNotEmpty() }
-            val bJsid = b.cookies["JSESSIONID"]?.trim()?.takeIf { it.isNotEmpty() }
-            if (aJsid != null && aJsid == bJsid) return true
-            val aSession = a.cookies["SESSION"]?.trim()?.takeIf { it.isNotEmpty() }
-            val bSession = b.cookies["SESSION"]?.trim()?.takeIf { it.isNotEmpty() }
-            return aSession != null && aSession == bSession
-        }
-
-        private fun allowedWebCookies(mode: HitszEasEndpointMode): Set<String> = when (mode) {
-            HitszEasEndpointMode.DIRECT -> setOf("SESSION", "JSESSIONID", "route")
-            HitszEasEndpointMode.PROXY -> setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid")
-        }
-
-        private fun hasWebSession(mode: HitszEasEndpointMode, cookies: Map<String, String>): Boolean = when (mode) {
-            HitszEasEndpointMode.DIRECT ->
-                !cookies["SESSION"].isNullOrBlank() || !cookies["JSESSIONID"].isNullOrBlank()
-            HitszEasEndpointMode.PROXY ->
-                !cookies["SESSION"].isNullOrBlank()
-        }
-
-        private fun buildWebLoginRequest(mode: HitszEasEndpointMode): DesktopWebLoginRequest = when (mode) {
-            HitszEasEndpointMode.DIRECT -> DesktopWebLoginRequest(
-                title = "深圳教务 · 一键登录",
-                entryUrl = HitszEasPolicy.CAS_DIRECT_LOGIN_URL,
-                targetHosts = setOf(HitszEasPolicy.DIRECT_HOST),
-                targetPathPrefixes = emptySet(),
-                blockedPathSubstrings = BLOCKED_WEB_PATHS,
-                cookieDomains = setOf(HitszEasPolicy.DIRECT_HOST),
-                requiredCookieNames = emptySet(),
-                allowedCookieNames = allowedWebCookies(HitszEasEndpointMode.DIRECT),
-                requiredCookiePath = "/",
-                requireSecureCookies = false,
-                requiredCookieAnyOf = listOf(
-                    setOf("SESSION"),
-                    setOf("JSESSIONID", "route"),
-                    setOf("JSESSIONID"),
-                ),
-                allowHttpTargetLanding = true,
-            )
-
-            HitszEasEndpointMode.PROXY -> DesktopWebLoginRequest(
-                title = "深圳教务（校外代理）· 一键登录",
-                entryUrl = HitszEasPolicy.PROXY_LOGIN_URL,
-                targetHosts = setOf(HitszEasPolicy.PROXY_HOST),
-                targetPathPrefixes = emptySet(),
-                blockedPathSubstrings = BLOCKED_WEB_PATHS,
-                cookieDomains = setOf(HitszEasPolicy.PROXY_HOST, "hitsz.edu.cn"),
-                requiredCookieNames = setOf("SESSION"),
-                allowedCookieNames = allowedWebCookies(HitszEasEndpointMode.PROXY),
-                requiredCookiePath = null,
-                requireSecureCookies = false,
-            )
-        }
-
-        private fun resolveWebPopupBaseUrl(mode: HitszEasEndpointMode, finalUrl: String): String {
-            val uri = runCatching { URI(finalUrl.trim()) }.getOrNull()
-            if (uri != null && uri.host == "127.0.0.1") {
-                val scheme = uri.scheme?.lowercase()?.takeIf { it == "http" || it == "https" } ?: "http"
-                return if (uri.port > 0) "$scheme://127.0.0.1:${uri.port}" else "$scheme://127.0.0.1"
-            }
-            return mode.baseUrl
-        }
     }
 }

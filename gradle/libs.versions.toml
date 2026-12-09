@@ -1,0 +1,20 @@
+[versions]
+kotlin = "2.2.21"
+composeDesktop = "1.12.2"
+composeRuntime = "1.12.1"
+coroutines = "1.10.2"
+gson = "2.8.9"
+junit = "4.13.2"
+sqliteJdbc = "3.41.2.2"
+
+[libraries]
+kotlin-stdlib = { module = "org.jetbrains.kotlin:kotlin-stdlib", version.ref = "kotlin" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+compose-runtime-android = { module = "androidx.compose.runtime:runtime", version.ref = "composeRuntime" }
+compose-desktop-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "composeDesktop" }
+compose-desktop-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeDesktop" }
+compose-desktop-material = { module = "org.jetbrains.compose.material:material", version.ref = "composeDesktop" }
+compose-desktop-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeDesktop" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
+junit = { module = "junit:junit", version.ref = "junit" }
+sqlite-jdbc = { module = "org.xerial:sqlite-jdbc", version.ref = "sqliteJdbc" }

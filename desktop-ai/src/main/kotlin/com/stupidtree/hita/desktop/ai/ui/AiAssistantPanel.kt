@@ -69,6 +69,15 @@ import com.stupidtree.hita.desktop.ai.model.CampusContextSnapshot
 import com.stupidtree.hita.desktop.ai.model.ChatMessage
 import com.stupidtree.hita.desktop.ai.model.ChatRole
 import com.stupidtree.hita.desktop.ai.security.AiSecretRedactor
+import com.stupidtree.hita.desktop.uikit.PluginAsyncProgressLine
+import com.stupidtree.hita.desktop.uikit.PluginBadge
+import com.stupidtree.hita.desktop.uikit.PluginBadgeTone
+import com.stupidtree.hita.desktop.uikit.PluginBanner
+import com.stupidtree.hita.desktop.uikit.PluginButton
+import com.stupidtree.hita.desktop.uikit.PluginButtonVariant
+import com.stupidtree.hita.desktop.uikit.PluginFilterChip
+import com.stupidtree.hita.desktop.uikit.PluginTextField
+import com.stupidtree.hita.desktop.uikit.pluginUiTokens
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.time.Instant
@@ -130,14 +139,12 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                     ) {
                         PluginBadge(
                             text = uiState.config.model,
-                            bg = t.infoBg,
-                            fg = t.infoText,
+                            tone = PluginBadgeTone.INFO,
                         )
                         PluginBadge(
                             text = if (uiState.config.includeCampusContext) "已附带课表与日程" else "仅对话模式",
-                            bg = if (uiState.config.includeCampusContext) t.successBg else t.subtleSurface,
-                            fg = if (uiState.config.includeCampusContext) t.successText else t.textSecondary,
-                            dotColor = if (uiState.config.includeCampusContext) t.successDot else null,
+                            tone = if (uiState.config.includeCampusContext) PluginBadgeTone.SUCCESS else PluginBadgeTone.NEUTRAL,
+                            showDot = uiState.config.includeCampusContext,
                         )
                         Text(
                             text = "凭据：${AiSecretRedactor.maskForDisplay(uiState.config.credential)}",
@@ -228,9 +235,10 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
             val banner = uiState.bannerMessage
             if (!banner.isNullOrBlank()) {
                 PluginBanner(
-                    message = banner,
-                    isError = uiState.bannerIsError,
-                    onDismiss = { controller.dismissBanner() },
+                    text = banner,
+                    tone = if (uiState.bannerIsError) PluginBadgeTone.DANGER else PluginBadgeTone.INFO,
+                    actionLabel = "关闭",
+                    onAction = { controller.dismissBanner() },
                 )
             }
 
@@ -305,8 +313,8 @@ internal fun AiAssistantPanel(controller: AiAssistantController) {
                         color = t.textMuted,
                     )
                     for (prompt in AiAssistantController.QUICK_STARTER_PROMPTS) {
-                        PluginChip(
-                            label = prompt,
+                        PluginFilterChip(
+                            text = prompt,
                             selected = false,
                             enabled = !uiState.isStreaming,
                             onClick = {
@@ -477,8 +485,8 @@ private fun ConfigPanelCard(
             Text("服务预设：", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = t.textSecondary)
             for (preset in AiEndpointConfig.PRESETS) {
                 val active = baseUrl.trim().trimEnd('/').equals(preset.baseUrl, ignoreCase = true)
-                PluginChip(
-                    label = preset.label,
+                PluginFilterChip(
+                    text = preset.label,
                     selected = active,
                     onClick = { onApplyPreset(preset) },
                 )
@@ -741,15 +749,13 @@ private fun ChatMessageBubble(
                 if (isUser && message.contextAttached) {
                     PluginBadge(
                         text = "含日程上下文",
-                        bg = t.successBg,
-                        fg = t.successText,
+                        tone = PluginBadgeTone.SUCCESS,
                     )
                 }
                 if (message.isStreaming) {
                     PluginBadge(
                         text = "生成中…",
-                        bg = t.infoBg,
-                        fg = t.infoText,
+                        tone = PluginBadgeTone.INFO,
                     )
                 }
             }

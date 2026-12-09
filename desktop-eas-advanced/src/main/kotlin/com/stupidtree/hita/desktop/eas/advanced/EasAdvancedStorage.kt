@@ -1,28 +1,42 @@
 package com.stupidtree.hita.desktop.eas.advanced
 
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
+import com.stupidtree.hita.desktop.eas.hitsz.HitszCookieSanitizer
+import com.stupidtree.hita.desktop.eas.hitsz.HitszEasPolicy
+import com.stupidtree.hita.desktop.kit.AtomicJsonFileStore
 import java.io.File
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.PosixFilePermission
 
 /**
  * 教务进阶与实验课表本地隔离存储（Web EAS / Mobile EAS / LIMS 三套会话独立落盘，及脱敏离线缓存）。
  *
  * - 全部落盘在宿主分配的 `ctx.filesDir()`；
- * - 写入使用临时文件原子替换 + 仅属主可读写权限；
+ * - 通过 [AtomicJsonFileStore] 原子替换并收敛文件权限；
  * - 清除时先零字节覆写再删除。
  */
 class EasAdvancedStorage(
-    private val filesDir: File,
+    filesDir: File,
     private val extraAllowedHosts: Set<String> = emptySet(),
 ) {
-    private val gson: Gson = GsonBuilder().create()
-    private val webSessionFile = File(filesDir, WEB_SESSION_FILE)
-    private val mobileSessionFile = File(filesDir, MOBILE_SESSION_FILE)
-    private val limsSessionFile = File(filesDir, LIMS_SESSION_FILE)
-    private val cacheFile = File(filesDir, CACHE_FILE)
+    private val webSessionStore = AtomicJsonFileStore.create<StoredWebSession>(
+        path = File(filesDir, WEB_SESSION_FILE).toPath(),
+        defaultValue = { StoredWebSession(schema = 0) },
+        ownerOnly = true,
+    )
+    private val mobileSessionStore = AtomicJsonFileStore.create<StoredMobileSession>(
+        path = File(filesDir, MOBILE_SESSION_FILE).toPath(),
+        defaultValue = { StoredMobileSession(schema = 0) },
+        ownerOnly = true,
+    )
+    private val limsSessionStore = AtomicJsonFileStore.create<StoredLimsSession>(
+        path = File(filesDir, LIMS_SESSION_FILE).toPath(),
+        defaultValue = { StoredLimsSession(schema = 0) },
+        ownerOnly = true,
+    )
+    private val cacheStore = AtomicJsonFileStore.create<CachedAdvancedArchive>(
+        path = File(filesDir, CACHE_FILE).toPath(),
+        defaultValue = { CachedAdvancedArchive(schema = 0) },
+        ownerOnly = true,
+    )
 
     private data class StoredWebSession(
         val schema: Int = 1,
@@ -52,29 +66,29 @@ class EasAdvancedStorage(
     )
 
     fun saveWebSession(session: EasWebSession) {
-        if (!EasAdvancedPolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
+        if (!HitszEasPolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
             throw EasAdvancedException.Protocol("拒绝保存非法的教务域名会话")
         }
-        val clean = EasAdvancedCookieSanitizer.validateEasMap(session.cookies)
-        val payload = gson.toJson(
+        val clean = HitszCookieSanitizer.validateMap(session.cookies, requireSessionKeys = true)
+        webSessionStore.save(
             StoredWebSession(
+                schema = 1,
                 baseUrl = session.baseUrl,
                 cookies = clean,
                 verifiedAtMillis = session.verifiedAtMillis,
                 profile = session.profile,
             ),
         )
-        writeOwnerOnlyAtomically(webSessionFile, payload)
     }
 
     fun loadWebSession(): EasWebSession? {
-        if (!webSessionFile.isFile) return null
-        val stored = runCatching {
-            gson.fromJson(webSessionFile.readText(Charsets.UTF_8), StoredWebSession::class.java)
+        if (!Files.isRegularFile(webSessionStore.path)) return null
+        val stored = webSessionStore.load()
+        if (stored.schema <= 0) return null
+        val baseUrl = stored.baseUrl?.takeIf { HitszEasPolicy.isAllowedEasUrl(it, extraAllowedHosts) } ?: return null
+        val cookies = runCatching {
+            HitszCookieSanitizer.validateMap(stored.cookies.orEmpty(), requireSessionKeys = true)
         }.getOrNull() ?: return null
-        val baseUrl = stored.baseUrl?.takeIf { EasAdvancedPolicy.isAllowedEasUrl(it, extraAllowedHosts) } ?: return null
-        val cookies = runCatching { EasAdvancedCookieSanitizer.validateEasMap(stored.cookies.orEmpty()) }.getOrNull()
-            ?: return null
         return EasWebSession(
             baseUrl = baseUrl,
             cookies = cookies,
@@ -84,7 +98,7 @@ class EasAdvancedStorage(
     }
 
     fun saveMobileSession(session: EasMobileSession) {
-        if (!EasAdvancedPolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
+        if (!HitszEasPolicy.isAllowedEasUrl(session.baseUrl, extraAllowedHosts)) {
             throw EasAdvancedException.Protocol("拒绝保存非法的移动教务域名会话")
         }
         val token = session.accessToken.trim()
@@ -92,8 +106,9 @@ class EasAdvancedStorage(
         val cleanCookies = session.cookies.entries
             .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
             .associate { (k, v) -> k.trim() to v.trim() }
-        val payload = gson.toJson(
+        mobileSessionStore.save(
             StoredMobileSession(
+                schema = 1,
                 baseUrl = session.baseUrl,
                 accessToken = token,
                 cookies = cleanCookies,
@@ -101,15 +116,13 @@ class EasAdvancedStorage(
                 profile = session.profile,
             ),
         )
-        writeOwnerOnlyAtomically(mobileSessionFile, payload)
     }
 
     fun loadMobileSession(): EasMobileSession? {
-        if (!mobileSessionFile.isFile) return null
-        val stored = runCatching {
-            gson.fromJson(mobileSessionFile.readText(Charsets.UTF_8), StoredMobileSession::class.java)
-        }.getOrNull() ?: return null
-        val baseUrl = stored.baseUrl?.takeIf { EasAdvancedPolicy.isAllowedEasUrl(it, extraAllowedHosts) } ?: return null
+        if (!Files.isRegularFile(mobileSessionStore.path)) return null
+        val stored = mobileSessionStore.load()
+        if (stored.schema <= 0) return null
+        val baseUrl = stored.baseUrl?.takeIf { HitszEasPolicy.isAllowedEasUrl(it, extraAllowedHosts) } ?: return null
         val token = stored.accessToken?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val cookies = stored.cookies.orEmpty().entries
             .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
@@ -124,12 +137,13 @@ class EasAdvancedStorage(
     }
 
     fun saveLimsSession(session: LimsSession) {
-        if (!EasAdvancedPolicy.isAllowedLabUrl(session.baseUrl, extraAllowedHosts)) {
+        if (!HitszEasPolicy.isAllowedLabUrl(session.baseUrl, extraAllowedHosts)) {
             throw EasAdvancedException.Protocol("拒绝保存非法的实验中心域名会话")
         }
-        val clean = EasAdvancedCookieSanitizer.validateLimsMap(session.cookies)
-        val payload = gson.toJson(
+        val clean = HitszCookieSanitizer.validateMap(session.cookies, requireSessionKeys = false)
+        limsSessionStore.save(
             StoredLimsSession(
+                schema = 1,
                 baseUrl = session.baseUrl,
                 cookies = clean,
                 verifiedAtMillis = session.verifiedAtMillis,
@@ -138,17 +152,16 @@ class EasAdvancedStorage(
                 currentWeek = session.currentWeek,
             ),
         )
-        writeOwnerOnlyAtomically(limsSessionFile, payload)
     }
 
     fun loadLimsSession(): LimsSession? {
-        if (!limsSessionFile.isFile) return null
-        val stored = runCatching {
-            gson.fromJson(limsSessionFile.readText(Charsets.UTF_8), StoredLimsSession::class.java)
+        if (!Files.isRegularFile(limsSessionStore.path)) return null
+        val stored = limsSessionStore.load()
+        if (stored.schema <= 0) return null
+        val baseUrl = stored.baseUrl?.takeIf { HitszEasPolicy.isAllowedLabUrl(it, extraAllowedHosts) } ?: return null
+        val cookies = runCatching {
+            HitszCookieSanitizer.validateMap(stored.cookies.orEmpty(), requireSessionKeys = false)
         }.getOrNull() ?: return null
-        val baseUrl = stored.baseUrl?.takeIf { EasAdvancedPolicy.isAllowedLabUrl(it, extraAllowedHosts) } ?: return null
-        val cookies = runCatching { EasAdvancedCookieSanitizer.validateLimsMap(stored.cookies.orEmpty()) }.getOrNull()
-            ?: return null
         return LimsSession(
             baseUrl = baseUrl,
             cookies = cookies,
@@ -160,97 +173,35 @@ class EasAdvancedStorage(
     }
 
     fun saveCache(archive: CachedAdvancedArchive) {
-        writeOwnerOnlyAtomically(cacheFile, gson.toJson(archive))
+        cacheStore.save(archive)
     }
 
     fun loadCache(): CachedAdvancedArchive? {
-        if (!cacheFile.isFile) return null
-        return runCatching {
-            gson.fromJson(cacheFile.readText(Charsets.UTF_8), CachedAdvancedArchive::class.java)
-        }.getOrNull()
+        if (!Files.isRegularFile(cacheStore.path)) return null
+        val loaded = cacheStore.load()
+        return if (loaded.schema > 0) loaded else null
     }
 
     fun clearEasSessions() {
-        wipeAndDelete(webSessionFile)
-        wipeAndDelete(mobileSessionFile)
+        webSessionStore.delete()
+        mobileSessionStore.delete()
     }
 
     fun clearLimsSession() {
-        wipeAndDelete(limsSessionFile)
+        limsSessionStore.delete()
     }
 
     fun clearAll() {
-        wipeAndDelete(webSessionFile)
-        wipeAndDelete(mobileSessionFile)
-        wipeAndDelete(limsSessionFile)
-        wipeAndDelete(cacheFile)
-    }
-
-    private fun writeOwnerOnlyAtomically(target: File, content: String) {
-        val parent = target.parentFile ?: filesDir
-        parent.mkdirs()
-        restrictDirPermissions(parent)
-        val tmp = File(parent, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
-        restrictFilePermissions(tmp)
-        try {
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: Exception) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        restrictFilePermissions(target)
-    }
-
-    private fun wipeAndDelete(file: File): Boolean {
-        if (!file.exists()) return false
-        runCatching {
-            val len = file.length().coerceIn(0L, 1024L * 1024L).toInt()
-            if (len > 0) file.writeBytes(ByteArray(len))
-        }
-        return file.delete()
-    }
-
-    private fun restrictFilePermissions(file: File) {
-        val posixApplied = runCatching {
-            Files.setPosixFilePermissions(
-                file.toPath(),
-                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            )
-            true
-        }.getOrDefault(false)
-        if (!posixApplied) {
-            runCatching {
-                file.setReadable(false, false)
-                file.setWritable(false, false)
-                file.setExecutable(false, false)
-                file.setReadable(true, true)
-                file.setWritable(true, true)
-            }
-        }
-    }
-
-    private fun restrictDirPermissions(dir: File) {
-        runCatching {
-            Files.setPosixFilePermissions(
-                dir.toPath(),
-                setOf(
-                    PosixFilePermission.OWNER_READ,
-                    PosixFilePermission.OWNER_WRITE,
-                    PosixFilePermission.OWNER_EXECUTE,
-                ),
-            )
-        }
+        webSessionStore.delete()
+        mobileSessionStore.delete()
+        limsSessionStore.delete()
+        cacheStore.delete()
     }
 
     companion object {
-        const val WEB_SESSION_FILE = "eas-adv-web-session.json"
-        const val MOBILE_SESSION_FILE = "eas-adv-mobile-session.json"
-        const val LIMS_SESSION_FILE = "eas-adv-lims-session.json"
-        const val CACHE_FILE = "eas-adv-cache.json"
+        const val WEB_SESSION_FILE = "eas-advanced-web-session.json"
+        const val MOBILE_SESSION_FILE = "eas-advanced-mobile-session.json"
+        const val LIMS_SESSION_FILE = "eas-advanced-lims-session.json"
+        const val CACHE_FILE = "eas-advanced-cache.json"
     }
 }

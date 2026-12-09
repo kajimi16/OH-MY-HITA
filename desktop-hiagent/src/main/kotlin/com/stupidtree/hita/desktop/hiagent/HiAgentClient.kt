@@ -4,13 +4,17 @@ import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
-import java.io.IOException
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.PluginHttpSupport
+import com.stupidtree.hita.desktop.kit.optArray
+import com.stupidtree.hita.desktop.kit.optBoolean
+import com.stupidtree.hita.desktop.kit.optIntOrNull
+import com.stupidtree.hita.desktop.kit.optLongOrNull
+import com.stupidtree.hita.desktop.kit.optObject
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
@@ -478,20 +482,26 @@ class HiAgentClient(
     )
 
     private fun send(request: HttpRequest): RawResponse {
-        val response = try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw HiAgentException.Network("请求被取消", e)
-        } catch (e: IOException) {
+        val result = try {
+            PluginHttpSupport.execute(
+                client = httpClient,
+                request = request,
+                rejectRedirectsWithCredentials = false,
+            )
+        } catch (e: PluginHttpSupport.PluginHttpException.Network) {
+            if (e.cause is InterruptedException) {
+                throw HiAgentException.Network("请求被取消", e)
+            }
             throw HiAgentException.Network("无法连接校内智能体平台（请确认处于校园网或 VPN 环境）", e)
+        } catch (e: PluginHttpSupport.PluginHttpException) {
+            throw HiAgentException.Protocol(e.message ?: "请求智能体平台失败")
         }
         return RawResponse(
-            statusCode = response.statusCode(),
-            location = response.headers().firstValue("Location").orElse(null),
-            contentType = response.headers().firstValue("Content-Type").orElse(""),
-            setCookies = response.headers().allValues("Set-Cookie"),
-            body = response.body().orEmpty(),
+            statusCode = result.statusCode,
+            location = result.location,
+            contentType = result.header("Content-Type").orEmpty(),
+            setCookies = result.setCookieHeaders(),
+            body = result.body,
         )
     }
 
@@ -513,13 +523,12 @@ class HiAgentClient(
             throw HiAgentException.SessionExpired("智能体平台登录态已失效（HTTP 401），请重新登录")
         }
         if (resp.statusCode !in 200..299) {
-            val detail = runCatching {
-                val obj = JsonParser.parseString(resp.body).asJsonObject
+            val detail = JsonCompat.parseObject(resp.body)?.let { obj ->
                 obj.getAsJsonObjectOrNull("ResponseMetadata")
                     ?.getAsJsonObjectOrNull("Error")
                     ?.let { err -> listOfNotNull(err.string("Code"), err.string("Message")).joinToString(": ") }
                     ?: obj.string("message")
-            }.getOrNull()?.takeIf { it.isNotBlank() }
+            }?.takeIf { it.isNotBlank() }
             throw HiAgentException.Protocol(
                 detail?.let { "智能体平台返回 HTTP ${resp.statusCode}（$it）" }
                     ?: "智能体平台接口返回 HTTP ${resp.statusCode}",
@@ -564,11 +573,7 @@ class HiAgentClient(
     }
 
     private fun parseJsonObject(raw: String, label: String): JsonObject =
-        try {
-            JsonParser.parseString(raw.trim()).asJsonObject
-        } catch (_: Throwable) {
-            throw HiAgentException.Protocol("$label JSON 解析失败")
-        }
+        JsonCompat.parseObject(raw) ?: throw HiAgentException.Protocol("$label JSON 解析失败")
 
     private fun parseSseChatResponse(raw: String, fallbackConversationId: String): HiAgentChatReply {
         val buffer = StringBuilder()
@@ -579,7 +584,7 @@ class HiAgentClient(
             if (!line.startsWith("data:")) continue
             val payload = line.removePrefix("data:").trim()
             if (payload.isEmpty() || payload == "[DONE]") continue
-            val obj = runCatching { JsonParser.parseString(payload).asJsonObject }.getOrNull()
+            val obj = JsonCompat.parseObject(payload)
             if (obj == null) {
                 buffer.append(payload)
                 continue
@@ -633,7 +638,7 @@ class HiAgentClient(
     private fun isBadCsrfResponse(body: String): Boolean {
         val lower = body.lowercase()
         if ("ebadcsrftoken" in lower || "invalid csrf token" in lower) return true
-        val code = runCatching { JsonParser.parseString(body.trim()).asJsonObject.string("code") }.getOrNull()
+        val code = JsonCompat.parseObject(body)?.string("code")
         return code.equals(CSRF_ERROR_CODE, ignoreCase = true)
     }
 
@@ -736,47 +741,16 @@ class HiAgentClient(
         private fun JsonObject.string(key: String): String? =
             get(key)?.asStringOrNull()
 
-        private fun JsonObject.int(key: String): Int? {
-            val elem = get(key) ?: return null
-            if (elem.isJsonNull || !elem.isJsonPrimitive) return null
-            val prim = elem.asJsonPrimitive
-            return when {
-                prim.isNumber -> runCatching { prim.asInt }.getOrNull()
-                prim.isString -> prim.asString.trim().toIntOrNull()
-                else -> null
-            }
-        }
+        private fun JsonObject.int(key: String): Int? = optIntOrNull(key)
 
-        private fun JsonObject.long(key: String): Long? {
-            val elem = get(key) ?: return null
-            if (elem.isJsonNull || !elem.isJsonPrimitive) return null
-            val prim = elem.asJsonPrimitive
-            return when {
-                prim.isNumber -> runCatching { prim.asLong }.getOrNull()
-                prim.isString -> prim.asString.trim().toLongOrNull()
-                else -> null
-            }
-        }
+        private fun JsonObject.long(key: String): Long? = optLongOrNull(key)
 
-        private fun JsonObject.boolean(key: String): Boolean? {
-            val elem = get(key) ?: return null
-            if (elem.isJsonNull || !elem.isJsonPrimitive) return null
-            val prim = elem.asJsonPrimitive
-            return when {
-                prim.isBoolean -> prim.asBoolean
-                prim.isString -> prim.asString.trim().equals("true", ignoreCase = true) || prim.asString.trim() == "1"
-                prim.isNumber -> prim.asInt != 0
-                else -> null
-            }
-        }
+        private fun JsonObject.boolean(key: String): Boolean? =
+            if (has(key) && !get(key).isJsonNull && get(key).isJsonPrimitive) optBoolean(key) else null
 
-        private fun JsonObject.getAsJsonObjectOrNull(key: String): JsonObject? =
-            get(key)?.asJsonObjectOrNull()
+        private fun JsonObject.getAsJsonObjectOrNull(key: String): JsonObject? = optObject(key)
 
-        private fun JsonObject.getAsJsonArrayOrNull(key: String): JsonArray? {
-            val elem = get(key) ?: return null
-            return if (elem.isJsonArray) elem.asJsonArray else null
-        }
+        private fun JsonObject.getAsJsonArrayOrNull(key: String): JsonArray? = optArray(key)
 
         private fun JsonElement.asJsonObjectOrNull(): JsonObject? =
             if (isJsonObject) asJsonObject else null

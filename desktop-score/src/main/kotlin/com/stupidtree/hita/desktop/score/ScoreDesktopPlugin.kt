@@ -9,7 +9,7 @@ import com.stupidtree.hita.desktop.api.DesktopSharedSessionStore
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 
 /**
- * 桌面端成绩查询与 GPA 分析插件入口（`DESKTOP_API_VERSION = 2`）。
+ * 桌面端成绩查询与 GPA 分析插件入口（`DESKTOP_API_VERSION = 3`）。
  *
  * 契约：
  * - `id` 与 `META-INF/plugin.json` 完全一致；

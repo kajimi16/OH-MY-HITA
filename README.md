@@ -18,8 +18,8 @@ HITA 课表的插件化重构：微内核 + 插件，万物皆插件。目标是
 * **Android 正式版**：`0.11.0`（`HITA_API_VERSION = 15`，包名 `io.github.kajimi16.ohmyhita`，可与原版 HITA 共存安装）。
   * 首次启动为空壳，可在插件市场一键切换官方整合包。
   * **线上现状说明**：`0.11.0` 已在宿主落地清单 v2 与 P1 依赖管理，但线上 [`oh-my-hita/registry`](https://github.com/oh-my-hita/registry) 目前仍为 **v1**（未填写 `dependencies`/`provides`），因此线上数据暂走单插件下载；待 registry 升至 v2 后自动激活依赖解析。
-* **桌面端（Compose Desktop，开发中）**：`DESKTOP_API_VERSION = 1`（纯 JVM，不依赖 Android SDK）。
-  * 已跑通 Ubuntu `.deb` / `AppImage`、SQLite + ICS 课表导入、本地 JAR 插件宿主与 `smoke` / `smokePlugins` / `smokeTimetable` 回归验证（架构设计见 [桌面端迁移架构](docs/plans/2026-12-01-desktop-migration.md)）。
+* **桌面端（Compose Desktop）**：`DESKTOP_API_VERSION = 3`（纯 JVM，不依赖 Android SDK，向下兼容 v1/v2 插件；由宿主提供 `:desktop-ui-kit` 与 `:desktop-plugin-kit`）。
+  * 已跑通 Ubuntu `.deb` / `.AppImage`、Windows `.msi` / 便携 `.zip`、SQLite + ICS 课表导入、本地 JAR 插件宿主、13 个官方桌面插件与 `smoke` / `smokePlugins` / `smokeTimetable` 回归验证（架构设计见 [桌面端迁移架构](docs/plans/2026-12-01-desktop-migration.md)，模块清单见 [仓库模块清单](docs/architecture/modules.md)）。
 
 ---
 
@@ -66,14 +66,16 @@ HITA 课表的插件化重构：微内核 + 插件，万物皆插件。目标是
 | **Android 微内核与宿主** | `:api` `:kernel` `:app` | 插件契约（API 15）、微内核装载/波次激活/撤销栈、Android 宿主、市场对账器与 ReAct Agent |
 | **共享模型与能力层** | `:model` `:component` `:style` `:user` `:sync` | 跨插件 DTO 模型、通用组件、主题样式、用户与云同步能力 |
 | **内置 / 复刻插件** | `:plugin-hita` `:plugin-eas` `:plugin-resource` `:plugin-user` `:plugin-campus` `:plugin-todo` `:plugin-campus-ui` `:plugin-todo-ui` `:theta` `:replica-cakeni` `:legacy-hitalite` | 课表、教务、课程资料、个人主页、校园服务、待办、社区 θ 等功能模块（当前发行版 `app/src/main/assets/plugins.json` 默认空壳，能力由市场动态安装） |
-| **纯 JVM 核心与桌面端** | `:plugin-resolver` `:core-domain` `:core-api` `:desktop-api` `:desktop-host` `:desktop-data` `:desktop-app` | 清单 v2 解析器、跨端领域模型/契约与 Compose Desktop 桌面壳及 JAR 插件宿主（`DESKTOP_API_VERSION = 1`，无需 Android SDK） |
-| **插件模板与社区门户** | `:sample-plugin` `:plugin-ui-sample` `:plugin-apk-sample` `:sample-desktop-plugin` `portal/` | 逻辑 dex / UI APK / 桌面 JAR 插件开发模板，以及 GitHub Pages 社区任务大厅前端 |
+| **纯 JVM 核心与桌面端** | `:plugin-resolver` `:core-domain` `:core-api` `:hitsz-eas-protocol` `:campus-signer` `:desktop-api` `:desktop-ui-kit` `:desktop-plugin-kit` `:desktop-host` `:desktop-data` `:desktop-app` | 清单 v2 解析器、跨端领域模型/契约、教务协议与校园签名器、宿主提供的共享 UI/插件工具包（`:desktop-ui-kit` / `:desktop-plugin-kit`），以及 Compose Desktop 桌面壳与 JAR 插件宿主（`DESKTOP_API_VERSION = 3`，向下兼容 v1/v2，无需 Android SDK） |
+| **官方桌面插件（13 个）** | `:desktop-affairs` `:desktop-ai` `:desktop-campus` `:desktop-campus-net` `:desktop-career` `:desktop-eas-advanced` `:desktop-eas-hitsz` `:desktop-hiagent` `:desktop-homework` `:desktop-portal` `:desktop-resources` `:desktop-score` `:desktop-utsz-life` | 学工一站式、AI 助手、校园服务、深澜校园网、就业讲座、教务进阶/LIMS、深圳教务、HiAgent、Grader/GeniusTA 作业、综合门户 dxcdp、教师与课程资源、成绩 GPA、大学城水电与体育（仅依赖 `:desktop-api`、`:core-api` 与宿主共享 kit） |
+| **插件模板与社区门户** | `:sample-plugin` `:plugin-ui-sample` `:plugin-apk-sample` `:sample-desktop-plugin` `:desktop-focus-timer` `portal/` | 逻辑 dex / UI APK / 桌面 JAR 插件开发模板、独立 Java 17 CLI 番茄钟，以及 GitHub Pages 社区任务大厅前端 |
 
 ### 关键架构约定
-1. 插件只依赖 `:api`（桌面插件只依赖 `:desktop-api` 与 `:core-api`），严禁依赖 `:app` 或其他插件模块（由 `:verifyPluginBoundary` 守卫）。
-2. 插件内所有注册都通过 `PluginContext` 完成，内核按相反顺序回滚；单插件故障不影响其余插件。
-3. 跨插件只传 id 与 DTO，不共享 `@Entity`；`:api` 破坏性改动必须递增 `HITA_API_VERSION` 并维护 `api/api-abi.txt`（由 `:verifyApiAbi` 守卫）。
-4. 底层联调命令、T1 装载流程、`:packageProviderDex` 与截图对比脚本见 [本地联调与插件边界说明](docs/dev-debugging.md)。
+1. Android 插件只依赖 `:api`，严禁依赖 `:app` 或其他插件模块（由 `:verifyPluginBoundary` 守卫）；桌面插件只依赖 `:desktop-api`、`:core-api` 及宿主提供的 `:desktop-ui-kit` / `:desktop-plugin-kit`（由 `:verifyDesktopPluginBoundary` 守卫），严禁引入 Android SDK 或打包宿主/Compose 运行时。
+2. 插件内所有注册都通过 `PluginContext`（桌面端 `DesktopPluginContext`）完成，内核按相反顺序回滚；单插件故障不影响其余插件。
+3. 跨插件只传 id 与 DTO，不共享 `@Entity`；`:api` 破坏性改动必须递增 `HITA_API_VERSION` 并维护 `api/api-abi.txt`（由 `:verifyApiAbi` 守卫）；桌面端 `DESKTOP_API_VERSION = 3` 向下兼容 v1/v2 插件。
+4. 底层联调命令、T1 装载流程、`:packageProviderDex` 与截图对比脚本见 [本地联调与插件边界说明](docs/dev-debugging.md)，完整模块清参见 [仓库模块清单](docs/architecture/modules.md)。
+5. 常用验证命令：`./gradlew :testAllDesktop :verifyDesktopPluginBoundary`、`./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi`、`python scripts/verify_docs_sync.py`。
 
 ---
 
@@ -85,7 +87,7 @@ Fork / 分支 ──PR / push──▶ Dev build & 隐私/架构门禁 ──▶
    └──合并到 master──▶ release-drafter 累加更新草稿 ──▶ 攒够后手动触发 Release ──▶ 签名 APK + Tag
 ```
 
-* **PR 与分支校验**：每次提交 PR 或推送非 `master` 分支触发 `dev-build.yml` 与 `pr-hygiene.yml`，运行 `:verifyMarketIndex`、`:verifyPluginBoundary`、`:verifyApiAbi`、全量 Android/桌面单测、`:app:lintDebug`、PR 标题校验、`gitleaks` 与 `scripts/verify_no_pii.py` 校园隐私扫描；仅改 `portal/`、`docs/`、`*.md` 时自动跳过 Android 编译。外部 Fork PR 无需密钥即可产出 Debug APK（Artifact）；仓库内分支保留签名 Dev 包。
+* **PR 与分支校验**：每次提交 PR 或推送非 `master` 分支触发 `dev-build.yml` 与 `pr-hygiene.yml`，运行 `:verifyMarketIndex`、`:verifyPluginBoundary`、`:verifyDesktopPluginBoundary`、`:verifyApiAbi`、全量 Android/桌面单测（`:testAllDesktop`）、`:app:lintDebug`、PR 标题校验、`gitleaks`、`scripts/verify_docs_sync.py` 与 `scripts/verify_no_pii.py` 校园隐私扫描；仅改 `portal/`、`docs/`、`*.md` 时自动跳过 Android 编译。外部 Fork PR 无需密钥即可产出 Debug APK（Artifact）；仓库内分支保留签名 Dev 包。
 * **累积更新与手动发版**：PR 按 Squash Merge 合入 `master` 后，`release-drafter` 自动归类并 `@贡献者` 累加进 Draft Release 草稿；攒够后由维护者手动触发 [`release.yml`](.github/workflows/release.yml)（或推送 `v*` tag）构建签名 Release。`versionCode` 取构建时间戳（秒），需要升级 minor/major 版本时修改 `release-version.txt`。
 * **签名密钥**：CI 从仓库 Secrets 读取（`RELEASE_KEYSTORE_*`），仓库内不含任何密钥。
 * **下载镜像**：`ani2-ext.kajimi.cc` 每小时通过 GitHub API 自动同步（见 `deploy/mirror/`）：

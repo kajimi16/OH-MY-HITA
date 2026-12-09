@@ -1,14 +1,13 @@
 package com.stupidtree.hita.desktop.affairs
 
 import com.stupidtree.hita.api.ServiceKey
-import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 
 /**
- * 桌面端「学工与一站式待办」插件入口（`DESKTOP_API_VERSION = 2`）。
+ * 桌面端「学工与一站式待办」插件入口（`DESKTOP_API_VERSION = 3`）。
  *
  * 契约：
  * - 统一聚合学工系统（`xuegong.hitsz.edu.cn`）、深圳一站式服务大厅（`i.hitsz.edu.cn`）与
@@ -18,7 +17,7 @@ import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 class AffairsDesktopPlugin : DesktopPlugin {
 
     override val id: String = PLUGIN_ID
-    override val requiresApi: Int = DESKTOP_API_VERSION
+    override val requiresApi: Int = 3
     override val displayName: String = "学工与一站式待办"
 
     @Volatile

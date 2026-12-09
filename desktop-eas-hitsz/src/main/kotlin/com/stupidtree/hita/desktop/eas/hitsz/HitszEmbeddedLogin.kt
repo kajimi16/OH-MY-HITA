@@ -1,9 +1,8 @@
 package com.stupidtree.hita.desktop.eas.hitsz
 
-import com.google.gson.JsonParser
-import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.kit.JsonCompat
 import java.io.Closeable
 import java.io.InputStream
 import java.nio.file.Files
@@ -31,13 +30,13 @@ internal class HostWebLoginHitszEmbeddedLogin(
 
     override fun open(mode: HitszEasEndpointMode): EmbeddedLoginResult {
         if (!available) return EmbeddedLoginResult.Unavailable
-        return when (val result = service.login(buildRequest(mode))) {
+        return when (val result = service.login(HitszWebLoginFactory.buildWebLoginRequest(mode))) {
             is DesktopWebLoginResult.Completed -> {
-                val allowed = allowedCookies(mode)
+                val allowed = HitszWebLoginFactory.allowedWebCookies(mode)
                 val clean = runCatching {
                     HitszCookieSanitizer.validateMap(result.cookies.filterKeys(allowed::contains))
                 }.getOrNull() ?: return EmbeddedLoginResult.Failed
-                if (!hasSession(mode, clean)) {
+                if (!HitszWebLoginFactory.hasWebSession(mode, clean)) {
                     EmbeddedLoginResult.Failed
                 } else {
                     EmbeddedLoginResult.Completed(clean)
@@ -51,64 +50,6 @@ internal class HostWebLoginHitszEmbeddedLogin(
 
     override fun close() {
         runCatching { service.cancelActive() }
-    }
-
-    companion object {
-        fun allowedCookies(mode: HitszEasEndpointMode): Set<String> = when (mode) {
-            HitszEasEndpointMode.DIRECT -> setOf("SESSION", "JSESSIONID", "route")
-            HitszEasEndpointMode.PROXY -> setOf("SESSION", "JSESSIONID", "route", "sdp_user_token", "twfid")
-        }
-
-        fun hasSession(mode: HitszEasEndpointMode, cookies: Map<String, String>): Boolean = when (mode) {
-            HitszEasEndpointMode.DIRECT ->
-                !cookies["SESSION"].isNullOrBlank() || !cookies["JSESSIONID"].isNullOrBlank()
-            HitszEasEndpointMode.PROXY ->
-                !cookies["SESSION"].isNullOrBlank()
-        }
-
-        fun buildRequest(mode: HitszEasEndpointMode): DesktopWebLoginRequest = when (mode) {
-            HitszEasEndpointMode.DIRECT -> DesktopWebLoginRequest(
-                title = "深圳教务 · 一键登录",
-                entryUrl = HitszEasPolicy.CAS_DIRECT_LOGIN_URL,
-                targetHosts = setOf(HitszEasPolicy.DIRECT_HOST),
-                targetPathPrefixes = emptySet(),
-                blockedPathSubstrings = BLOCKED_PATHS,
-                cookieDomains = setOf(HitszEasPolicy.DIRECT_HOST),
-                requiredCookieNames = emptySet(),
-                allowedCookieNames = allowedCookies(HitszEasEndpointMode.DIRECT),
-                requiredCookiePath = "/",
-                requireSecureCookies = false,
-                requiredCookieAnyOf = listOf(
-                    setOf("SESSION"),
-                    setOf("JSESSIONID", "route"),
-                    setOf("JSESSIONID"),
-                ),
-                allowHttpTargetLanding = true,
-            )
-
-            HitszEasEndpointMode.PROXY -> DesktopWebLoginRequest(
-                title = "深圳教务（校外代理）· 一键登录",
-                entryUrl = HitszEasPolicy.PROXY_LOGIN_URL,
-                targetHosts = setOf(HitszEasPolicy.PROXY_HOST),
-                targetPathPrefixes = emptySet(),
-                blockedPathSubstrings = BLOCKED_PATHS,
-                cookieDomains = setOf(HitszEasPolicy.PROXY_HOST, "hitsz.edu.cn"),
-                requiredCookieNames = setOf("SESSION"),
-                allowedCookieNames = allowedCookies(HitszEasEndpointMode.PROXY),
-                requiredCookiePath = null,
-                requireSecureCookies = false,
-            )
-        }
-
-        private val BLOCKED_PATHS = setOf(
-            "login",
-            "authserver",
-            "/portal",
-            "/authentication/require",
-            "/trust",
-            "caslogin",
-            "/logout",
-        )
     }
 }
 
@@ -261,7 +202,7 @@ internal object EmbeddedLoginDecoder {
     fun decode(mode: HitszEasEndpointMode, bytes: ByteArray): EmbeddedLoginResult {
         if (bytes.isEmpty() || bytes.size > MAX_RESPONSE) return EmbeddedLoginResult.Failed
         return runCatching {
-            val obj = JsonParser.parseString(bytes.toString(Charsets.UTF_8)).asJsonObject
+            val obj = JsonCompat.parseObject(bytes.toString(Charsets.UTF_8)) ?: return EmbeddedLoginResult.Failed
             val raw = obj.entrySet().associate { (key, value) ->
                 require(value.isJsonPrimitive && value.asJsonPrimitive.isString)
                 key to value.asString

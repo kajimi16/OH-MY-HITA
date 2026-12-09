@@ -2,15 +2,18 @@
 
 ## 范围说明
 
-- 本文档当前整理了五类已确认功能: 登录、课表、成绩查询、空教室查询、选课。
-- 所有结论以当前抓包内容和 Python 实测结果为准。
+- 本文档整理了 OH-MY-HITA 校内接口调研与桌面端纯 JVM 客户端已验证的接口摘要，覆盖移动/Web 教务（登录、课表、成绩、单节空教室、教室借用明细、考场、培养方案、学分核对、选课、LIMS 实验课表）、作业平台（Grader / GeniusTA）、图书馆智慧墙与静音舱、学工与一站式办事大厅、综合信息门户 `dxcdp`、大学城一卡通与体育中心、深澜校园网、就业讲座、教师/雨课堂/正版软件资源以及 HiAgent 智能体平台。
+- 所有端点路径、参数与响应规则均对照当前抓包记录与仓库桌面端客户端源码整理；**仅作协议调研参考，严禁写入真实学号、姓名、手机号、Cookie、Bearer Token 或内网联调地址**。
 
 ## 更新记录
 
+- 2026-12-09
+  - 纠正早期对空教室接口的猜测：`/incoSpringBoot/app/kbrcbyapp/querycdzyxx` 的 `DJ1..DJ6` 仅为粗粒度两节合并布尔态（`""` 或 `"0"` 表示空闲，非 `"0"` 表示占用），当前仅作非教学周或异常时的回退接口。
+  - 补充已验证的**单节逐节空教室主接口**：`/incoSpringBoot/cdkb/querycdzyleftzhou` + `/incoSpringBoot/cdkb/querycdzyrightzhou`（返回 `1..12` 单节 `排课`/`借用`/`考试`/`占用` 类型、座位数 `ZWS` 与可借标记 `SFKJ`），以及 Web EAS 教室课表与借用人明细接口 `/cdkb/querycdkbList`（`desktop-campus` PR #154 / #155）。
+  - 新增桌面端各纯 JVM 客户端已验证端点摘要：Grader / GeniusTA（`desktop-homework`）、图书馆与静音舱（`desktop-campus` + `:campus-signer`）、教务进阶与 LIMS（`desktop-eas-hitsz` / `desktop-eas-advanced` / `desktop-score`）、学工与一站式（`desktop-affairs`）、综合门户 `dxcdp`（`desktop-portal`）、大学城水电与体育（`desktop-utsz-life`）、深澜校园网（`desktop-campus-net`）、就业/资源与 HiAgent（`desktop-career` / `desktop-resources` / `desktop-hiagent`）。
 - 2026-03-11
   - `queryYxkc` 已确认可返回教师字段 `dgjsmc`，并且 `kcxx` 中可能包含教师 HTML 链接。
-  - 空教室接口 `DJ6` 时间段已确认：20:45-22:30。
-  - 空教室 `DJ1..DJ6` 目前按样本判断：`0` 表示空闲，非 `0` 表示占用。
+  - 空教室回退接口 `DJ6` 时间段已确认：20:45-22:30；`DJ1..DJ6` 中 `""`/`"0"` 表示空闲，非 `"0"` 表示占用。
 
 ## 总体结论
 
@@ -832,12 +835,78 @@ Set-Cookie: org.springframework.web.servlet.i18n.CookieLocaleResolver.LOCALE=zh-
 - 这是空教室查询的第一步，用来获取可选楼栋列表。
 - 后续查询具体楼栋时，需要把这里返回的 `DM` 作为 `jxl` 参数传下去。
 
-## 4.2 按日期和楼栋查询空教室占用
+## 4.2 单节逐节空教室占用与容量（主接口，已验证）
+
+> 说明：相比旧版按两节合并的 `querycdzyxx`，`desktop-campus`（PR #154）优先使用本组接口获取 `1..12` 单节维度的排课/借用/考试状态、教室座位数与可借用标记。
+
+### 前置学期与周次解析
+
+1. 调用 `/incoSpringBoot/app/commapp/queryxnxqlist` 获取当前学年 `xn` 与学期 `xq`（`SFDQXQ == "1"`）。
+2. 调用 `/incoSpringBoot/app/Kbcx/query`（`zc = "1"`）读取第 1 周周一日期（`rqList` 中 `XQDM == "1"` 的 `RQ`），将查询日期 `date` 换算为 `(xn, xq, week, dayOfWeek)`（`week in 1..47`）。
 
 ### 接口定义
 
 - 方法: POST
-- 路径: /incoSpringBoot/app/kbrcbyapp/querycdzyxx
+- 路径（主信息/容量）: `/incoSpringBoot/cdkb/querycdzyleftzhou`
+- 路径（单节占用明细）: `/incoSpringBoot/cdkb/querycdzyrightzhou`
+- 鉴权: bearer（`Authorization: Bearer <access_token>`、`rolecode: 06`、`_lang: cn`）
+- Content-Type: `application/x-www-form-urlencoded; charset=UTF-8`
+
+### 请求体参数
+
+- `qsjsz`: 周次数字（如 `"12"`）
+- `pxn`: 学年（如 `"2025-2026"`）
+- `pxq`: 学期编号（如 `"2"`）
+- `jxl`: 教学楼代码（来自 `queryjxllist` 的 `DM`）
+- `zc`: 长度为 48 的 `'0'`/`'1'` 位图字符串，下标 `week` 位为 `'1'`
+- `pageSize`: `"200"`，`pageNum`: `"1"`
+
+### 已确认响应字段
+
+- `querycdzyleftzhou`（对象，含 `list[]`）：
+  - `DM`: 教室代码（`roomId`）
+  - `MC`: 教室名称
+  - `ZWS`: 座位容量（正整数，可选）
+  - `SFKJ`: 是否可借用（`"1"` 可借，`"0"` 不可借）
+- `querycdzyrightzhou`（JSON 数组）：
+  - `XQJ`: 星期几（`1..7`）
+  - `XJ`: 单节节次（`1..12`）
+  - `CDDM`: 教室代码（与 `left.DM` 关联）
+  - `JYBJ` / `PKBJ` / `JYSB`: 占用标记。客户端按优先级 **考试（`含"考"`） > 借用（`含"借"` 或 `JYSB == "1"`） > 排课（`含"排"`） > 其他占用** 映射为每节占用类型；某节不在占用数组中即表示该节空闲。
+
+## 4.3 教室课表与借用人明细（Web EAS，已验证）
+
+> 说明：`desktop-campus`（PR #155）在点击教室卡片后通过 Web 教务拉取排课、考试与借用人详情。
+
+### 接口定义
+
+- 域名：`https://jw.hitsz.edu.cn`（校外/代理：`https://jw-hitsz-edu-cn.hitsz.edu.cn`）
+- 鉴权：Web EAS Cookie（如 `SESSION`、`JSESSIONID`、`route`，代理环境附带网关 Cookie），需携带 `RoleCode: 01`、`X-Requested-With: XMLHttpRequest` 及对应 `Origin` / `Referer`（`<origin>/cdkb/querycdkb`）
+- 学期回退查询（未登录移动教务时）：`POST /component/queryxnxqdata`（失败回退 `POST /component/queryXnxq`）
+- 明细接口：`POST /cdkb/querycdkbList`（`application/x-www-form-urlencoded`）
+
+### 请求参数
+
+- `cddm`: 教室代码（来自 `left.DM` 或教室名称）
+- `xn`: 学年
+- `xq`: 学期编号
+
+### 已确认响应字段
+
+- 顶层可能是数组或对象（`content` / `list` / `rows`；若返回 `code == 500` 或提示 `UserManagerEntity` / `未登录` 则判定会话失效）
+- 节次定位：`KEY`（匹配 `xq(\d+)_jc(\d+)`）或 `XQJ` + `XJ`（回退 `DJ * 2 - 1`）
+- 结构化与文本明细：
+  - `SKSJ` / `SKSJ_EN`: 排课/借用/考试多段富文本块（以 `【...】` 分段，含周次 `[1-16单周]` 等）
+  - 借用人信息（结构化字段与文本块正则双路径解析）：借用人/使用人（`JYR` / `SQR` 等）、联系电话（`LXDH` / `SJ` 等）、借用事由（`JYYY` / `JYSY` / `HDMC` 等）、课程与教师（`KCMC` / `KCDM` / `JSXM`）
+
+## 4.4 按日期和楼栋查询空教室占用（粗粒度回退接口）
+
+> **纠正说明**：早期调研文档曾猜测本接口是唯一空教室接口并推测 `DJ1..DJ6` 语义。现已从实测与源码确认：本接口按**两节一大节**合并上报二进制占空状态，**无容量/可借标志，也无法区分排课、借用与考试**；仅当查询日期不在当前学期教学周内或 `querycdzyleftzhou` / `querycdzyrightzhou` 非会话报错时作为回退。
+
+### 接口定义
+
+- 方法: POST
+- 路径: `/incoSpringBoot/app/kbrcbyapp/querycdzyxx`
 - 鉴权: bearer
 - Content-Type: application/x-www-form-urlencoded
 
@@ -846,13 +915,6 @@ Set-Cookie: org.springframework.web.servlet.i18n.CookieLocaleResolver.LOCALE=zh-
 ```text
 nyr=2026-03-09&jxl=14
 ```
-
-### 已确认请求参数
-
-- `nyr`
-  - 查询日期，格式为 `YYYY-MM-DD`
-- `jxl`
-  - 教学楼代码，例如 `14` 表示“教学楼II`
 
 ### 已确认响应结构
 
@@ -867,16 +929,13 @@ nyr=2026-03-09&jxl=14
 }
 ```
 
-### 字段分析
+### 已确认字段规则（纠正旧猜测）
 
-- `CDMC`
-  - 教室名称
-- `CDMC_EN`
-  - 教室英文名，当前样本与中文一致
-- `DJ1` 到 `DJ6`
-  - 分别表示 6 个大节时段的占用状态
-  - 当前样本值为字符串 `0`
-  - 从上下文看，大概率 `0` 表示空闲
+- `CDMC` / `CDMC_EN`: 教室名称；若同一教室返回多行，空教室节次集合取交集
+- `DJ1` 到 `DJ6`: 分别对应 `1-2`、`3-4`、`5-6`、`7-8`、`9-10`、`11-12` 节共 6 个大节：
+  - 字段值为 `""` 或 `"0"`：已确认表示该大节两小节均**空闲**
+  - 字段值为非 `"0"` 非空字符串：已确认表示**占用**（但不区分排课/借用/考试）
+  - 字段缺失或为 `null`：**未知状态，客户端不视为空闲**
 
 ### 大节时间映射
 
@@ -886,12 +945,6 @@ nyr=2026-03-09&jxl=14
 - `DJ4`: 第 7-8 节，16:00-17:45
 - `DJ5`: 第 9-10 节，18:45-20:30
 - `DJ6`: 第 11-12 节，20:45-22:30
-
-### 如何使用
-
-- 先调用 `/app/commapp/queryjxllist` 拿到楼栋代码。
-- 再调用 `/app/kbrcbyapp/querycdzyxx`，按日期和楼栋查询该楼各教室在 6 个大节上的占用情况。
-- 当前样本判断：`0` 为空闲，非 `0` 表示占用。
 
 ## 5. 选课
 
@@ -1274,3 +1327,143 @@ Accept: */*
 - JSESSIONID 的来源与刷新
 - 登录响应字段
 - 按天查询课表接口可正常返回
+
+---
+
+## 6. 教务进阶、个人日程与实验中心 LIMS（`desktop-eas-hitsz` / `desktop-eas-advanced` / `desktop-score`）
+
+> 以下端点均已在桌面端纯 JVM 客户端源码中实现并验证协议解析；Web 会话（`jw.hitsz.edu.cn` / 代理 `jw-hitsz-edu-cn.hitsz.edu.cn`）与 Mobile Bearer 会话（`mjw.hitsz.edu.cn/incoSpringBoot`）严格隔离，禁用自动重定向（`Redirect.NEVER`）以捕获 302 跳转 CAS 过期。
+
+### 6.1 身份、学期、课表与成绩补充端点
+
+| 用途 | 通道 | 方法与路径 | 说明 |
+| :--- | :--- | :--- | :--- |
+| Web 学生信息 | Web | `POST /UserManager/queryxsxx`（404 回退 `/user/me`） | 校验 Web 会话并解析非敏感学生摘要 |
+| Web 学期列表 | Web | `POST /component/queryxnxqdata`（404 回退 `/component/queryXnxq` / `/component/queryxnxqlist`） | 获取学年学期列表 |
+| Web 总课表 | Web | `POST /xszykb/queryxszykbzong` | 参数 `xn`、`xq`、`xnxq` |
+| Web 成绩查询 | Web | `POST /cjgl/grcjcx/grcjcx` | 当 `/app/cjgl/xscjList` 不可用时使用 |
+| Web 考场查询 | Web | `POST /kscxtj/queryXsksByxhList` | 参数 `pxn`、`pxq`、`pageNum`、`pageSize`（研究生附带 `ppylx=2`） |
+| Mobile 考场查询 | Mobile | `POST /incoSpringBoot/app/kscx/queryKsxxByXs` | JSON 请求体含 `xn`、`xq`、`type="json"` |
+
+### 6.2 培养方案、学分核对、校历、课程库与个人日程（`desktop-eas-advanced`）
+
+- **学分修读核对（Web）**：
+  - `POST /cjgl/cjzhtjcx/cjcx/getXs`（获取学籍 `xjid`）
+  - `POST /cjgl/cjzhtjcx/cjcx/queryfahHljdx`（404 回退 `/cjgl/cjzhtjcx/cjcx/queryfah`）
+  - `POST /cjgl/cjzhtjcx/cjcx/queryBxkqk?sf_request_type=ajax`（必修课修读情况）
+  - `POST /cjgl/cjzhtjcx/cjcx/queryXflbyq1?sf_request_type=ajax`（学分类别要求）
+  - `POST /cjgl/cjzhtjcx/cjcx/queryMkyq?sf_request_type=ajax`（模块要求）
+  - `POST /cjgl/cjzhtjcx/cjcx/queryFaKzkc?sf_request_type=ajax`（方案课组课程）
+- **培养方案（Web）**：`POST /faxq/query?sf_request_type=ajax`、`POST /Njpyfakc/queryList?sf_request_type=ajax`（本科）、`POST /Zdxpyfakz/queryKzTree?sf_request_type=ajax` & `POST /Zdxpyfakz/queryFaKzkc?sf_request_type=ajax`（研究生）
+- **校历、全校课程与抽签（Web）**：`POST /Xiaoli/queryMonthList`、`POST /kck/kcxxwh/queryKcxxwhList`、`POST /Xsxktz/queryRwxxcxList`、`POST /Xsxkcq/queryCqjgcxList`
+- **收藏与菜单（Web）**：`POST /component/queryShouCang`、`POST /user/mk`、`POST /component/shouCang`、`POST /component/qxshouCang`
+- **教务个人日程（Web）**：`POST /component/queryrclbdata`、`POST /component/queryrcxxlist`、`POST /component/rcxxAdd`、`POST /component/rcxxdel`
+- **实验中心 LIMS（Web）**：`POST /hitszlims/schedule/myScheduleInfo`、`POST /hitszlims/schedule/myScheduleInfoAjax`（客户端解析二维数组时**严禁访问第 `[14]` 列同班学生学号**）
+
+---
+
+## 7. 作业与课程文档平台（`desktop-homework`：Grader & GeniusTA）
+
+### 7.1 Grader（`https://grader.hitsz.edu.cn`）
+
+- **CAS 统一身份认证直连**：从 `GET /api/login/sso?next=/` 发起，手动跟踪同源/CAS（`https://ids.hit.edu.cn`）3xx 重定向与分域 Cookie，解析 `pwdEncryptSalt`、`execution`、`lt` 后按 AES/CBC 加密提交登录表单，回调 `/api/auth/callback` 提取 `sessionid` Cookie。
+- **鉴权头**：仅发送 `Cookie: sessionid=<value>`，强制 `Redirect.NEVER` 与同源校验。
+- **核心接口**：
+  - `GET /api/auth/current_user/`：校验会话并获取当前账号信息
+  - `GET /api/courses/?all=true`：获取全部课程
+  - `GET /api/assignments/?course=<courseId>`：获取指定课程作业列表
+  - `GET /api/submissions/`：获取提交与批改记录（兼容 `status` 整数 `0=未批改` / `1=已批改`）
+  - `POST /api/assignments/<assignmentId>/submissions/`：multipart 上传实验报告（含 `file`、`assignment`、可选 `comment`）
+  - 附件下载使用附件 `downloadUrl` 同源直下并做路径穿越校验
+
+### 7.2 GeniusTA（`https://geniusta.hitsz.edu.cn:10086`）
+
+- **登录与鉴权**：
+  - `POST /api/v1/auth/login`（JSON `username` + `password`）：返回会话 ID 与 `Set-Cookie`（`gta_prod_session_<id>=<value>`）
+  - 后续请求同时携带 `X-GeniusTA-Session: <id>` 与 `Cookie: gta_prod_session_<id>=<value>`
+  - `GET /api/v1/auth/me`：验证会话与当前账号
+- **课程、作业与提交**：
+  - `GET /api/v1/courses`：课程列表
+  - `GET /api/v1/courses/<courseId>/assignments`：课程作业（含 `section_schedules` / `submission_state`）
+  - `POST /api/v1/courses/<courseId>/assignments/<assignmentId>/submissions`：multipart 提交实验报告
+- **课程学习资料阅读器（PR #146）**：
+  - `GET /api/v1/courses/<courseId>/docs/reader-navigation`：文档树导航（无文档返回 404 视为导航为空）
+  - `GET /api/v1/courses/<courseId>/docs/published/<docId>`：获取已发布文档详情
+  - `GET /api/v1/courses/<courseId>/docs/search?q=<kw>&scope=published&offset=0`：课程文档关键词检索
+
+---
+
+## 8. 大学城图书馆智慧墙与静音舱（`desktop-campus` + `:campus-signer`）
+
+- **域名**：直连 `https://www.utszlib.edu.cn`；校外 aTrust 网关 `https://www-utszlib-edu-cn-s.hitsz.edu.cn`（需携带有效网关/门户 Cookie，且禁用自动重定向）。
+- **图书馆智慧墙**（请求 URL 由 `:campus-signer` `LibrarySmartWallSigner` 签名）：
+  - `GET /smart-wall_api/smart-walls/peoples`：全馆当前在馆人数（`model.curInNum`）与今日到馆人数（`model.todayInNum`）
+  - `GET /smart-wall_api/smart-walls/room-nums`：全馆座位已占用（`model.haveUse`）与可用统计（`model.useAble`）
+- **静音舱空闲时段**（请求 URL 由 `:campus-signer` `SilentPodSigner` 签名）：
+  - `GET /space-reservation-fg/x-space-reservation-api/web/spaces?selectedDate=YYYY-MM-DD&ruleIsNull=false&page=1&limit=1000`
+  - 只过滤 `spaceTypeId in {40, 41, 42}` 的静音舱，根据 `allowUseDurationList` 剔除 `disabledDurationList` 计算空闲时段；仅只读查询，不读取、创建或取消个人预约。
+
+---
+
+## 9. 学工与一站式办事大厅（`desktop-affairs`）
+
+| 系统 | 基础域名 | 鉴权特征 | 已验证接口路径 |
+| :--- | :--- | :--- | :--- |
+| **学工系统** | `https://xuegong.hitsz.edu.cn` | Cookie + `Referer: .../xs/mh`，`POST` JSON | `/center/getjbxx`、`/center/getXsdb`、`/center/gettsxx`、`/center/getwdsq`、`/xs/jxjsqls/getjxjls`、`/xs/rychsqls/getrychls`、`/zhxy-xgzs/xg_qjgl/qjglxs/getQjgljl` |
+| **深圳一站式服务大厅** | `https://i.hitsz.edu.cn` | Cookie + `Referer: .../service/a/index` | `GET /service/a/person/task/need?pageNo=1`、`GET /service/a/person/task/done?pageNo=1`、`GET /service/a/person/mytask?pageNo=1`、`POST /service/a/person/recommend`、`POST /service/a/service/center/list` |
+| **校本部网上办事大厅** | `https://fuwu.hit.edu.cn` | Cookie + 可选 `sign-key` 头，`GET` JSON | `/site/user/baseinfo`、`/site/session/list?status=&p=1`、`/site/task/list?task_type=1&query_type=1&p=1`、`/site/message/list?page=1&pageSize=10` |
+
+---
+
+## 10. 深圳综合信息门户（`desktop-portal`：`https://dxcdp.hitsz.edu.cn`）
+
+- **两段式鉴权**：先通过 CAS 取得票据 `t`，调用 `GET /portal-api/ssologin?t=<ticket>`（带 `Referer: https://dxcdp.hitsz.edu.cn/portal/`）换取 `token`；后续接口在请求头携带 `token: <token>`。
+- **门户与校园卡只读接口**：
+  - `GET /portal-api/system/getUserInfo`：当前用户信息
+  - `GET /portal-api/index/getBillSummaryBySno`：校园卡余额（`cardbalance` 为**分**）、状态与更新时间
+  - `GET /portal-api/index/getCountYkt`：昨日/本周/本月消费汇总
+  - `GET /portal-api/index/getBillDetailList?status=1&pageNum=1&pageSize=20`：分页消费流水（`tranamt` 为**分**）
+  - `GET /portal-api/info/<category>?pageNum=...&pageSize=...`：6 类官方资讯
+  - `GET /portal-api/index/getBookDetailList?pageNum=...&pageSize=...`：图书借阅
+  - `GET /portal-api/personal/myApply?status=0|1&pageNum=...&pageSize=...`：我的办事申请
+  - `GET /portal-api/index/getAppEntrances`、`GET /portal-api/index/getHotAppEntrances`：校内应用入口
+- **羽毛球场地预约（人工滑块校验后写操作）**：
+  - 查询：`GET /api/dspBdmResource/list`、`GET /api/system/getUserInfo`、`GET /api/dspApproveApplyBdm/getOptionalTime?bdmId=<id>`
+  - 滑块与提交：`GET /api/dspApproveApplyBdm/captcha`、`POST /api/dspApproveApplyBdm/captchaVerify`、`POST /api/dspApproveApplyBdm/saveBdmInfo`、`POST /api/dspApproveApplyBdm/confirmBdmInfo`
+
+---
+
+## 11. 大学城生活服务（`desktop-utsz-life`）
+
+- **大学城一卡通（`https://yktdt.utsz.edu.cn`）**：
+  - 请求头固定携带 `synjones-auth: bearer <access_token>` 与 `synAccessSource: wechat-mina`。
+  - `GET /berserker-base/user?synAccessSource=wechat-mina`：用户摘要
+  - `GET /berserker-app/ykt/tsm/queryCard?synAccessSource=wechat-mina`：校园卡余额（`db_balance` / `unsettle_amount` / `elec_accamt` 均为整数**分**）
+  - `GET /berserker-search/search/personal/turnover?...`：消费流水（`tranamt` / `cardBalance` 均为整数**分**）
+  - `GET /berserker-search/statistics/turnover/sum/user?...` & `/berserker-search/statistics/turnover/count?...`：月度每日消费与收支统计（浮点数**元**）
+  - `POST /charge/feeitem/getThirdData`：宿舍水电级联选项（`type=select`）与房间余额/用量/分摊查询（`type=IEC`）
+- **大学城体育中心（`https://yktwtt.utsz.edu.cn`）**：
+  - `GET /m/api/sport/project/list`：场馆运动项目列表
+  - `GET /m/api/sport/calendar/list?projectid=<id>`：可预约日期日历
+  - `GET /m/api/sport/slice/list?projectid=<id>&slicedate=YYYY-MM-DD&paytype=1&scene=1`：场地时段矩阵（`status == 200` 且库存 > 0 为可约，`status == 300` 为已占）
+  - `POST /m/api/sport/order/list`：我的场馆订单列表
+
+---
+
+## 12. 校园网、就业/资源与校内智能体
+
+- **深澜校园网（`desktop-campus-net`）**：
+  - 在线状态：`GET https://net.hitsz.edu.cn/cgi-bin/rad_user_info?callback=<cb>`（JSONP）
+  - `8800` 自助服务台（`https://net.hitsz.edu.cn:8800`，Cookie `PHPSESSID_8800` + `_csrf-8800`）：`GET /home` 解析在线设备与计费产品，`POST /home/delete?id=<onlineId>&user_mac=<mac>`（表单 `_csrf-8800`）下线设备；**客户端严禁抓取 `/users` 页面里的证件/住址信息**。
+- **就业网与学术讲座（`desktop-career`）**：
+  - 就业网（`https://job.hitsz.edu.cn`，白名单字段映射，忽略个人联系方式字段）：`POST /zhxy-szxszyfzpt/listZczphxx`（宣讲会）、`POST /zhxy-szxszyfzpt/listZpxx`（招聘）、`POST /zhxy-szxszyfzpt/listTzgg`（通知）
+  - 校区官网学术讲座：`GET https://www.hitsz.edu.cn/news/jzlt/list.htm`
+- **教师与课程资源（`desktop-resources`）**：
+  - 教师主页（`https://homepage.hit.edu.cn`）：`GET /hompage/findTeachersByName.do?userName=<kw>`、`POST /TeacherHome/teacherBody.do`
+  - 深圳雨课堂 Pro（`https://course.hitsz.edu.cn`）：`GET /mooc-api/v1/lms/get_classify_list/`、`POST /mooc-api/v1/lms/get_product_list/`、`GET /mooc-api/v1/lms/product/get_course_detail/`
+  - 正版软件（`https://zb.hit.edu.cn`）：`GET /soft`
+- **校内智能体平台（`desktop-hiagent`：`https://agent.hit.edu.cn`）**：
+  - 双重提交 CSRF 握手：`GET /` 获取 `_csrf` 与 `x-csrf-token` Cookie
+  - 登录与用户：`GET /api/auth/checkLogin`、`POST /api/auth/login`、`POST /api/iam?Action=GetSelfInfo&Version=2024-12-25`
+  - 广场与对话：`/api/app?Action=...&Version=2023-08-01`
+  - 火山 AI Gateway 短期 JWT：`POST /api/bypass/app/aigw/v1/token?provider=volc`

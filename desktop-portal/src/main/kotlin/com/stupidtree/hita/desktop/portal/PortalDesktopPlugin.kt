@@ -1,18 +1,17 @@
 package com.stupidtree.hita.desktop.portal
 
 import com.stupidtree.hita.api.ServiceKey
-import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 
-/** 桌面端「校园门户与生活」插件入口（`DESKTOP_API_VERSION = 2`）。 */
+/** 桌面端「校园门户与生活」插件入口（`DESKTOP_API_VERSION = 3`）。 */
 class PortalDesktopPlugin : DesktopPlugin {
 
     override val id: String = PLUGIN_ID
-    override val requiresApi: Int = DESKTOP_API_VERSION
+    override val requiresApi: Int = 3
     override val displayName: String = "校园门户与生活"
 
     @Volatile

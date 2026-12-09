@@ -15,11 +15,14 @@ import com.stupidtree.hita.desktop.ai.security.AiSecretRedactor
 import com.stupidtree.hita.desktop.ai.store.AiConfigStore
 import com.stupidtree.hita.desktop.ai.store.AiHistoryStore
 import com.stupidtree.hita.desktop.api.DesktopLogger
+import com.stupidtree.hita.desktop.kit.DesktopPluginScope
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 data class AiUiState(
@@ -45,12 +48,17 @@ class AiAssistantController(
     private val contextCollector: CampusContextCollector,
     private val chatClient: OpenAiChatClient = OpenAiChatClient(),
     private val logger: DesktopLogger,
-    private val executor: ExecutorService = defaultExecutor(),
+    private val executor: ExecutorService? = null,
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
 ) {
     private val stateLock = Any()
     private val listeners = CopyOnWriteArrayList<(AiUiState) -> Unit>()
     private val activeHandle = AtomicReference<AiRequestHandle?>(null)
+    private val scope: DesktopPluginScope? = if (executor == null) {
+        DesktopPluginScope(name = "desktop-ai", dispatcher = Dispatchers.IO, logger = logger)
+    } else {
+        null
+    }
 
     @Volatile
     private var closed = false
@@ -291,7 +299,8 @@ class AiAssistantController(
         closed = true
         activeHandle.getAndSet(null)?.cancel()
         listeners.clear()
-        executor.shutdownNow()
+        scope?.close()
+        executor?.let { runCatching { it.shutdownNow() } }
     }
 
     private fun executeCompletionAsync(
@@ -303,8 +312,14 @@ class AiAssistantController(
         activeHandle.getAndSet(handle)?.cancel()
 
         runCatching {
-            executor.execute {
+            val task = {
                 runCompletionTask(config, conversationHistory, assistantMessageId, handle)
+            }
+            if (executor != null) {
+                executor.execute(task)
+            } else {
+                scope?.launch { task() }
+                    ?: error("desktop-ai scope unavailable")
             }
         }.onFailure { err ->
             activeHandle.compareAndSet(handle, null)
@@ -340,6 +355,11 @@ class AiAssistantController(
 
             val finalText = fullText.ifBlank { accumulated.toString() }.ifBlank { "（模型未返回有效文本内容）" }
             finishAssistantSuccess(assistantMessageId, finalText)
+        } catch (e: CancellationException) {
+            if (!closed) {
+                finalizeStreamingMessages(bannerMessage = "已停止生成", bannerIsError = false)
+            }
+            throw e
         } catch (e: AiClientException) {
             if (e.kind == AiErrorKind.CANCELLED || handle.isCancelled || closed) {
                 if (!closed) {
@@ -348,12 +368,12 @@ class AiAssistantController(
                 return
             }
             val safeMessage = AiSecretRedactor.redact(e.message, config.credential)
-            logger.warn("AI completion failed (kind=${e.kind}, status=${e.statusCode}): $safeMessage")
+            SafeLog.warn(logger, "AI completion failed (kind=${e.kind}, status=${e.statusCode}): $safeMessage")
             finishAssistantWithError(assistantMessageId, safeMessage)
         } catch (t: Throwable) {
             if (handle.isCancelled || closed) return
             val safeMessage = AiSecretRedactor.redact(t.message ?: t.javaClass.simpleName, config.credential)
-            logger.error("Unexpected AI completion error: $safeMessage")
+            SafeLog.error(logger, "Unexpected AI completion error: $safeMessage")
             finishAssistantWithError(assistantMessageId, "请求异常：$safeMessage")
         } finally {
             activeHandle.compareAndSet(handle, null)
@@ -475,13 +495,5 @@ class AiAssistantController(
             "帮我规划今晚复习时间",
             "总结一下本周的课程与作业安排",
         )
-
-        private val threadCounter = AtomicInteger(1)
-
-        fun defaultExecutor(): ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "desktop-ai-worker-${threadCounter.getAndIncrement()}").apply {
-                isDaemon = true
-            }
-        }
     }
 }

@@ -150,6 +150,8 @@ class JarPluginLoader(
 
         private val EXPOSED_PREFIXES = listOf(
             "com.stupidtree.hita.desktop.api.",
+            "com.stupidtree.hita.desktop.uikit.",
+            "com.stupidtree.hita.desktop.kit.",
             "com.stupidtree.hita.api.",
             "com.google.gson.",
             "kotlin.",
@@ -163,6 +165,8 @@ class JarPluginLoader(
 
         private val FORBIDDEN_BUNDLED_PREFIXES = listOf(
             "com/stupidtree/hita/desktop/api/",
+            "com/stupidtree/hita/desktop/uikit/",
+            "com/stupidtree/hita/desktop/kit/",
             "com/stupidtree/hita/api/",
             "androidx/compose/",
             "org/jetbrains/compose/",
