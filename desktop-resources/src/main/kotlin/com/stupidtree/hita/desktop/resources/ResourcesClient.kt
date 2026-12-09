@@ -6,6 +6,7 @@ import com.stupidtree.hita.desktop.kit.JsonCompat
 import com.stupidtree.hita.desktop.kit.PluginHttpSupport
 import com.stupidtree.hita.desktop.kit.optArray
 import com.stupidtree.hita.desktop.kit.optInt
+import com.stupidtree.hita.desktop.kit.optIntOrNull
 import com.stupidtree.hita.desktop.kit.optLongOrNull
 import com.stupidtree.hita.desktop.kit.optObject
 import com.stupidtree.hita.desktop.kit.optString
@@ -14,6 +15,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
@@ -98,7 +100,43 @@ class ResourcesClient(
             )
         }.getOrDefault("")
 
-        return parseTeacherDetail(summary, pageHtml, bodyHtml)
+        val modifyDate = runCatching {
+            val json = sendPostForm(
+                url = "$base/TeacherHome/isTeacherUser.do",
+                form = mapOf("userid" to summary.id, "lang" to "zh"),
+                headers = mapOf(
+                    "Accept" to "application/json, text/javascript, */*; q=0.01",
+                    "X-Requested-With" to "XMLHttpRequest",
+                ),
+            )
+            JsonCompat.parseObject(json)?.optString("mDate")?.takeIf { !it.equals("null", ignoreCase = true) }
+        }.getOrNull()
+
+        val visitCount = runCatching {
+            val json = sendPostForm(
+                url = "$base/TeacherHome/queryUpdNum.do",
+                form = mapOf("userId" to summary.id, "lang" to "zh"),
+                headers = mapOf(
+                    "Accept" to "application/json, text/javascript, */*; q=0.01",
+                    "X-Requested-With" to "XMLHttpRequest",
+                ),
+            )
+            JsonCompat.parseObject(json)?.optObject("teacher")?.optIntOrNull("browse")
+        }.getOrNull()
+
+        val parsed = parseTeacherDetail(summary, pageHtml, bodyHtml)
+        val avatarBytes = extractTeacherAvatarPath(pageHtml)?.let { path ->
+            runCatching {
+                val resolved = resolveAllowedUrl(base, path)
+                sendGetBytes(resolved, maxBytes = MAX_AVATAR_BYTES)
+            }.getOrNull()
+        }
+
+        return parsed.copy(
+            modifyDate = modifyDate ?: parsed.modifyDate,
+            visitCount = visitCount ?: parsed.visitCount,
+            avatarBytes = avatarBytes,
+        )
     }
 
     fun fetchRainClassifies(): List<RainClassify> {
@@ -251,6 +289,16 @@ class ResourcesClient(
         return clean
     }
 
+    private fun resolveAllowedUrl(baseUrl: String, pathOrUrl: String): String {
+        val resolved = URI.create("$baseUrl/").resolve(pathOrUrl.trim())
+        val host = resolved.host?.lowercase().orEmpty()
+        val allowed = ALLOWED_HOSTS + extraAllowedHosts.map { it.lowercase() }
+        require(resolved.scheme in setOf("http", "https") && host in allowed) {
+            "禁止访问白名单之外的地址：$host"
+        }
+        return resolved.toString()
+    }
+
     private fun rainHeaders(): Map<String, String> = mapOf(
         "Accept" to "application/json, text/plain, */*",
         "university-id" to RAIN_UV_ID.toString(),
@@ -267,6 +315,24 @@ class ResourcesClient(
             .GET()
         headers.forEach { (k, v) -> builder.header(k, v) }
         return executeText(builder.build(), url)
+    }
+
+    private fun sendGetBytes(url: String, maxBytes: Int): ByteArray? {
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create(url))
+            .timeout(Duration.ofSeconds(8))
+            .header("Accept", "image/*,*/*;q=0.8")
+            .GET()
+            .build()
+        val response = try {
+            httpClient.send(request, HttpResponse.BodyHandlers.ofByteArray())
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("请求已取消", e)
+        }
+        if (response.statusCode() !in 200..299) return null
+        val bytes = response.body() ?: return null
+        return bytes.takeIf { it.isNotEmpty() && it.size <= maxBytes }
     }
 
     private fun sendPostJson(url: String, jsonBody: String, headers: Map<String, String>): String {
@@ -307,6 +373,7 @@ class ResourcesClient(
         const val RAIN_BASE_URL = "https://course.hitsz.edu.cn"
         const val SOFTWARE_BASE_URL = "https://zb.hit.edu.cn"
         private const val RAIN_UV_ID = 2734
+        private const val MAX_AVATAR_BYTES = 512 * 1024
 
         val SOFTWARE_CATEGORIES: List<Pair<Int?, String>> = listOf(
             null to "全部",
@@ -327,8 +394,6 @@ class ResourcesClient(
         )
 
         private val HONORIFIC_REGEX = Regex("""(老师|教师|teacher|先生|女士)$""", RegexOption.IGNORE_CASE)
-        private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
-        private val WHITESPACE_REGEX = Regex("""[ \t\r\n]+""")
 
         fun normalizeTeacherQueries(rawQuery: String): List<String> =
             rawQuery.split(',', '，', ';', '；')
@@ -340,54 +405,10 @@ class ResourcesClient(
             summary: TeacherSummary,
             pageHtml: String,
             bodyHtml: String,
-        ): TeacherDetail {
-            val contacts = Regex("""(?is)<ul[^>]*class="[^"]*cont[^"]*"[^>]*>(.*?)</ul>""")
-                .find(pageHtml)?.groupValues?.get(1)
-                ?.let { ul ->
-                    Regex("""(?is)<li[^>]*>(.*?)</li>""").findAll(ul)
-                        .map { stripHtml(it.groupValues[1]) }
-                        .filter { it.isNotBlank() }
-                        .toList()
-                }
-                .orEmpty()
+        ): TeacherDetail = ResourcesTeacherParser.parseTeacherDetail(summary, pageHtml, bodyHtml)
 
-            val sections = parseTeacherBodySections(bodyHtml)
-            return TeacherDetail(
-                summary = summary,
-                post = extractByClass(pageHtml, "user-post"),
-                label = extractByClass(pageHtml, "user-label"),
-                position = extractByClass(pageHtml, "user-position"),
-                describe = extractByClass(pageHtml, "user-describe"),
-                contacts = contacts,
-                sections = sections,
-            )
-        }
-
-        private fun extractByClass(html: String, cssClass: String): String? {
-            if (html.isBlank()) return null
-            val pattern = Regex("""(?is)<[a-z0-9]+[^>]*class="[^"]*\b${Regex.escape(cssClass)}\b[^"]*"[^>]*>(.*?)</[a-z0-9]+>""")
-            return pattern.find(html)?.groupValues?.get(1)?.let(::stripHtml)?.takeIf { it.isNotBlank() }
-        }
-
-        private fun parseTeacherBodySections(bodyHtml: String): List<TeacherSection> {
-            if (bodyHtml.isBlank()) return emptyList()
-            val tabPattern = Regex("""(?is)<li[^>]*data-class="([^"]*tab[^"]*)"[^>]*>(.*?)</li>""")
-            val results = mutableListOf<TeacherSection>()
-            for (match in tabPattern.findAll(bodyHtml)) {
-                val dataClass = match.groupValues[1].trim()
-                if (dataClass.equals("ptaben", ignoreCase = true) || dataClass.contains("En") && dataClass.contains("pTab", ignoreCase = true)) {
-                    continue
-                }
-                val tabTitle = stripHtml(match.groupValues[2]).ifBlank { dataClass }
-                val blockPattern = Regex("""(?is)<div[^>]*id="${Regex.escape(dataClass)}"[^>]*>(.*?)</div>""")
-                val rawBlock = blockPattern.find(bodyHtml)?.groupValues?.get(1).orEmpty()
-                val cleaned = stripHtml(rawBlock)
-                if (cleaned.isNotBlank()) {
-                    results += TeacherSection(title = tabTitle, content = cleaned)
-                }
-            }
-            return results
-        }
+        internal fun extractTeacherAvatarPath(pageHtml: String): String? =
+            ResourcesTeacherParser.extractTeacherAvatarPath(pageHtml)
 
         internal fun parseSoftwareCatalogHtml(html: String, categoryId: Int?): List<LicensedSoftwareItem> {
             val catLabel = SOFTWARE_CATEGORIES.firstOrNull { it.first == categoryId }?.second
@@ -429,18 +450,7 @@ class ResourcesClient(
             return versions.values.sortedBy { it.sort }
         }
 
-        internal fun stripHtml(raw: String): String =
-            raw.replace(Regex("""(?is)<(script|style)[^>]*>.*?</\1>"""), " ")
-                .replace(Regex("""(?i)<br\s*/?>|</p>|</tr>|</li>"""), "\n")
-                .replace(HTML_TAG_REGEX, " ")
-                .replace("&nbsp;", " ")
-                .replace("&amp;", "&")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .lines()
-                .map { it.replace(WHITESPACE_REGEX, " ").trim() }
-                .filter { it.isNotEmpty() }
-                .joinToString("\n")
+        internal fun stripHtml(raw: String): String = ResourcesTeacherParser.stripHtml(raw)
 
         private fun extractFirstRainTeacher(elem: JsonElement?): String? {
             if (elem == null || elem.isJsonNull) return null
