@@ -12,9 +12,11 @@ kotlin.sourceSets.main.kotlin.srcDir('src/desktop/kotlin')
 
 dependencies {
     compileOnly project(':core-api')
+    compileOnly project(':desktop-api')
     testImplementation project(':core-api')
-    implementation 'com.google.code.gson:gson:2.8.9'
-    testImplementation 'junit:junit:4.13.2'
+    testImplementation project(':desktop-api')
+    implementation libs.gson
+    testImplementation libs.junit
 }
 
 tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {

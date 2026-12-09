@@ -26,6 +26,8 @@ dependencies {
     implementation project(':core-api')
     implementation project(':desktop-api')
     implementation project(':desktop-host')
+    implementation project(':desktop-ui-kit')
+    implementation project(':desktop-plugin-kit')
     implementation project(':desktop-data')
     implementation project(':hitsz-eas-protocol')
     implementation project(':plugin-resolver')

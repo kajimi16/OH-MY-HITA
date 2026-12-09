@@ -12,8 +12,8 @@ import java.io.File
 class DesktopApiContractTest {
 
     @Test
-    fun desktopApiVersionIsTwoAndV1DefaultsStayCompatible() {
-        assertEquals(2, DESKTOP_API_VERSION)
+    fun desktopApiVersionIsThreeAndV1V2DefaultsStayCompatible() {
+        assertEquals(3, DESKTOP_API_VERSION)
 
         val v1Plugin = object : DesktopPlugin {
             override val id: String = "com.example.v1"

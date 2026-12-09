@@ -3,6 +3,7 @@ package com.stupidtree.hita.desktop.eas.hitsz
 import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -265,6 +266,64 @@ class HitszEasProtocolTest {
         assertEquals("王教授", math.teacher)
         assertEquals("T2-105", math.classroom)
         assertEquals(listOf(1, 3), math.weeks)
+    }
+
+    @Test
+    fun sanitizerSupportsGenericAndSessionScopedCookiesAndBlocksCrlf() {
+        val generic = HitszCookieSanitizer.parseAndValidate("Cookie: GVSESSION=test-lims-cookie", requireSessionKeys = false)
+        assertEquals("test-lims-cookie", generic["GVSESSION"])
+        assertEquals("GVSESSION=test-lims-cookie", HitszCookieSanitizer.toHeaderValue(generic, requireSessionKeys = false))
+
+        assertThrows(HitszEasException.InvalidCookie::class.java) {
+            HitszCookieSanitizer.parseAndValidate("GVSESSION=test-lims-cookie", requireSessionKeys = true)
+        }
+        assertThrows(HitszEasException.InvalidCookie::class.java) {
+            HitszCookieSanitizer.parseAndValidate("JSESSIONID=test-abc\r\nX-Injected: 1")
+        }
+        assertThrows(HitszEasException.InvalidCookie::class.java) {
+            HitszCookieSanitizer.validateMap(emptyMap(), requireSessionKeys = false)
+        }
+    }
+
+    @Test
+    fun policyAndWebLoginFactoryCoverDirectProxyAndLabHelpers() {
+        assertTrue(HitszEasPolicy.isAllowedHost("https://${HitszEasPolicy.DIRECT_HOST}/api", HitszEasPolicy.ALLOWED_EAS_HOSTS))
+        assertTrue(HitszEasPolicy.isAllowedLabUrl("https://${HitszEasPolicy.LAB_HOST}/hitszlims"))
+        assertFalse(HitszEasPolicy.isAllowedHost("https://user:pass@${HitszEasPolicy.DIRECT_HOST}/api", HitszEasPolicy.ALLOWED_EAS_HOSTS))
+        assertFalse(HitszEasPolicy.isAllowedHost("http://${HitszEasPolicy.DIRECT_HOST}/api", HitszEasPolicy.ALLOWED_EAS_HOSTS))
+        assertTrue(HitszEasPolicy.isAllowedEasUrl("http://127.0.0.1:8080/test", extraAllowedHosts = setOf("127.0.0.1")))
+
+        assertTrue(HitszEasPolicy.isLoginRedirectLocation("/webapp/login?next=/home"))
+        assertTrue(HitszEasPolicy.looksLikeLoginHtml("\uFEFF<script>location='/webapp/login'</script>"))
+        assertTrue(HitszEasPolicy.looksLikeLoginHtml("<html><input name=\"j_username\"/></html>"))
+        assertFalse(HitszEasPolicy.looksLikeLoginHtml("""{"code":200}"""))
+
+        val directReq = HitszWebLoginFactory.buildWebLoginRequest(HitszEasEndpointMode.DIRECT)
+        assertEquals(HitszEasPolicy.CAS_DIRECT_LOGIN_URL, directReq.entryUrl)
+        assertEquals(setOf(HitszEasPolicy.DIRECT_HOST), directReq.targetHosts)
+        assertTrue(directReq.allowHttpTargetLanding)
+        assertTrue(HitszWebLoginFactory.hasWebSession(HitszEasEndpointMode.DIRECT, mapOf("JSESSIONID" to "test-1")))
+
+        val proxyReq = HitszWebLoginFactory.buildWebLoginRequest(HitszEasEndpointMode.PROXY)
+        assertEquals(HitszEasPolicy.PROXY_LOGIN_URL, proxyReq.entryUrl)
+        assertFalse(HitszWebLoginFactory.hasWebSession(HitszEasEndpointMode.PROXY, mapOf("JSESSIONID" to "test-1")))
+        assertTrue(HitszWebLoginFactory.hasWebSession(HitszEasEndpointMode.PROXY, mapOf("SESSION" to "test-1")))
+
+        val labReq = HitszWebLoginFactory.buildLabWebLoginRequest()
+        assertEquals(HitszEasPolicy.LAB_LOGIN_URL, labReq.entryUrl)
+
+        assertEquals(
+            "http://127.0.0.1:18080",
+            HitszWebLoginFactory.resolveWebPopupBaseUrl(HitszEasEndpointMode.DIRECT, "http://127.0.0.1:18080/main"),
+        )
+        assertEquals(
+            HitszEasPolicy.PROXY_BASE_URL,
+            HitszWebLoginFactory.resolveWebPopupBaseUrl(HitszEasEndpointMode.PROXY, "https://${HitszEasPolicy.PROXY_HOST}/main"),
+        )
+        assertEquals(
+            listOf(HitszEasPolicy.DIRECT_BASE_URL, HitszEasPolicy.PROXY_BASE_URL),
+            HitszWebLoginFactory.buildCookieBaseUrlCandidates(mapOf("JSESSIONID" to "test-1"), HitszEasEndpointMode.DIRECT),
+        )
     }
 
     private fun sendResponse(

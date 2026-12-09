@@ -44,8 +44,19 @@ object HitszWireFormat {
 
     fun looksLikeLoginHtml(body: String): Boolean {
         val normalized = body.removePrefix("\uFEFF").trimStart().lowercase()
-        return (normalized.startsWith("<!doctype") || normalized.startsWith("<html")) &&
-            listOf("authserver", "caslogin", "trust.hitsz.edu.cn", "统一身份认证", "login").any(normalized::contains)
+        if (normalized.isEmpty()) return false
+        val startsHtml = normalized.startsWith("<!doctype") ||
+            normalized.startsWith("<html") ||
+            normalized.startsWith("<script")
+        return startsHtml && listOf(
+            "authserver",
+            "caslogin",
+            "trust.hitsz.edu.cn",
+            "/webapp/login",
+            "name=\"j_username\"",
+            "统一身份认证",
+            "login",
+        ).any(normalized::contains)
     }
 
     fun parseTerms(rawBody: String, sortForDesktop: Boolean = true): List<HitszWireTerm>? {

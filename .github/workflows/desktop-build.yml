@@ -11,6 +11,10 @@ on:
       - 'core-domain/**'
       - 'core-api/**'
       - 'desktop-api/**'
+      - 'desktop-ui-kit/**'
+      - 'desktop-plugin-kit/**'
+      - 'gradle/libs.versions.toml'
+      - 'gradle/desktop-plugin-conventions.gradle'
       - 'gradle/desktop-sdk-publish.gradle'
       - 'scripts/verify_desktop_sdk.py'
       - 'templates/desktop-plugin/**'
@@ -20,7 +24,11 @@ on:
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
       - 'hitsz-eas-protocol/**'
+      - 'campus-signer/**'
       - 'desktop-eas-hitsz/**'
+      - 'desktop-homework/**'
+      - 'desktop-score/**'
+      - 'desktop-ai/**'
       - 'desktop-campus/**'
       - 'desktop-resources/**'
       - 'desktop-career/**'
@@ -42,6 +50,10 @@ on:
       - 'core-domain/**'
       - 'core-api/**'
       - 'desktop-api/**'
+      - 'desktop-ui-kit/**'
+      - 'desktop-plugin-kit/**'
+      - 'gradle/libs.versions.toml'
+      - 'gradle/desktop-plugin-conventions.gradle'
       - 'gradle/desktop-sdk-publish.gradle'
       - 'scripts/verify_desktop_sdk.py'
       - 'templates/desktop-plugin/**'
@@ -51,7 +63,11 @@ on:
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
       - 'hitsz-eas-protocol/**'
+      - 'campus-signer/**'
       - 'desktop-eas-hitsz/**'
+      - 'desktop-homework/**'
+      - 'desktop-score/**'
+      - 'desktop-ai/**'
       - 'desktop-campus/**'
       - 'desktop-resources/**'
       - 'desktop-career/**'
@@ -98,28 +114,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y xvfb fakeroot binutils
 
-      - name: Run pure-JVM and desktop unit tests
-        run: >
-          ./gradlew --parallel --build-cache
-          :core-domain:test :core-api:test
-          :desktop-api:test :desktop-host:test :desktop-data:test :desktop-app:test
-          :plugin-resolver:test :desktop-focus-timer:test
-          :hitsz-eas-protocol:test :desktop-eas-hitsz:test :desktop-campus:test
-          :desktop-resources:test :desktop-career:test :desktop-campus-net:test
-          :desktop-portal:test :desktop-eas-advanced:test
-          :desktop-affairs:test :desktop-hiagent:test :desktop-utsz-life:test
+      - name: Run desktop boundary check and all pure-JVM unit tests
+        run: ./gradlew --parallel --build-cache :verifyDesktopPluginBoundary :testAllDesktop
 
       - name: Run Xvfb desktop smoke regression
         run: >
           xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24"
           ./gradlew :desktop-app:smoke -PdesktopScreenshot=desktop-app/build/smoke/default.png
-          :desktop-app:smokePlugins :desktop-app:smokeFocusTimer :desktop-app:smokeTimetable
+          :desktop-app:smokePlugins :desktop-app:smokePluginPanel :desktop-app:smokeFocusTimer :desktop-app:smokeTimetable
 
       - name: Verify smoke screenshots exist and are non-empty
         run: |
           for img in \
             desktop-app/build/smoke/default.png \
             desktop-app/build/smoke/plugins-installed.png \
+            desktop-app/build/smoke/sample-panel.png \
             desktop-app/build/smoke/focus-timer-installed.png \
             desktop-app/build/smoke/focus-timer-uninstalled.png \
             desktop-app/build/smoke/plugins-uninstalled.png \
@@ -135,10 +144,12 @@ jobs:
 
       - name: Smoke official plugins in the packaged Linux runtime
         run: |
-          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar :desktop-portal:jar :desktop-eas-advanced:jar :desktop-affairs:jar :desktop-hiagent:jar :desktop-utsz-life:jar
+          ./gradlew --build-cache :desktop-app:createDistributable :jarAllDesktopPlugins
           xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" \
             python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
               desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar \
+              desktop-homework/build/libs/desktop-homework.jar desktop-score/build/libs/desktop-score.jar \
+              desktop-ai/build/libs/desktop-ai.jar \
               desktop-resources/build/libs/desktop-resources.jar desktop-career/build/libs/desktop-career.jar \
               desktop-campus-net/build/libs/desktop-campus-net.jar desktop-portal/build/libs/desktop-portal.jar \
               desktop-eas-advanced/build/libs/desktop-eas-advanced.jar desktop-affairs/build/libs/desktop-affairs.jar \
@@ -191,14 +202,10 @@ jobs:
             Write-Host "Defender exclusion skipped: $_"
           }
 
-      - name: Run Windows-sensitive desktop unit tests
+      - name: Run Windows desktop boundary check and unit tests
         shell: pwsh
         run: |
-          .\gradlew.bat --parallel --build-cache `
-            :desktop-data:test :desktop-host:test :desktop-app:test `
-            :desktop-resources:test :desktop-career:test :desktop-campus-net:test `
-            :desktop-portal:test :desktop-eas-advanced:test `
-            :desktop-affairs:test :desktop-hiagent:test :desktop-utsz-life:test
+          .\gradlew.bat --parallel --build-cache :verifyDesktopPluginBoundary :testAllDesktop
 
       - name: Package Windows MSI and portable archive
         shell: pwsh
@@ -214,9 +221,11 @@ jobs:
       - name: Smoke official plugins in the packaged Windows runtime
         shell: pwsh
         run: |
-          .\gradlew.bat --build-cache :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar :desktop-portal:jar :desktop-eas-advanced:jar :desktop-affairs:jar :desktop-hiagent:jar :desktop-utsz-life:jar
+          .\gradlew.bat --build-cache :jarAllDesktopPlugins
           python -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app `
             desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar `
+            desktop-homework/build/libs/desktop-homework.jar desktop-score/build/libs/desktop-score.jar `
+            desktop-ai/build/libs/desktop-ai.jar `
             desktop-resources/build/libs/desktop-resources.jar desktop-career/build/libs/desktop-career.jar `
             desktop-campus-net/build/libs/desktop-campus-net.jar desktop-portal/build/libs/desktop-portal.jar `
             desktop-eas-advanced/build/libs/desktop-eas-advanced.jar desktop-affairs/build/libs/desktop-affairs.jar `
@@ -265,8 +274,8 @@ jobs:
 
       - name: Run macOS desktop tests and startup smoke checks
         run: |
-          ./gradlew --build-cache :desktop-data:test :desktop-host:test :desktop-app:test
-          ./gradlew :desktop-app:smoke :desktop-app:smokeTimetable
+          ./gradlew --build-cache :verifyDesktopPluginBoundary :testAllDesktop
+          ./gradlew :desktop-app:smoke :desktop-app:smokePlugins :desktop-app:smokePluginPanel :desktop-app:smokeFocusTimer :desktop-app:smokeTimetable
 
       - name: Package and verify macOS DMG
         env:
@@ -285,9 +294,11 @@ jobs:
 
       - name: Smoke official plugins in the packaged macOS runtime
         run: |
-          ./gradlew --build-cache :desktop-app:createDistributable :desktop-campus:jar :desktop-eas-hitsz:jar :desktop-resources:jar :desktop-career:jar :desktop-campus-net:jar :desktop-portal:jar :desktop-eas-advanced:jar :desktop-affairs:jar :desktop-hiagent:jar :desktop-utsz-life:jar
+          ./gradlew --build-cache :desktop-app:createDistributable :jarAllDesktopPlugins
           python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
             desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar \
+            desktop-homework/build/libs/desktop-homework.jar desktop-score/build/libs/desktop-score.jar \
+            desktop-ai/build/libs/desktop-ai.jar \
             desktop-resources/build/libs/desktop-resources.jar desktop-career/build/libs/desktop-career.jar \
             desktop-campus-net/build/libs/desktop-campus-net.jar desktop-portal/build/libs/desktop-portal.jar \
             desktop-eas-advanced/build/libs/desktop-eas-advanced.jar desktop-affairs/build/libs/desktop-affairs.jar \

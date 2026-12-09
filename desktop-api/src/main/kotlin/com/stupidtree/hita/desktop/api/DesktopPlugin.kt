@@ -7,10 +7,13 @@ package com.stupidtree.hita.desktop.api
  * - v2：新增交互式 Compose UI 面板（[DesktopPanelRegistry]）、今日日程 / DDL 贡献点
  *   （[DesktopAgendaRegistry]）以及宿主课表导入服务（[DesktopTimetableImporter]）；
  *   完全向后兼容 `requiresApi = 1` 的旧桌面插件。
+ * - v3：宿主提供共享 UI 组件库（`:desktop-ui-kit`，`com.stupidtree.hita.desktop.uikit.*`）
+ *   与插件基础设施库（`:desktop-plugin-kit`，`com.stupidtree.hita.desktop.kit.*`）；
+ *   完全向后兼容 `requiresApi = 1` 与 `requiresApi = 2` 的桌面插件。
  *
  * 破坏公开契约或引入新能力基线时递增，与 Android 的 `HITA_API_VERSION` 独立。
  */
-const val DESKTOP_API_VERSION = 2
+const val DESKTOP_API_VERSION = 3
 
 /**
  * 一个纯 JVM 桌面插件。

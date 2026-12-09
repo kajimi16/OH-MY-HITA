@@ -1,0 +1,33 @@
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.compose'
+    id 'org.jetbrains.compose' version '1.12.2'
+}
+
+// 桌面插件公共 UI 组件库：纯 JVM Compose Material 1.x，运行时由桌面宿主提供。
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    compileOnly compose.desktop.currentOs
+    compileOnly libs.compose.desktop.foundation
+    compileOnly libs.compose.desktop.material
+    compileOnly libs.compose.desktop.ui
+    compileOnly libs.compose.desktop.runtime
+
+    testImplementation compose.desktop.currentOs
+    testImplementation libs.compose.desktop.foundation
+    testImplementation libs.compose.desktop.material
+    testImplementation libs.compose.desktop.ui
+    testImplementation libs.junit
+}
+
+tasks.withType(Test).configureEach {
+    jvmArgs '-Dskiko.renderApi=SOFTWARE'
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
+}
