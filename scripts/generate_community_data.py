@@ -25,7 +25,7 @@ DEFAULT_OUTPUT = os.path.join("portal", "public", "data", "community-data.json")
 DEFAULT_PLUGINS_OUTPUT = os.path.join("portal", "public", "data", "plugins-data.json")
 MIRROR_LATEST_URL = "https://ani2-ext.kajimi.cc/hita/releases/oh-my-hita-latest.apk"
 DEFAULT_HOST_API_VERSION = 15
-DEFAULT_DESKTOP_API_VERSION = 2
+DEFAULT_DESKTOP_API_VERSION = 3
 VALID_TRUST_TIERS = ("official", "verified", "community")
 OFFICIAL_REPO_PREFIXES = (
     "https://github.com/oh-my-hita/",

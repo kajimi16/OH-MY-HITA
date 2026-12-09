@@ -20,7 +20,7 @@ class PortalCatalogTest(unittest.TestCase):
         self.assertGreater(catalog["summary"]["t1Count"], 0)
         self.assertGreater(catalog["summary"]["t2Count"], 0)
         self.assertGreater(catalog["summary"]["presetCount"], 0)
-        self.assertEqual(catalog["summary"]["desktopApiVersion"], 2)
+        self.assertEqual(catalog["summary"]["desktopApiVersion"], 3)
         self.assertIn("sample", [item["source"] for item in catalog["extraPlugins"]])
         self.assertTrue(all(item["platform"] == "android" for item in catalog["t2Plugins"]))
         self.assertTrue(all(item["trustTier"] == "official" for item in catalog["t1Plugins"]))
@@ -30,7 +30,7 @@ class PortalCatalogTest(unittest.TestCase):
         )
 
     def test_detect_desktop_api_version_reads_kotlin_source_and_falls_back(self):
-        self.assertEqual(detect_desktop_api_version(), 2)
+        self.assertEqual(detect_desktop_api_version(), 3)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.assertEqual(detect_desktop_api_version(root), DEFAULT_DESKTOP_API_VERSION)
@@ -106,7 +106,11 @@ class PortalCatalogTest(unittest.TestCase):
         self.assertEqual(summary["desktopCount"], 3)
         self.assertEqual(summary["desktopRegistryCount"], 2)
         self.assertEqual(summary["desktopSampleCount"], 1)
-        self.assertEqual(summary["desktopApiVersion"], 2)
+        self.assertEqual(summary["desktopApiVersion"], 3)
+        self.assertEqual(
+            normalize_registry_snapshot(index, desktop_api_version=2)["summary"]["desktopApiVersion"],
+            2,
+        )
         self.assertEqual(summary["presetCount"], 1)
         self.assertIn("oh-my-hita-next", summary["presetNames"])
         self.assertEqual(summary["trustCounts"], {"official": 3, "verified": 1, "community": 1})
