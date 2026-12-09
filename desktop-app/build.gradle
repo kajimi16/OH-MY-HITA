@@ -43,6 +43,10 @@ tasks.withType(Test).configureEach {
     systemProperty 'samplePluginJar',
         rootProject.project(':sample-desktop-plugin')
             .layout.buildDirectory.file('libs/sample-desktop-plugin.jar').get().asFile.absolutePath
+    testLogging {
+        events 'failed'
+        exceptionFormat 'full'
+    }
 }
 
 def buildInfoDir = layout.buildDirectory.dir('generated/desktop-build-info')

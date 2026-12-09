@@ -20,6 +20,7 @@ internal data class DesktopSmokeArgs(
     val screenshotPath: String?,
     val screenshotEmptyPath: String?,
     val installJar: File?,
+    val verifyJars: List<File>,
     val importIcs: File?,
     val uninstallSmoke: Boolean,
     val tabArg: String?,
@@ -35,6 +36,7 @@ internal fun parseDesktopSmokeArgs(args: Array<String>): DesktopSmokeArgs = Desk
     screenshotPath = argValue(args, "--screenshot"),
     screenshotEmptyPath = argValue(args, "--screenshot-empty"),
     installJar = argValue(args, "--install-jar")?.let(::File),
+    verifyJars = argList(args, "--verify-jars").map(::File),
     importIcs = argValue(args, "--import-ics")?.let(::File),
     uninstallSmoke = "--uninstall-smoke" in args,
     tabArg = argValue(args, "--tab"),
@@ -97,7 +99,9 @@ internal suspend fun runCloseAfterWatcher(
 
 internal suspend fun runDesktopWindowSmoke(
     host: DesktopPluginHost,
+    pluginsDir: File,
     installJar: File?,
+    verifyJars: List<File> = emptyList(),
     importIcs: File?,
     databaseFile: File,
     timetableState: MutableState<TimetableBundle>,
@@ -107,7 +111,8 @@ internal suspend fun runDesktopWindowSmoke(
     uninstallSmoke: Boolean,
     performShutdown: () -> Unit,
 ) {
-    delay(2500)
+    val batchOnly = verifyJars.isNotEmpty() && screenshotPath == null && screenshotEmptyPath == null
+    delay(if (batchOnly) 800 else 2500)
     val frame = java.awt.Window.getWindows().filterIsInstance<java.awt.Frame>().firstOrNull()
     if (frame == null) {
         println("SMOKE_FAIL no AWT frame")
@@ -199,6 +204,33 @@ internal suspend fun runDesktopWindowSmoke(
                 failure = true
             }
             screenshotEmptyPath?.let { captureScreenshot(frame, it) }
+        }
+    }
+
+    if (verifyJars.isNotEmpty()) {
+        for (jar in verifyJars) {
+            val outcome = runCatching {
+                val installed = installLocalJar(host, pluginsDir, jar)
+                val id = installed.id
+                pluginRevision.value++
+                val isLoaded = host.isInstalled(id)
+                val removed = host.uninstall(id)
+                pluginRevision.value++
+                val remaining = host.installedInfo()
+                val remainingPanels = host.panelEntries().count { it.pluginId == id }
+                val remainingAgenda = host.agendaItems().count { it.pluginId == id }
+                check(isLoaded && removed && remaining.isEmpty() && !host.isInstalled(id) &&
+                    remainingPanels == 0 && remainingAgenda == 0) {
+                    "lifecycle mismatch for $id (loaded=$isLoaded removed=$removed remaining=${remaining.size})"
+                }
+                id
+            }
+            outcome.onSuccess { id ->
+                println("SMOKE_VERIFY_JAR_OK id=$id jar=${jar.name}")
+            }.onFailure { err ->
+                println("SMOKE_FAIL verify ${jar.name}: ${err.message ?: err.javaClass.simpleName}")
+                failure = true
+            }
         }
     }
 
@@ -296,6 +328,18 @@ internal fun runSmokeMarket(
 private fun argValue(args: Array<String>, name: String): String? {
     val index = args.indexOf(name)
     return if (index >= 0) args.getOrNull(index + 1) else null
+}
+
+private fun argList(args: Array<String>, name: String): List<String> {
+    val index = args.indexOf(name)
+    if (index < 0) return emptyList()
+    val out = mutableListOf<String>()
+    for (i in (index + 1) until args.size) {
+        val item = args[i]
+        if (item.startsWith("--")) break
+        out += item
+    }
+    return out
 }
 
 private fun captureScreenshot(frame: java.awt.Frame, path: String) {

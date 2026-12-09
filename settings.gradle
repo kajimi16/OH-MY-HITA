@@ -13,13 +13,21 @@ include ':plugin-apk-sample',':plugin-ui-sample'
 include ':legacy-hitalite'
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+    def isCi = System.getenv("CI")?.equalsIgnoreCase("true") == true
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        maven { url = uri("https://maven.aliyun.com/repository/central") }
-        maven { url = uri("https://maven.aliyun.com/repository/public") }
-        maven { url = uri("https://jitpack.io") }
-        maven { url = uri("https://mirrors.tencent.com/nexus/repository/maven-public/") }
-        maven { url = uri("https://repo.grails.org/grails/core") }
+        if (isCi) {
+            google()
+            mavenCentral()
+            maven { url = uri("https://jitpack.io") }
+            maven { url = uri("https://repo.grails.org/grails/core") }
+        } else {
+            maven { url = uri("https://maven.aliyun.com/repository/google") }
+            maven { url = uri("https://maven.aliyun.com/repository/central") }
+            maven { url = uri("https://maven.aliyun.com/repository/public") }
+            maven { url = uri("https://jitpack.io") }
+            maven { url = uri("https://mirrors.tencent.com/nexus/repository/maven-public/") }
+            maven { url = uri("https://repo.grails.org/grails/core") }
+        }
     }
 }
 

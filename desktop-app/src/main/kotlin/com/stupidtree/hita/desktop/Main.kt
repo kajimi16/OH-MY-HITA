@@ -64,6 +64,7 @@ fun main(args: Array<String>) {
     val screenshotPath = smokeArgs.screenshotPath
     val screenshotEmptyPath = smokeArgs.screenshotEmptyPath
     val installJar = smokeArgs.installJar
+    val verifyJars = smokeArgs.verifyJars
     val importIcs = smokeArgs.importIcs
     val uninstallSmoke = smokeArgs.uninstallSmoke
     val tabArg = smokeArgs.tabArg
@@ -872,7 +873,9 @@ fun main(args: Array<String>) {
             LaunchedEffect(Unit) {
                 runDesktopWindowSmoke(
                     host = host,
+                    pluginsDir = pluginsDir,
                     installJar = installJar,
+                    verifyJars = verifyJars,
                     importIcs = importIcs,
                     databaseFile = databaseFile,
                     timetableState = timetableState,

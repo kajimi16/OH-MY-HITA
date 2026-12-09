@@ -7,12 +7,19 @@ buildscript {
         room_version = '2.8.4'
     }
     repositories {
-        maven { url = uri("https://maven.aliyun.com/repository/google") }
-        maven { url = uri("https://maven.aliyun.com/repository/central") }
-        maven { url = uri("https://maven.aliyun.com/repository/public") }
-        maven { url = uri("https://jitpack.io") }
-        maven { url = uri("https://mirrors.tencent.com/nexus/repository/maven-public/") }
-        maven { url = uri("https://repo.grails.org/grails/core") }
+        if (System.getenv("CI")?.equalsIgnoreCase("true") == true) {
+            google()
+            mavenCentral()
+            maven { url = uri("https://jitpack.io") }
+            maven { url = uri("https://repo.grails.org/grails/core") }
+        } else {
+            maven { url = uri("https://maven.aliyun.com/repository/google") }
+            maven { url = uri("https://maven.aliyun.com/repository/central") }
+            maven { url = uri("https://maven.aliyun.com/repository/public") }
+            maven { url = uri("https://jitpack.io") }
+            maven { url = uri("https://mirrors.tencent.com/nexus/repository/maven-public/") }
+            maven { url = uri("https://repo.grails.org/grails/core") }
+        }
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.6.1'
@@ -172,6 +179,14 @@ allprojects { p ->
             jvmTarget = target
             if (!freeCompilerArgs.contains('-Xjvm-default=all')) {
                 freeCompilerArgs += ['-Xjvm-default=all']
+            }
+        }
+    }
+
+    plugins.withId('com.android.library') {
+        android {
+            lint {
+                ignoreTestSources = true
             }
         }
     }

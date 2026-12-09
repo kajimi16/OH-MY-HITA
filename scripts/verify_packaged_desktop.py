@@ -42,14 +42,17 @@ def require_modules(release):
     print(f"Packaged runtime modules verified: {', '.join(sorted(required))}", flush=True)
 
 
-def smoke(launcher, jar):
-    with ZipFile(jar) as archive:
-        manifest = json.loads(archive.read("META-INF/plugin.json"))
-    plugin_id = manifest["id"]
-    if jar.name == "desktop-campus.jar" and (
-        plugin_id != CAMPUS_ID or manifest.get("provides") != ["hita.desktop.campus"]
-    ):
-        raise RuntimeError(f"{jar.name}: missing canonical campus provides declaration")
+def smoke_batch(launcher, jars):
+    plugin_ids = []
+    for jar in jars:
+        with ZipFile(jar) as archive:
+            manifest = json.loads(archive.read("META-INF/plugin.json"))
+        plugin_id = manifest["id"]
+        if jar.name == "desktop-campus.jar" and (
+            plugin_id != CAMPUS_ID or manifest.get("provides") != ["hita.desktop.campus"]
+        ):
+            raise RuntimeError(f"{jar.name}: missing canonical campus provides declaration")
+        plugin_ids.append(plugin_id)
 
     # The desktop host honors XDG_DATA_HOME on all three platforms.
     with tempfile.TemporaryDirectory(prefix="hita-packaged-smoke-") as home:
@@ -59,29 +62,37 @@ def smoke(launcher, jar):
         env.pop("_JAVA_OPTIONS", None)
         data = Path(home) / "oh-my-hita"
         log_path = data / "logs" / "desktop.log"
-        args = [str(launcher), "--smoke", "--install-jar", str(jar), "--uninstall-smoke"]
-        result = subprocess.run(args, env=env, capture_output=True, timeout=90)
+        args = [str(launcher), "--smoke", "--verify-jars", *(str(jar) for jar in jars)]
+        result = subprocess.run(args, env=env, capture_output=True, timeout=180)
         stdout = result.stdout.decode("utf-8", errors="replace")
         stderr = result.stderr.decode("utf-8", errors="replace")
         log = log_path.read_text(encoding="utf-8") if log_path.is_file() else ""
-        installed = f"desktop plugin installed: {plugin_id}"
-        uninstalled = f"desktop plugin uninstalled: {plugin_id}"
         record_file = data / "plugins" / "installed.json"
         if (
             result.returncode != 0
-            or installed not in log
-            or log.find(uninstalled) < log.find(installed)
+            or "SMOKE_FAIL" in stdout
+            or "SMOKE_OK" not in stdout
             or not record_file.is_file()
             or json.loads(record_file.read_text(encoding="utf-8")) != []
-            or "SMOKE_FAIL" in stdout
         ):
             raise RuntimeError(
-                f"{plugin_id}: packaged smoke failed (exit={result.returncode})\n"
+                f"packaged batch smoke failed (exit={result.returncode})\n"
                 f"{stdout}\n{stderr}\n{log}"
             )
+        for plugin_id in plugin_ids:
+            installed = f"desktop plugin installed: {plugin_id}"
+            uninstalled = f"desktop plugin uninstalled: {plugin_id}"
+            pos_in = log.find(installed)
+            pos_out = log.find(uninstalled, max(0, pos_in))
+            if pos_in < 0 or pos_out < pos_in:
+                raise RuntimeError(
+                    f"{plugin_id}: missing install/uninstall log in packaged smoke\n"
+                    f"{stdout}\n{stderr}\n{log}"
+                )
         if stdout:
             print(stdout, end="", flush=True)
-        print(f"Packaged plugin install and uninstall verified: {plugin_id}", flush=True)
+        for plugin_id in plugin_ids:
+            print(f"Packaged plugin install and uninstall verified: {plugin_id}", flush=True)
 
 
 def main():
@@ -91,8 +102,7 @@ def main():
     args = parser.parse_args()
     launcher, release = packaged_paths(args.app_dir.resolve())
     require_modules(release)
-    for jar in args.jars:
-        smoke(launcher, jar.resolve())
+    smoke_batch(launcher, [jar.resolve() for jar in args.jars])
 
 
 if __name__ == "__main__":

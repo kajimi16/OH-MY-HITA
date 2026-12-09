@@ -1,8 +1,9 @@
 name: Desktop build
 
 # 桌面端纯 JVM 独立流水线：无需 Android SDK 与仓库 Secrets（外部 Fork PR 亦可直接跑绿）。
-# - Ubuntu Runner：执行核心与桌面单元测试、Xvfb 图形 Smoke 回归截图、打 .deb 与 .AppImage 包。
-# - Windows Runner：执行纯 JVM 单测、打 .msi 安装包与便携版 .zip 压缩包。
+# - PR 默认跑快速门禁（Ubuntu SDK/单测/Xvfb Smoke、Windows 单测、macOS arm64 单测/Smoke），
+#   仅在 master push、workflow_dispatch、带 build-desktop 标签或修改打包/工作流文件时
+#   执行全平台安装包构建（.deb/.AppImage/.msi/portable.zip/arm64+x64 .dmg）与打包运行时插件冒烟。
 
 on:
   pull_request:
@@ -10,36 +11,17 @@ on:
     paths:
       - 'core-domain/**'
       - 'core-api/**'
-      - 'desktop-api/**'
-      - 'desktop-ui-kit/**'
-      - 'desktop-plugin-kit/**'
+      - 'desktop-*/**'
       - 'gradle/libs.versions.toml'
       - 'gradle/desktop-plugin-conventions.gradle'
       - 'gradle/desktop-sdk-publish.gradle'
       - 'scripts/verify_desktop_sdk.py'
+      - 'scripts/verify_packaged_desktop.py'
       - 'templates/desktop-plugin/**'
-      - 'desktop-host/**'
-      - 'desktop-data/**'
-      - 'desktop-app/**'
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
       - 'hitsz-eas-protocol/**'
       - 'campus-signer/**'
-      - 'desktop-eas-hitsz/**'
-      - 'desktop-homework/**'
-      - 'desktop-score/**'
-      - 'desktop-ai/**'
-      - 'desktop-campus/**'
-      - 'desktop-resources/**'
-      - 'desktop-career/**'
-      - 'desktop-campus-net/**'
-      - 'desktop-portal/**'
-      - 'desktop-eas-advanced/**'
-      - 'desktop-affairs/**'
-      - 'desktop-hiagent/**'
-      - 'desktop-utsz-life/**'
-      - 'scripts/verify_packaged_desktop.py'
-      - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
       - 'build.gradle'
@@ -49,36 +31,17 @@ on:
     paths:
       - 'core-domain/**'
       - 'core-api/**'
-      - 'desktop-api/**'
-      - 'desktop-ui-kit/**'
-      - 'desktop-plugin-kit/**'
+      - 'desktop-*/**'
       - 'gradle/libs.versions.toml'
       - 'gradle/desktop-plugin-conventions.gradle'
       - 'gradle/desktop-sdk-publish.gradle'
       - 'scripts/verify_desktop_sdk.py'
+      - 'scripts/verify_packaged_desktop.py'
       - 'templates/desktop-plugin/**'
-      - 'desktop-host/**'
-      - 'desktop-data/**'
-      - 'desktop-app/**'
       - 'plugin-resolver/**'
       - 'sample-desktop-plugin/**'
       - 'hitsz-eas-protocol/**'
       - 'campus-signer/**'
-      - 'desktop-eas-hitsz/**'
-      - 'desktop-homework/**'
-      - 'desktop-score/**'
-      - 'desktop-ai/**'
-      - 'desktop-campus/**'
-      - 'desktop-resources/**'
-      - 'desktop-career/**'
-      - 'desktop-campus-net/**'
-      - 'desktop-portal/**'
-      - 'desktop-eas-advanced/**'
-      - 'desktop-affairs/**'
-      - 'desktop-hiagent/**'
-      - 'desktop-utsz-life/**'
-      - 'scripts/verify_packaged_desktop.py'
-      - 'desktop-focus-timer/**'
       - '.github/workflows/desktop-build.yml'
       - 'settings.gradle'
       - 'build.gradle'
@@ -92,8 +55,59 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Desktop build scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_sdk_verify: ${{ steps.scope.outputs.run_sdk_verify }}
+      run_packaging: ${{ steps.scope.outputs.run_packaging }}
+      macos_matrix: ${{ steps.scope.outputs.macos_matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+
+      - name: Determine desktop CI scope
+        id: scope
+        env:
+          HAS_DESKTOP_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'build-desktop') }}
+        run: |
+          RUN_SDK_VERIFY="true"
+          RUN_PACKAGING="true"
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            FILES="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)"
+            if [ -n "$FILES" ]; then
+              if printf '%s\n' "$FILES" | grep -Eq '^(core-api/|desktop-api/|desktop-host/|templates/desktop-plugin/|tools/plugin-manifest/|gradle/desktop-sdk-publish\.gradle$|scripts/verify_desktop_sdk\.py$|\.github/workflows/desktop-build\.yml$)'; then
+                RUN_SDK_VERIFY="true"
+              else
+                RUN_SDK_VERIFY="false"
+              fi
+
+              if [ "$HAS_DESKTOP_LABEL" = "true" ] || printf '%s\n' "$FILES" | grep -Eq '^(desktop-app/build\.gradle$|desktop-app/scripts/|scripts/(verify_packaged_desktop\.py|package-appimage\.sh)$|gradle/(libs\.versions\.toml|desktop-plugin-conventions\.gradle)$|settings\.gradle$|build\.gradle$|\.github/workflows/desktop-build\.yml$)'; then
+                RUN_PACKAGING="true"
+              else
+                RUN_PACKAGING="false"
+              fi
+            fi
+          fi
+
+          if [ "$RUN_PACKAGING" = "true" ]; then
+            MACOS_MATRIX='[{"runner":"macos-15","arch":"arm64","jdk_arch":"aarch64"},{"runner":"macos-15-intel","arch":"x64","jdk_arch":"x64"}]'
+          else
+            MACOS_MATRIX='[{"runner":"macos-15","arch":"arm64","jdk_arch":"aarch64"}]'
+          fi
+
+          echo "run_sdk_verify=$RUN_SDK_VERIFY" >> "$GITHUB_OUTPUT"
+          echo "run_packaging=$RUN_PACKAGING" >> "$GITHUB_OUTPUT"
+          echo "macos_matrix=$MACOS_MATRIX" >> "$GITHUB_OUTPUT"
+          echo "run_sdk_verify=$RUN_SDK_VERIFY run_packaging=$RUN_PACKAGING"
+
   linux:
     name: Ubuntu (Tests, Xvfb Smoke, Deb & AppImage)
+    needs: scope
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -107,12 +121,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Verify standalone desktop SDK plugin
+        if: needs.scope.outputs.run_sdk_verify == 'true'
         run: python3 -B scripts/verify_desktop_sdk.py
 
       - name: Install Xvfb and Linux packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb fakeroot binutils
+          if [ "${{ needs.scope.outputs.run_packaging }}" = "true" ]; then
+            sudo apt-get install -y xvfb fakeroot binutils
+          else
+            sudo apt-get install -y xvfb
+          fi
 
       - name: Run desktop boundary check and all pure-JVM unit tests
         run: ./gradlew --parallel --build-cache :verifyDesktopPluginBoundary :testAllDesktop
@@ -120,7 +139,7 @@ jobs:
       - name: Run Xvfb desktop smoke regression
         run: >
           xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24"
-          ./gradlew :desktop-app:smoke -PdesktopScreenshot=desktop-app/build/smoke/default.png
+          ./gradlew --build-cache :desktop-app:smoke -PdesktopScreenshot=desktop-app/build/smoke/default.png
           :desktop-app:smokePlugins :desktop-app:smokePluginPanel :desktop-app:smokeFocusTimer :desktop-app:smokeTimetable
 
       - name: Verify smoke screenshots exist and are non-empty
@@ -138,13 +157,14 @@ jobs:
           ls -lh desktop-app/build/smoke/
 
       - name: Package Linux .deb and .AppImage
+        if: needs.scope.outputs.run_packaging == 'true'
         run: |
-          ./gradlew --build-cache :desktop-app:packageDeb :desktop-app:packageAppImageBundle
+          ./gradlew --parallel --build-cache :desktop-app:packageDeb :desktop-app:packageAppImageBundle :jarAllDesktopPlugins
           ls -lh desktop-app/build/compose/binaries/main/deb/ desktop-app/build/appimage/
 
       - name: Smoke official plugins in the packaged Linux runtime
+        if: needs.scope.outputs.run_packaging == 'true'
         run: |
-          ./gradlew --build-cache :desktop-app:createDistributable :jarAllDesktopPlugins
           xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" \
             python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
               desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar \
@@ -164,6 +184,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Linux Deb package
+        if: needs.scope.outputs.run_packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: desktop-linux-deb
@@ -172,6 +193,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Linux AppImage bundle
+        if: needs.scope.outputs.run_packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: desktop-linux-appimage
@@ -181,6 +203,7 @@ jobs:
 
   windows:
     name: Windows (Tests, MSI & Portable Zip)
+    needs: scope
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -208,9 +231,10 @@ jobs:
           .\gradlew.bat --parallel --build-cache :verifyDesktopPluginBoundary :testAllDesktop
 
       - name: Package Windows MSI and portable archive
+        if: needs.scope.outputs.run_packaging == 'true'
         shell: pwsh
         run: |
-          .\gradlew.bat --build-cache :desktop-app:packageMsi :desktop-app:createDistributable
+          .\gradlew.bat --parallel --build-cache :desktop-app:packageMsi :desktop-app:createDistributable :jarAllDesktopPlugins
           $distRoot = "desktop-app/build/compose/binaries/main/app/ohmyhita-desktop"
           if (-not (Test-Path $distRoot)) { throw "Missing distributable directory: $distRoot" }
           New-Item -ItemType Directory -Force -Path "desktop-app/build/distributions" | Out-Null
@@ -219,9 +243,9 @@ jobs:
           Get-ChildItem "desktop-app/build/compose/binaries/main/msi/*.msi", $zipPath
 
       - name: Smoke official plugins in the packaged Windows runtime
+        if: needs.scope.outputs.run_packaging == 'true'
         shell: pwsh
         run: |
-          .\gradlew.bat --build-cache :jarAllDesktopPlugins
           python -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app `
             desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar `
             desktop-homework/build/libs/desktop-homework.jar desktop-score/build/libs/desktop-score.jar `
@@ -232,6 +256,7 @@ jobs:
             desktop-hiagent/build/libs/desktop-hiagent.jar desktop-utsz-life/build/libs/desktop-utsz-life.jar
 
       - name: Upload Windows MSI installer
+        if: needs.scope.outputs.run_packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: desktop-windows-msi
@@ -240,6 +265,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Windows portable archive
+        if: needs.scope.outputs.run_packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: desktop-windows-portable
@@ -249,16 +275,11 @@ jobs:
 
   macos:
     name: macOS ${{ matrix.arch }} (Tests, Smoke & DMG)
+    needs: scope
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-            jdk_arch: aarch64
-          - runner: macos-15-intel
-            arch: x64
-            jdk_arch: x64
+        include: ${{ fromJson(needs.scope.outputs.macos_matrix) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
@@ -274,14 +295,15 @@ jobs:
 
       - name: Run macOS desktop tests and startup smoke checks
         run: |
-          ./gradlew --build-cache :verifyDesktopPluginBoundary :testAllDesktop
-          ./gradlew :desktop-app:smoke :desktop-app:smokePlugins :desktop-app:smokePluginPanel :desktop-app:smokeFocusTimer :desktop-app:smokeTimetable
+          ./gradlew --parallel --build-cache :verifyDesktopPluginBoundary :testAllDesktop
+          ./gradlew --build-cache :desktop-app:smoke :desktop-app:smokePlugins :desktop-app:smokePluginPanel :desktop-app:smokeFocusTimer :desktop-app:smokeTimetable
 
       - name: Package and verify macOS DMG
+        if: needs.scope.outputs.run_packaging == 'true'
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: |
-          ./gradlew --build-cache :desktop-app:packageDmg
+          ./gradlew --parallel --build-cache :desktop-app:packageDmg :desktop-app:createDistributable :jarAllDesktopPlugins
           app_arch="$EXPECTED_ARCH"
           if [[ "$app_arch" == x64 ]]; then app_arch=x86_64; fi
           app="desktop-app/build/compose/binaries/main/app/ohmyhita-desktop.app"
@@ -293,8 +315,8 @@ jobs:
           done
 
       - name: Smoke official plugins in the packaged macOS runtime
+        if: needs.scope.outputs.run_packaging == 'true'
         run: |
-          ./gradlew --build-cache :desktop-app:createDistributable :jarAllDesktopPlugins
           python3 -B scripts/verify_packaged_desktop.py desktop-app/build/compose/binaries/main/app \
             desktop-campus/build/libs/desktop-campus.jar desktop-eas-hitsz/build/libs/desktop-eas-hitsz.jar \
             desktop-homework/build/libs/desktop-homework.jar desktop-score/build/libs/desktop-score.jar \
@@ -305,6 +327,7 @@ jobs:
             desktop-hiagent/build/libs/desktop-hiagent.jar desktop-utsz-life/build/libs/desktop-utsz-life.jar
 
       - name: Upload macOS DMG
+        if: needs.scope.outputs.run_packaging == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: desktop-macos-${{ matrix.arch }}-dmg

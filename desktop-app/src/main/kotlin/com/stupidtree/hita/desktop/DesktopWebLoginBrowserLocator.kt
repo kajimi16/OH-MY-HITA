@@ -218,17 +218,46 @@ internal object WebLoginProfileFs {
         }
     }
 
-    fun destroyProcessTree(process: Process) {
-        try {
-            process.toHandle().descendants().forEach { child ->
-                try {
-                    child.destroyForcibly()
+    fun waitForProfileUnlock(profileDir: Path, timeoutMillis: Long = 2_500L) {
+        val lockFiles = listOf("lockfile", "SingletonLock", "SingletonSocket", "SingletonCookie")
+        val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
+        while (System.nanoTime() < deadlineNanos) {
+            var anyLocked = false
+            for (name in lockFiles) {
+                val path = profileDir.resolve(name)
+                if (!Files.exists(path)) continue
+                val removed = try {
+                    Files.deleteIfExists(path)
+                    true
                 } catch (_: Exception) {
-                    // 忽略已退出子进程
+                    false
+                }
+                if (!removed) {
+                    anyLocked = true
                 }
             }
+            if (!anyLocked) return
+            try {
+                Thread.sleep(100)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+    }
+
+    fun destroyProcessTree(process: Process) {
+        val descendants = try {
+            process.toHandle().descendants().toList()
         } catch (_: Exception) {
-            // 忽略已退出主进程句柄
+            emptyList()
+        }
+        for (child in descendants) {
+            try {
+                child.destroyForcibly()
+            } catch (_: Exception) {
+                // 忽略已退出子进程
+            }
         }
         try {
             if (process.isAlive) {
@@ -239,6 +268,21 @@ internal object WebLoginProfileFs {
             Thread.currentThread().interrupt()
         } catch (_: Exception) {
             // 忽略进程清理末态异常
+        }
+        val waitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(1_000L)
+        for (child in descendants) {
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(waitDeadlineNanos - System.nanoTime())
+            if (remainingMs <= 0) break
+            try {
+                if (child.isAlive) {
+                    child.onExit().get(remainingMs, TimeUnit.MILLISECONDS)
+                }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            } catch (_: Exception) {
+                // 忽略子进程退出等待超时或末态异常
+            }
         }
     }
 

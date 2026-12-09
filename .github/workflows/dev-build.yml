@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Check whether Android build is needed
         id: scope
@@ -41,7 +41,7 @@ jobs:
             NON_ANDROID_ONLY="true"
             while IFS= read -r f; do
               [ -z "$f" ] && continue
-              if ! printf '%s\n' "$f" | grep -Eq '^(portal/|docs/|tools/|desktop-(api|host|data|app)/|sample-desktop-plugin/|scripts/(hita_tasks|generate_community_data|verify_no_pii|triage_bug_issue|test_bug_triage|reconcile_tasks|test_reconciler|spawn_side_bug)\.py$|\.github/(ISSUE_TEMPLATE/.*|labels\.yml|pull_request_template\.md|release-drafter\.yml|workflows/(bug-to-task|issue-claim|issue-claim-stale|portal-deploy|_portal-publish|task-reconciler|heal-command|desktop-build|pr-hygiene|release-drafter|sync-labels)\.yml)$|.*\.md$)'; then
+              if ! printf '%s\n' "$f" | grep -Eq '^(portal/|docs/|tools/|desktop-[a-z0-9-]+/|sample-desktop-plugin/|templates/desktop-plugin/|gradle/desktop-[a-z0-9-]+\.gradle$|scripts/(hita_tasks|generate_community_data|generate_contributors_svg|verify_no_pii|verify_desktop_sdk|verify_packaged_desktop|triage_bug_issue|test_bug_triage|reconcile_tasks|test_reconciler|spawn_side_bug)\.py$|scripts/tests/|\.github/(ISSUE_TEMPLATE/.*|labels\.yml|pull_request_template\.md|release-drafter\.yml|workflows/(bug-to-task|issue-claim|issue-claim-stale|portal-deploy|_portal-publish|task-reconciler|heal-command|desktop-build|pr-hygiene|release-drafter|sync-labels)\.yml)$|.*\.md$)'; then
                 echo "Android build required by: $f"
                 NON_ANDROID_ONLY="false"
                 break
@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - uses: actions/setup-java@v4
         with:
@@ -91,7 +91,7 @@ jobs:
 
       - name: Run verification gates & unit tests
         run: >
-          ./gradlew --parallel --build-cache
+          ./gradlew --parallel --build-cache -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8"
           :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi
           :api:testDebugUnitTest :kernel:testDebugUnitTest :app:testDebugUnitTest
           :plugin-hita:testDebugUnitTest :plugin-eas:testDebugUnitTest
@@ -101,7 +101,7 @@ jobs:
           :plugin-campus-ui:testDebugUnitTest :plugin-todo-ui:testDebugUnitTest
           :replica-cakeni:testDebugUnitTest
           :component:testDebugUnitTest :style:testDebugUnitTest :user:testDebugUnitTest
-          :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test
+          :core-domain:test :core-api:test
           :app:lintDebug
 
   apk:
@@ -113,7 +113,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - uses: actions/setup-java@v4
         with:

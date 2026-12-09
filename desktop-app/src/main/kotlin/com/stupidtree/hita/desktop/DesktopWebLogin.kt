@@ -123,6 +123,7 @@ internal class HostDesktopWebLoginService(
         var browserWsPath: String? = null
         var debugPort: Int? = null
         try {
+            WebLoginProfileFs.waitForProfileUnlock(profileDir)
             try {
                 Files.deleteIfExists(profileDir.resolve("DevToolsActivePort"))
             } catch (_: Exception) {
@@ -196,7 +197,7 @@ internal class HostDesktopWebLoginService(
                 )
             }
         } finally {
-            if (debugPort != null && browserWsPath != null) {
+            if (debugPort != null && browserWsPath != null && process?.isAlive == true) {
                 cdpBridge.closeBrowserGracefully(debugPort, browserWsPath, process)
             }
             process?.let { proc ->
