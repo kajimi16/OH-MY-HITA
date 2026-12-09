@@ -1,17 +1,16 @@
 package com.stupidtree.hita.desktop.campusnet
 
 import com.stupidtree.hita.api.ServiceKey
-import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 
-/** 桌面端「校园网与设备管理」插件（`DESKTOP_API_VERSION = 2`）。 */
+/** 桌面端「校园网与设备管理」插件（`DESKTOP_API_VERSION = 3`）。 */
 class CampusNetDesktopPlugin : DesktopPlugin {
 
     override val id: String = PLUGIN_ID
-    override val requiresApi: Int = DESKTOP_API_VERSION
+    override val requiresApi: Int = 3
     override val displayName: String = "校园网与设备管理"
 
     @Volatile

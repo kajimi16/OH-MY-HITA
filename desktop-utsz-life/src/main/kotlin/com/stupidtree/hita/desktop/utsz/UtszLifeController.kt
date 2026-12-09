@@ -5,6 +5,8 @@ import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
 import java.awt.Desktop
 import java.net.URI
 import java.time.Instant
@@ -694,6 +696,8 @@ class UtszLifeController(
             if (closed.get()) return@execute
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (expired: UtszLifeClient.UtszException.SessionExpired) {
                 updateState { prev ->
                     when (expired.domain) {
@@ -710,7 +714,7 @@ class UtszLifeController(
                     }
                 }
             } catch (t: Throwable) {
-                logger.warn("desktop-utsz-life operation failed: ${t.javaClass.simpleName}")
+                SafeLog.warn(logger, "desktop-utsz-life operation failed: ${t.javaClass.simpleName}")
                 updateState {
                     it.copy(
                         errorMessage = t.message ?: "请求失败（${t.javaClass.simpleName}）",

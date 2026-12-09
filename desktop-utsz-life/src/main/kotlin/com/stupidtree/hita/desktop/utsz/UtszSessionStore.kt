@@ -1,25 +1,19 @@
 package com.stupidtree.hita.desktop.utsz
 
-import com.google.gson.Gson
-import com.google.gson.GsonBuilder
+import com.stupidtree.hita.desktop.kit.AtomicJsonFileStore
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.PosixFilePermission
 
 /**
  * 大学城水电与体育插件本地隔离持久化存储（`utsz-session.json` 与 `utsz-room-pref.json`）。
  *
  * 安全约束：
  * - 文件仅落盘于宿主分配的插件目录 [filesDir]；
- * - 写入时收敛为仅当前用户可读写权限（POSIX 0600 / Windows owner-only best-effort）；
- * - 清除会话时先零字节覆写再删除，避免 Bearer Token 与 Cookie 残留。
+ * - 通过 [AtomicJsonFileStore] 原子写盘并收敛权限，清除会话时先零字节覆写再删除。
  */
 class UtszSessionStore(
     private val filesDir: File,
     private val extraAllowedHosts: Set<String> = emptySet(),
 ) {
-    private val gson: Gson = GsonBuilder().create()
     private val sessionFile: File = File(filesDir, SESSION_FILE_NAME)
     private val roomPrefFile: File = File(filesDir, ROOM_PREF_FILE_NAME)
 
@@ -49,6 +43,16 @@ class UtszSessionStore(
         val roomName: String = "",
     )
 
+    private val sessionStore = AtomicJsonFileStore.create(
+        path = sessionFile.toPath(),
+        defaultValue = { StoredSession() },
+    )
+
+    private val roomPrefStore = AtomicJsonFileStore.create(
+        path = roomPrefFile.toPath(),
+        defaultValue = { StoredRoomPref() },
+    )
+
     fun saveSession(session: UtszSession) {
         val cleanYktdt = UtszLifeClient.validateAllowedBaseUrl(
             url = session.yktdtBaseUrl,
@@ -68,7 +72,7 @@ class UtszSessionStore(
         } else {
             emptyMap()
         }
-        val payload = gson.toJson(
+        sessionStore.save(
             StoredSession(
                 schema = 1,
                 yktdtBaseUrl = cleanYktdt,
@@ -82,14 +86,10 @@ class UtszSessionStore(
                 studentId = session.studentId,
             ),
         )
-        writeOwnerOnlyAtomically(sessionFile, payload)
     }
 
     fun loadSession(): UtszSession? {
-        if (!sessionFile.isFile) return null
-        val stored = runCatching {
-            gson.fromJson(sessionFile.readText(Charsets.UTF_8), StoredSession::class.java)
-        }.getOrNull() ?: return null
+        val stored = sessionStore.load()
 
         val yktdt = stored.yktdtBaseUrl?.let { raw ->
             runCatching {
@@ -125,16 +125,7 @@ class UtszSessionStore(
         )
     }
 
-    fun clearSession(): Boolean {
-        if (!sessionFile.exists()) return false
-        runCatching {
-            val len = sessionFile.length().coerceIn(0L, 1024L * 1024L).toInt()
-            if (len > 0) {
-                sessionFile.writeBytes(ByteArray(len))
-            }
-        }
-        return runCatching { Files.deleteIfExists(sessionFile.toPath()) }.getOrDefault(false)
-    }
+    fun clearSession(): Boolean = sessionStore.delete()
 
     fun saveRoomPreference(pref: UtszRoomPreference) {
         val validFeeItemId = if (UtszUtilityFeeItem.fromId(pref.feeitemid) != null) {
@@ -142,7 +133,7 @@ class UtszSessionStore(
         } else {
             UtszUtilityFeeItem.LIYUAN_6_10.feeItemId
         }
-        val payload = gson.toJson(
+        roomPrefStore.save(
             StoredRoomPref(
                 schema = 1,
                 feeitemid = validFeeItemId,
@@ -156,14 +147,10 @@ class UtszSessionStore(
                 roomName = pref.roomName.trim(),
             ),
         )
-        writeOwnerOnlyAtomically(roomPrefFile, payload)
     }
 
     fun loadRoomPreference(): UtszRoomPreference {
-        if (!roomPrefFile.isFile) return UtszRoomPreference()
-        val stored = runCatching {
-            gson.fromJson(roomPrefFile.readText(Charsets.UTF_8), StoredRoomPref::class.java)
-        }.getOrNull() ?: return UtszRoomPreference()
+        val stored = roomPrefStore.load()
         val validFeeItemId = if (UtszUtilityFeeItem.fromId(stored.feeitemid) != null) {
             stored.feeitemid
         } else {
@@ -182,67 +169,11 @@ class UtszSessionStore(
         )
     }
 
-    fun clearRoomPreference(): Boolean {
-        if (!roomPrefFile.exists()) return false
-        return runCatching { Files.deleteIfExists(roomPrefFile.toPath()) }.getOrDefault(false)
-    }
+    fun clearRoomPreference(): Boolean = roomPrefStore.delete()
 
     fun sessionFilePath(): File = sessionFile
 
     fun roomPrefFilePath(): File = roomPrefFile
-
-    private fun writeOwnerOnlyAtomically(target: File, content: String) {
-        val parent = target.parentFile ?: filesDir
-        parent.mkdirs()
-        restrictDirPermissions(parent)
-
-        val tmp = File(parent, "${target.name}.tmp")
-        tmp.writeText(content, Charsets.UTF_8)
-        restrictFilePermissions(tmp)
-        try {
-            Files.move(
-                tmp.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: Exception) {
-            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        restrictFilePermissions(target)
-    }
-
-    private fun restrictFilePermissions(file: File) {
-        val posixApplied = runCatching {
-            Files.setPosixFilePermissions(
-                file.toPath(),
-                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            )
-            true
-        }.getOrDefault(false)
-        if (!posixApplied) {
-            runCatching {
-                file.setReadable(false, false)
-                file.setWritable(false, false)
-                file.setExecutable(false, false)
-                file.setReadable(true, true)
-                file.setWritable(true, true)
-            }
-        }
-    }
-
-    private fun restrictDirPermissions(dir: File) {
-        runCatching {
-            Files.setPosixFilePermissions(
-                dir.toPath(),
-                setOf(
-                    PosixFilePermission.OWNER_READ,
-                    PosixFilePermission.OWNER_WRITE,
-                    PosixFilePermission.OWNER_EXECUTE,
-                ),
-            )
-        }
-    }
 
     companion object {
         const val SESSION_FILE_NAME = "utsz-session.json"

@@ -6,6 +6,8 @@ import com.stupidtree.hita.desktop.api.DesktopLogger
 import com.stupidtree.hita.desktop.api.DesktopWebLoginRequest
 import com.stupidtree.hita.desktop.api.DesktopWebLoginResult
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
+import com.stupidtree.hita.desktop.kit.SafeLog
+import kotlinx.coroutines.CancellationException
 import java.awt.Desktop
 import java.net.URI
 import java.time.Instant
@@ -167,11 +169,13 @@ class AffairsController(
                 try {
                     verifyAndRefreshServiceInternal(sess)
                     summaries += svc.label
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (expired: AffairsClient.AffairsException.SessionExpired) {
                     markServiceExpired(svc)
                     failures += "${svc.label}会话已过期"
                 } catch (t: Throwable) {
-                    logger.warn("desktop-affairs refresh failed for ${svc.id}: ${t.javaClass.simpleName}")
+                    SafeLog.warn(logger, "desktop-affairs refresh failed for ${svc.id}: ${t.javaClass.simpleName}")
                     failures += "${svc.label}同步失败（${t.message ?: t.javaClass.simpleName}）"
                 }
             }
@@ -475,6 +479,8 @@ class AffairsController(
             if (closed.get()) return@execute
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (expired: AffairsClient.AffairsException.SessionExpired) {
                 markServiceExpired(expired.service)
                 updateState {
@@ -484,7 +490,7 @@ class AffairsController(
                     )
                 }
             } catch (t: Throwable) {
-                logger.warn("desktop-affairs operation failed (${activeService.id}): ${t.javaClass.simpleName}")
+                SafeLog.warn(logger, "desktop-affairs operation failed (${activeService.id}): ${t.javaClass.simpleName}")
                 updateState {
                     it.copy(
                         errorMessage = t.message ?: "请求失败（${t.javaClass.simpleName}）",

@@ -1,18 +1,17 @@
 package com.stupidtree.hita.desktop.utsz
 
 import com.stupidtree.hita.api.ServiceKey
-import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 import com.stupidtree.hita.desktop.api.DesktopWebLoginService
 import com.stupidtree.hita.desktop.api.DesktopWriteConsentService
 
-/** 桌面端「大学城水电与体育」插件入口（`DESKTOP_API_VERSION = 2`，`order = 310`）。 */
+/** 桌面端「大学城水电与体育」插件入口（`DESKTOP_API_VERSION = 3`，`order = 310`）。 */
 class UtszLifeDesktopPlugin : DesktopPlugin {
 
     override val id: String = PLUGIN_ID
-    override val requiresApi: Int = DESKTOP_API_VERSION
+    override val requiresApi: Int = 3
     override val displayName: String = "大学城水电与体育"
 
     @Volatile
