@@ -95,8 +95,6 @@ tasks.register('verifyDesktopPluginBoundary') {
         ':hitsz-eas-protocol',
         ':campus-signer',
     ] as Set
-    // TODO(Wave 2): remove desktop-campus exemption once syncCampusSigners is migrated to :campus-signer.
-    def syncFromPluginAllowlist = ['desktop-campus'] as Set
 
     doLast {
         def offenders = []
@@ -115,7 +113,7 @@ tasks.register('verifyDesktopPluginBoundary') {
             }
 
             def buildFile = sp.file('build.gradle')
-            if (buildFile.isFile() && !syncFromPluginAllowlist.contains(sp.name)) {
+            if (buildFile.isFile()) {
                 def text = buildFile.text
                 if ((text =~ /(?s)(Sync|Copy).*?plugin-/).find()) {
                     offenders << "${sp.path}/build.gradle: Sync/Copy from Android plugin-* module is forbidden"
