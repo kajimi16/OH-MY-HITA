@@ -8,7 +8,7 @@
 - 新独立仓库：`kajimi16/OH-MY-HITA`，默认分支 `master`
 - 当前正式发布：`0.11.0`，tag `v0.11.0`（`HITA_API_VERSION = 15`，Android P1 + P2 依赖事务持久化 `#6` 已合入；`tools/plugin-manifest` v2 校验器 `#13` 与 `tools/official-plugins-scaffold/` `#14` 已合入；线上 `oh-my-hita/registry` 仍为 v1，待 `#47` 激活切换）
 - 市场预设：6 套官方整合包（`hita-l-1.5.3`、`hita-cute-1.6.0`、`hita-android-3.1.2`、`hita-android-3.3.1`、`hita-lite-2.0`、`hita-replica-cakeni`）
-- 桌面端 MVP（已全部完成 `#7`–`#12`）：Compose Desktop（`DESKTOP_API_VERSION = 1`）已跑通 Ubuntu `.deb`/`.AppImage` 与 Windows `.msi`/便携 `.zip` 双端 CI（`.github/workflows/desktop-build.yml`）、深浅色主题与窗口持久化、课表周次/快捷键导航、Android ↔ Desktop 无损 `.ics`/`.json` 互通、`smoke`/`smokePlugins`/`smokeTimetable` 验收，以及《10 分钟桌面 JAR 插件》教程
+- 桌面端（已演进至 `DESKTOP_API_VERSION = 3`）：Compose Desktop（纯 JVM，不依赖 Android SDK）向下兼容 v1/v2 插件，并由宿主提供共享 `:desktop-ui-kit` 与 `:desktop-plugin-kit`（配合 `:campus-signer` 抽离跨端签名）；已跑通 Ubuntu `.deb`/`.AppImage`、Windows `.msi`/便携 `.zip` 与 macOS `.dmg` CI、内置校园账号中心（`DesktopSharedSessionScopes.HITSZ_EAS` 全局会话复用）、13 个官方桌面插件（`:desktop-affairs`、`:desktop-ai`、`:desktop-campus`、`:desktop-campus-net`、`:desktop-career`、`:desktop-eas-advanced`、`:desktop-eas-hitsz`、`:desktop-hiagent`、`:desktop-homework`、`:desktop-portal`、`:desktop-resources`、`:desktop-score`、`:desktop-utsz-life`）、`smoke`/`smokePlugins`/`smokeTimetable` 验收与全量桌面验证（`./gradlew :testAllDesktop :verifyDesktopPluginBoundary`、`python scripts/verify_docs_sync.py`）。
 - 协作与 CI 工程化：已上线任务状态自愈巡检（`task-reconciler.yml` + `/heal` 兜底指令）、CI 构建提速首轮优化与 [社区任务大厅](https://kajimi16.github.io/OH-MY-HITA/)（含 PR 零延迟贡献者墙）
 - 旧仓库：`kajimi16/OH-MY-HITA-legacy`，已归档；保留 0.7.2 及更早 Release
 - 当前构建入口：`README.md` + `.github/workflows/release.yml` + `.github/workflows/dev-build.yml` + `.github/workflows/desktop-build.yml` + `.github/workflows/portal-deploy.yml`
@@ -17,7 +17,7 @@
 ## 0.13.0+ 升级路线图（2026-12 对齐）
 
 - **总路线图追踪**：见 [Issue #18](https://github.com/kajimi16/OH-MY-HITA/issues/18)（Batch 1 已完成 9/16 项，`#2` 开发中，`#3`–`#5`、`#15`–`#17` 持续开放；Batch 2 新增 18 项任务 `#37`–`#54`，合计 24 项可认领任务）
-- **版本与架构原则**：暂不急切切死下一个版本号，优先放量社区 PR；Android 保持 `HITA_API_VERSION = 15` 与 `:verifyApiAbi` 冻结，桌面端允许 `DESKTOP_API_VERSION` 演进（`1 → 2`）；桌面端独立教务采用「纯 JVM 协议层 `#40` → 系统浏览器 + Cookie 回传 `#41` → 可选内嵌 WebView/JCEF `#42`」渐进策略。
+- **版本与架构原则**：暂不急切切死下一个版本号，优先放量社区 PR；Android 保持 `HITA_API_VERSION = 15` 与 `:verifyApiAbi` 冻结，桌面端已演进至 `DESKTOP_API_VERSION = 3`（向下兼容 v1/v2，宿主提供 `:desktop-ui-kit` / `:desktop-plugin-kit`），全量桌面测试与边界通过 `:testAllDesktop`、`:verifyDesktopPluginBoundary` 与 `scripts/verify_docs_sync.py` 守卫。
 
 | 升级赛道 | 规划任务 | 核心目标 |
 | :--- | :--- | :--- |
@@ -158,8 +158,8 @@ Shell 入口：
 结论：Shell 结构已对齐 3 页并达到 2% 阈值；时间表已从节次网格改为时间轴网格；仍未整体一比一。
 
 新页面（Shell 6 页、市场、插件容器、成绩/外观/培养方案）的逐项 UI 一致性审查见
-`docs/plans/2026-11-19-new-page-ui-review.md`；
-时间表/更多同步与缺失插件设计见 `docs/plans/2026-11-19-timetable-more-parity-design.md`。
+`docs/archive/plans/2026-11-19-new-page-ui-review.md`；
+时间表/更多同步与缺失插件设计见 `docs/archive/plans/2026-11-19-timetable-more-parity-design.md`。
 
 ## 0.7.2 时间表/更多与缺失插件（2026-11-19）
 
@@ -188,7 +188,7 @@ Shell 入口：
 - 成绩分析插件页：统一 Toolbar 已存在，但与上游“个人成绩明细”相比整体差异 9.941%；
   标题、刷新动作、未登录卡片结构仍不同，**未通过**。
 - 无上游等价页面或缺少登录态/同数据的对象不记通过；详见
-  `docs/plans/2026-11-19-pixel-audit.md`。
+  `docs/archive/plans/2026-11-19-pixel-audit.md`。
 
 ## 0.7.3 独立仓库（2026-11-20）
 

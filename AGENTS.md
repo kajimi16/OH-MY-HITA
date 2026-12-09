@@ -12,29 +12,34 @@
   * `:app` — Android 宿主（`PluginCatalog`、市场对账器 `CompositionResolver` / `CompositionReconciler`、Agent 工具流）。装配点：`app/src/main/assets/plugins.json`。
   * `:model`、`:component`、`:style`、`:user`、`:sync` — 共享模型与能力层。
 * **内置与示例插件**：
-  * `:plugin-hita`、`:plugin-eas`、`:plugin-resource`、`:plugin-user`、`:theta`、`:plugin-campus`、`:plugin-todo`、`:plugin-campus-ui`、`:plugin-todo-ui`、`:replica-cakeni`
-  * 示例模板：`:sample-plugin`（dex 插件）、`:plugin-ui-sample` / `:plugin-apk-sample`（UI 插件）、`:sample-desktop-plugin`（桌面 JAR 插件）
+  * `:plugin-hita`、`:plugin-eas`、`:plugin-resource`、`:plugin-user`、`:theta`、`:plugin-campus`、`:plugin-todo`、`:plugin-campus-ui`、`:plugin-todo-ui`、`:legacy-hitalite`、`:replica-cakeni`
+  * 示例模板与独立 CLI：`:sample-plugin`（dex 插件）、`:plugin-ui-sample` / `:plugin-apk-sample`（UI/APK 插件）、`:sample-desktop-plugin`（桌面 JAR 插件）、`:desktop-focus-timer`（独立 Java 17 CLI + JAR 插件）
 * **插件解析与桌面端（纯 JVM，不依赖 Android SDK）**：
   * `:plugin-resolver` — 清单 v2、版本范围解析与依赖图。
   * `:core-domain`、`:core-api` — 跨端纯 JVM 领域类型与契约。
-  * `:desktop-api`、`desktop-host`、`desktop-data`、`desktop-app` — Ubuntu Compose Desktop 宿主与 JAR 插件体系（`DESKTOP_API_VERSION = 1`）。
+  * `:hitsz-eas-protocol`、`:campus-signer` — 深圳教务协议与校园服务纯 JVM 签名器。
+  * `:desktop-api`、`:desktop-ui-kit`、`:desktop-plugin-kit`、`:desktop-host`、`:desktop-data`、`:desktop-app` — Compose Desktop 宿主与 JAR 插件体系（`DESKTOP_API_VERSION = 3`，向下兼容 v1/v2 插件；宿主提供 `:desktop-ui-kit` 与 `:desktop-plugin-kit`）。
+  * 13 个官方桌面插件：`:desktop-affairs`、`:desktop-ai`、`:desktop-campus`、`:desktop-campus-net`、`:desktop-career`、`:desktop-eas-advanced`、`:desktop-eas-hitsz`、`:desktop-hiagent`、`:desktop-homework`、`:desktop-portal`、`:desktop-resources`、`:desktop-score`、`:desktop-utsz-life`。
 * **文档与脚本**：
+  * `docs/architecture/modules.md` — 全仓库 Gradle 模块权威清单与保留说明
   * `docs/api/plugin-api.md` — 插件 API 权威参考
   * `docs/plugin-roadmap.md` — 微内核与插件体系演进设计
   * `docs/plans/2026-12-01-desktop-migration.md` — 桌面端架构与版本边界
+  * `scripts/verify_docs_sync.py` — 文档版本与模块清单同步校验脚本
   * `scripts/verify_no_pii.py` — 隐私与敏感文件扫描脚本
 
 ---
 
 ## 2. 不可违背的架构铁律
 
-1. **单向依赖边界（`:verifyPluginBoundary` 强制守卫）**：
+1. **单向依赖边界（`:verifyPluginBoundary` / `:verifyDesktopPluginBoundary` 强制守卫）**：
    * 任何 `:plugin-*` 或 `:theta` 模块**绝对禁止**依赖 `:app` 或其它 `:plugin-*` 模块。
    * `:plugin-ui-*` 只允许依赖 `:api` 与 Compose；内置插件只能依赖 `app/build.gradle` 中 allowlist 允许的共享模块。
-   * 跨插件通信只通过 `:api` 中声明的 `ServiceKey` 与 DTO，不共享 Room `@Entity`。
+   * 桌面插件只允许依赖 `:desktop-api`、`:core-api` 及宿主提供的 `:desktop-ui-kit` / `:desktop-plugin-kit`（由 `:verifyDesktopPluginBoundary` 守卫），严禁引入 Android SDK 或将宿主/Compose 运行时打入插件 JAR。
+   * 跨插件通信只通过 `:api`（或 `:desktop-api` / `:core-api`）中声明的 `ServiceKey` 与 DTO，不共享 Room `@Entity`。
 2. **API / ABI 兼容性（`:verifyApiAbi` 强制守卫）**：
    * 不要随意更改 `:api` 公开签名或破坏 `api/api-abi.txt`；若任务明确要求升级契约，需同步评估 `HITA_API_VERSION` 与文档。
-   * 桌面端遵循 `DESKTOP_API_VERSION`，勿把 Android SDK 类型引入 `:core-domain`、`:core-api`、`:desktop-*`、`:plugin-resolver`。
+   * 桌面端遵循 `DESKTOP_API_VERSION = 3`（向下兼容 v1/v2 插件；由宿主提供 `:desktop-ui-kit` 与 `:desktop-plugin-kit`），勿把 Android SDK 类型引入 `:core-domain`、`:core-api`、`:campus-signer`、`:hitsz-eas-protocol`、`:desktop-*`、`:plugin-resolver`。
 3. **市场索引契约（`:verifyMarketIndex` 强制守卫）**：
    * 修改 `market/index.json` 或 `app/src/main/assets/plugins.json` 时，保证 `id` 唯一、`sha256` 为 64 位十六进制、`requires`/`provides` 为 `:api` 中已定义的 `ServiceKey` 名称。
 4. **不误伤历史与测试目录**：
@@ -59,15 +64,16 @@
 3. **本地跑通验证**：至少跑完与你改动相关的单测 + 全量门禁：
    ```bash
    # 架构与契约守卫
-   ./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyApiAbi
+   ./gradlew :verifyMarketIndex :verifyPluginBoundary :verifyDesktopPluginBoundary :verifyApiAbi
 
    # 若改动纯 JVM / 桌面模块
-   ./gradlew :plugin-resolver:test :core-domain:test :core-api:test :desktop-api:test :desktop-host:test :desktop-data:test
+   ./gradlew :testAllDesktop
 
    # 若改动 Android 核心 / 插件 / 宿主模块（按需加相关模块测试）
    ./gradlew :api:testDebugUnitTest :kernel:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug
 
-   # 提交前隐私自检
+   # 提交前文档同步与隐私自检
+   python scripts/verify_docs_sync.py
    python scripts/verify_no_pii.py --staged
    ```
 4. **提交规范的 PR**：
