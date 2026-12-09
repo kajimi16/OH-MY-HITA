@@ -43,6 +43,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stupidtree.hita.desktop.uikit.PluginAsyncProgressLine
+import com.stupidtree.hita.desktop.uikit.PluginBadge
+import com.stupidtree.hita.desktop.uikit.PluginBadgeTone
+import com.stupidtree.hita.desktop.uikit.PluginBanner
+import com.stupidtree.hita.desktop.uikit.PluginButton
+import com.stupidtree.hita.desktop.uikit.PluginButtonVariant
+import com.stupidtree.hita.desktop.uikit.PluginFilterChip
+import com.stupidtree.hita.desktop.uikit.PluginSegmentedTabs
+import com.stupidtree.hita.desktop.uikit.PluginTextField
+import com.stupidtree.hita.desktop.uikit.SegmentedTabItem
+import com.stupidtree.hita.desktop.uikit.pluginUiTokens
 import javax.swing.SwingUtilities
 
 @Suppress("UNUSED_PARAMETER")
@@ -87,14 +98,12 @@ internal fun ResourcesPluginPanel(
                 PluginSegmentedTabs(
                     items = tabItems,
                     selected = uiState.activeTab,
-                    onSelect = { controller.selectTab(it) },
-                    enabled = !uiState.busy,
+                    onSelect = { if (!uiState.busy) controller.selectTab(it) },
                 )
                 PluginBadge(
                     text = "公开校园资源免登录直连",
-                    bg = t.successBg,
-                    fg = t.successText,
-                    dotColor = t.successDot,
+                    tone = PluginBadgeTone.SUCCESS,
+                    showDot = true,
                 )
             }
             Divider(color = t.border, thickness = 1.dp)
@@ -109,8 +118,8 @@ internal fun ResourcesPluginPanel(
         }
         if (!bannerText.isNullOrBlank()) {
             PluginBanner(
-                message = bannerText,
-                isError = !uiState.errorMessage.isNullOrBlank(),
+                text = bannerText,
+                tone = if (!uiState.errorMessage.isNullOrBlank()) PluginBadgeTone.DANGER else PluginBadgeTone.INFO,
             )
         }
 
@@ -254,8 +263,7 @@ internal fun ResourcesPluginPanel(
                                     badges.forEach { badge ->
                                         PluginBadge(
                                             text = badge,
-                                            bg = t.infoBg,
-                                            fg = t.infoText,
+                                            tone = PluginBadgeTone.INFO,
                                         )
                                     }
                                 }
@@ -327,15 +335,15 @@ internal fun ResourcesPluginPanel(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            PluginChip(
-                                label = "全部",
+                            PluginFilterChip(
+                                text = "全部",
                                 selected = uiState.selectedClassifyId == null,
                                 enabled = !uiState.busy,
                                 onClick = { controller.loadRainCatalog(rainQueryInput, null) },
                             )
                             uiState.rainClassifies.forEach { c ->
-                                PluginChip(
-                                    label = c.name,
+                                PluginFilterChip(
+                                    text = c.name,
                                     selected = uiState.selectedClassifyId == c.id,
                                     enabled = !uiState.busy,
                                     onClick = { controller.loadRainCatalog(rainQueryInput, c.id) },
@@ -475,8 +483,8 @@ internal fun ResourcesPluginPanel(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         ResourcesClient.SOFTWARE_CATEGORIES.forEach { (catId, label) ->
-                            PluginChip(
-                                label = label,
+                            PluginFilterChip(
+                                text = label,
                                 selected = uiState.selectedSoftwareCategory == catId,
                                 enabled = !uiState.busy,
                                 onClick = { controller.loadSoftwareCatalog(catId) },

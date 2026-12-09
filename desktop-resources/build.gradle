@@ -5,36 +5,7 @@ plugins {
 }
 
 // 桌面端教师与课程资源插件（教师主页 / 深圳雨课堂 Pro / 正版软件）：纯 JVM，运行时依赖均由宿主提供。
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
-dependencies {
-    compileOnly project(':desktop-api')
-    compileOnly project(':core-api')
-    compileOnly "org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version"
-    compileOnly 'com.google.code.gson:gson:2.8.9'
-    compileOnly compose.desktop.currentOs
-    compileOnly 'org.jetbrains.compose.foundation:foundation:1.12.2'
-    compileOnly 'org.jetbrains.compose.material:material:1.12.2'
-
-    testImplementation project(':desktop-api')
-    testImplementation project(':core-api')
-    testImplementation project(':desktop-host')
-    testImplementation project(':plugin-resolver')
-    testImplementation 'com.google.code.gson:gson:2.8.9'
-    testImplementation compose.desktop.currentOs
-    testImplementation 'org.jetbrains.compose.material:material:1.12.2'
-    testImplementation 'junit:junit:4.13.2'
-}
-
-tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
-    kotlinOptions {
-        jvmTarget = '17'
-        freeCompilerArgs += ['-Xjvm-default=all']
-    }
-}
+apply from: rootProject.file('gradle/desktop-plugin-conventions.gradle')
 
 tasks.named('jar') {
     archiveFileName = 'desktop-resources.jar'
@@ -44,9 +15,4 @@ tasks.withType(Test).configureEach {
     dependsOn tasks.named('jar')
     systemProperty 'resourcesPluginJar',
         layout.buildDirectory.file('libs/desktop-resources.jar').get().asFile.absolutePath
-    jvmArgs '-Dskiko.renderApi=SOFTWARE'
-    testLogging {
-        events 'failed'
-        exceptionFormat 'full'
-    }
 }

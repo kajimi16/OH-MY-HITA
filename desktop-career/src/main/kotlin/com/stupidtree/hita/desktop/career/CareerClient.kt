@@ -1,14 +1,15 @@
 package com.stupidtree.hita.desktop.career
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.PluginHttpSupport
+import com.stupidtree.hita.desktop.kit.optInt
+import com.stupidtree.hita.desktop.kit.optObject
+import com.stupidtree.hita.desktop.kit.optString
 import java.io.IOException
 import java.net.URI
-import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 
@@ -148,7 +149,7 @@ class CareerClient(
     }
 
     private fun parseEnvelope(raw: String, label: String): JsonObject {
-        val root = runCatching { JsonParser.parseString(raw) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+        val root = JsonCompat.parseObject(raw)
             ?: throw IOException("$label 响应不是合法 JSON")
         val ok = root.get("isSuccess")?.takeIf { it.isJsonPrimitive }?.asBoolean
         if (ok == false) {
@@ -159,9 +160,7 @@ class CareerClient(
     }
 
     private fun sendPostForm(url: String, form: Map<String, String>): String {
-        val encoded = form.entries.joinToString("&") { (k, v) ->
-            "${URLEncoder.encode(k, StandardCharsets.UTF_8)}=${URLEncoder.encode(v, StandardCharsets.UTF_8)}"
-        }
+        val encoded = PluginHttpSupport.encodeForm(form)
         val request = HttpRequest.newBuilder()
             .uri(URI.create(url))
             .timeout(requestTimeout)
@@ -184,16 +183,15 @@ class CareerClient(
     }
 
     private fun executeText(request: HttpRequest, url: String): String {
-        val response = try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString(Charsets.UTF_8))
-        } catch (e: InterruptedException) {
-            Thread.currentThread().interrupt()
-            throw IOException("请求已取消", e)
+        val result = PluginHttpSupport.execute(
+            client = httpClient,
+            request = request,
+            rejectRedirectsWithCredentials = false,
+        )
+        if (!result.isSuccess) {
+            throw IOException("HTTP ${result.statusCode}（$url）")
         }
-        if (response.statusCode() !in 200..299) {
-            throw IOException("HTTP ${response.statusCode()}（$url）")
-        }
-        return response.body().orEmpty()
+        return result.body
     }
 
     companion object {
@@ -233,21 +231,6 @@ class CareerClient(
                 )
             }
             return seen.values.toList()
-        }
-
-        private fun JsonObject.optObject(key: String): JsonObject? {
-            val el: JsonElement = get(key) ?: return null
-            return if (el.isJsonObject) el.asJsonObject else null
-        }
-
-        private fun JsonObject.optString(key: String): String? {
-            val el = get(key) ?: return null
-            return if (el.isJsonPrimitive) el.asString.trim().takeIf { it.isNotEmpty() } else null
-        }
-
-        private fun JsonObject.optInt(key: String): Int? {
-            val el = get(key) ?: return null
-            return runCatching { if (el.isJsonPrimitive) el.asInt else null }.getOrNull()
         }
     }
 }

@@ -6,7 +6,9 @@ import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
 
-/** 桌面端「就业宣讲与讲座」插件（`DESKTOP_API_VERSION = 2`）。 */
+import com.stupidtree.hita.desktop.uikit.ProvidePluginUiTheme
+
+/** 桌面端「就业宣讲与讲座」插件（`DESKTOP_API_VERSION = 3`）。 */
 class CareerDesktopPlugin : DesktopPlugin {
 
     override val id: String = PLUGIN_ID
@@ -38,7 +40,9 @@ class CareerDesktopPlugin : DesktopPlugin {
             title = displayName,
             order = 250,
         ) {
-            CareerPluginPanel(controller = ctrl, apiVersion = requiresApi)
+            ProvidePluginUiTheme {
+                CareerPluginPanel(controller = ctrl, apiVersion = requiresApi)
+            }
         }
         ctx.logger.info("desktop-career plugin installed (api=$requiresApi)")
     }

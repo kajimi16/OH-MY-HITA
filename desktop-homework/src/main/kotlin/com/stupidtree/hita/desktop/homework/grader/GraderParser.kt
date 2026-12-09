@@ -9,6 +9,8 @@ import com.stupidtree.hita.desktop.homework.model.HomeworkErrorCode
 import com.stupidtree.hita.desktop.homework.model.HomeworkException
 import com.stupidtree.hita.desktop.homework.model.HomeworkPlatform
 import com.stupidtree.hita.desktop.homework.model.SubmissionReceipt
+import com.stupidtree.hita.desktop.kit.JsonCompat
+import com.stupidtree.hita.desktop.kit.optStringFirst
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -162,15 +164,8 @@ object GraderParser {
         )
     }
 
-    fun extractErrorDetail(json: String): String? = runCatching {
-        if (json.isBlank()) return null
-        val element = JsonParser.parseString(json)
-        if (!element.isJsonObject) return null
-        val obj = element.asJsonObject
-        obj.optionalString("detail")
-            ?: obj.optionalString("message")
-            ?: obj.optionalString("error")
-    }.getOrNull()?.takeIf { it.isNotBlank() }
+    fun extractErrorDetail(json: String): String? =
+        JsonCompat.parseObject(json)?.optStringFirst("detail", "message", "error")
 
     private fun parseAttachments(element: JsonElement?, fallbackPrefix: String): List<HomeworkAttachment> {
         if (element == null || element.isJsonNull) return emptyList()

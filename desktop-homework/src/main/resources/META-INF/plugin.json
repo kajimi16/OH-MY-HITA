@@ -4,7 +4,7 @@
   "type": "jar",
   "name": "作业与实验 (Grader & GeniusTA)",
   "version": "0.1.0",
-  "requiresApi": 2,
+  "requiresApi": 3,
   "entryClass": "com.stupidtree.hita.desktop.homework.HomeworkDesktopPlugin",
   "provides": [
     "hita.desktop.homework"

@@ -1,5 +1,7 @@
 package com.stupidtree.hita.desktop.ai.security
 
+import com.stupidtree.hita.desktop.kit.SafeLog
+
 /**
  * 凭据脱敏与日志防护工具。
  *
@@ -21,7 +23,7 @@ object AiSecretRedactor {
         result = AUTH_HEADER_PATTERN.replace(result) { match ->
             "${match.groupValues[1]}[REDACTED]"
         }
-        return result
+        return SafeLog.redactForLog(result)
     }
 
     /** 用于 UI 状态摘要展示的掩码（不暴露中间字符）。 */

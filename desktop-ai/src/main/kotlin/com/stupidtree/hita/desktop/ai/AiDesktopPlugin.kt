@@ -10,9 +10,10 @@ import com.stupidtree.hita.desktop.api.DESKTOP_API_VERSION
 import com.stupidtree.hita.desktop.api.DesktopNavItem
 import com.stupidtree.hita.desktop.api.DesktopPlugin
 import com.stupidtree.hita.desktop.api.DesktopPluginContext
+import com.stupidtree.hita.desktop.uikit.ProvidePluginUiTheme
 
 /**
- * 桌面端 AI 助手插件入口（`DESKTOP_API_VERSION = 2`）。
+ * 桌面端 AI 助手插件入口（`DESKTOP_API_VERSION = 3`）。
  *
  * 契约：
  * - `id` 与 `META-INF/plugin.json` 完全一致；
@@ -65,7 +66,9 @@ class AiDesktopPlugin : DesktopPlugin {
             title = "AI 助手",
             order = 210,
         ) {
-            AiAssistantPanel(controller = activeController)
+            ProvidePluginUiTheme {
+                AiAssistantPanel(controller = activeController)
+            }
         }
 
         ctx.logger.info("Desktop AI assistant plugin installed (api=$requiresApi)")
