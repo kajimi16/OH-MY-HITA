@@ -2,7 +2,6 @@ package com.stupidtree.hita.desktop.career
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,11 +83,11 @@ internal fun CareerPluginPanel(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -96,6 +95,7 @@ internal fun CareerPluginPanel(
                         items = tabItems,
                         selected = uiState.activeTab,
                         onSelect = { if (!uiState.busy) controller.selectTab(it) },
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     PluginStatusBadge(
                         text = "已同步 ${uiState.agendaSyncedCount} 场至日程",
