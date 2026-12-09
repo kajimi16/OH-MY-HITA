@@ -287,7 +287,8 @@ internal object WebLoginProfileFs {
     }
 
     fun deleteDirectoryWithRetry(dir: Path) {
-        repeat(6) { attempt ->
+        val maxAttempts = 20
+        repeat(maxAttempts) { attempt ->
             val deletedAll = try {
                 if (!Files.exists(dir)) return
                 Files.walk(dir).use { stream ->
@@ -306,9 +307,9 @@ internal object WebLoginProfileFs {
                 false
             }
             if (deletedAll) return
-            if (attempt < 5) {
+            if (attempt < maxAttempts - 1) {
                 try {
-                    Thread.sleep(200)
+                    Thread.sleep(250)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return

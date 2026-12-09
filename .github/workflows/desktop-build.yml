@@ -49,6 +49,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: desktop-${{ github.event_name }}-${{ github.ref }}
@@ -64,21 +65,17 @@ jobs:
       run_packaging: ${{ steps.scope.outputs.run_packaging }}
       macos_matrix: ${{ steps.scope.outputs.macos_matrix }}
     steps:
-      - uses: actions/checkout@v4
-        if: github.event_name == 'pull_request'
-        with:
-          fetch-depth: 0
-
       - name: Determine desktop CI scope
         id: scope
         env:
+          GH_TOKEN: ${{ github.token }}
           HAS_DESKTOP_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'build-desktop') }}
         run: |
           RUN_SDK_VERIFY="true"
           RUN_PACKAGING="true"
 
           if [ "${{ github.event_name }}" = "pull_request" ]; then
-            FILES="$(git diff --name-only "${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" || true)"
+            FILES="$(gh api "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files" --paginate --jq '.[].filename' 2>/dev/null || true)"
             if [ -n "$FILES" ]; then
               if printf '%s\n' "$FILES" | grep -Eq '^(core-api/|desktop-api/|desktop-host/|templates/desktop-plugin/|tools/plugin-manifest/|gradle/desktop-sdk-publish\.gradle$|scripts/verify_desktop_sdk\.py$|\.github/workflows/desktop-build\.yml$)'; then
                 RUN_SDK_VERIFY="true"

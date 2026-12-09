@@ -17,9 +17,11 @@ dependencyResolutionManagement {
     repositories {
         if (isCi) {
             google()
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
             mavenCentral()
             maven { url = uri("https://jitpack.io") }
             maven { url = uri("https://repo.grails.org/grails/core") }
+            maven { url = uri("https://maven.aliyun.com/repository/central") }
         } else {
             maven { url = uri("https://maven.aliyun.com/repository/google") }
             maven { url = uri("https://maven.aliyun.com/repository/central") }
