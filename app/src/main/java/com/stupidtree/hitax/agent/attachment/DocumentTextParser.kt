@@ -146,7 +146,9 @@ class DocumentTextParser {
             }
             try {
                 zip.getInputStream(entry).use { parseXml(it, handler) }
-            } catch (_: TextLimitReached) { }
+            } catch (_: TextLimitReached) {
+                // Bounded text cap reached; keep already captured content.
+            }
         }
     }
 
@@ -172,7 +174,11 @@ class DocumentTextParser {
                 override fun flush() = Unit
                 override fun close() = Unit
             }
-            try { stripper.writeText(document, writer) } catch (_: TextLimitReached) { }
+            try {
+                stripper.writeText(document, writer)
+            } catch (_: TextLimitReached) {
+                // Bounded text cap reached; keep already captured content.
+            }
         }
     }
 
@@ -310,8 +316,11 @@ class DocumentTextParser {
                 }
             }
         }
-        try { zip.getInputStream(entry).use { parseXml(it, handler) } }
-        catch (_: WorksheetLimitReached) { }
+        try {
+            zip.getInputStream(entry).use { parseXml(it, handler) }
+        } catch (_: WorksheetLimitReached) {
+            // Stop once shared strings cap is reached.
+        }
         return result
     }
 
@@ -423,7 +432,11 @@ class DocumentTextParser {
         reader.contentHandler = handler
         reader.entityResolver = handler
         reader.errorHandler = handler
-        try { reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler) } catch (_: SAXException) { }
+        try {
+            reader.setProperty("http://xml.org/sax/properties/lexical-handler", handler)
+        } catch (_: SAXException) {
+            // Optional lexical-handler property is not supported by all XML parsers.
+        }
         reader.parse(InputSource(input))
     }
 

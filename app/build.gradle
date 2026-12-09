@@ -44,9 +44,6 @@ def hasReleaseKeystore = keystoreProps.getProperty("RELEASE_KEYSTORE") != null
 
 
 android {
-
-//    buildToolsVersion '31.0.0-rc5'
-
     defaultConfig {
         // 与原版 HITA 不同的包名，二者可共存安装。
         applicationId "io.github.kajimi16.ohmyhita"
@@ -70,12 +67,7 @@ android {
         buildConfigField "boolean", "HITA_SLIM_HOST", slimHost.toString()
         buildConfigField "String", "API_ABI", "\"${apiAbiValue}\""
     }
-//    viewBinding{
-//        enabled = true
-//    }
     buildFeatures {
-        //dataBinding = true
-        // for view binding :
         buildConfig = true
         viewBinding = true
         compose = true
@@ -114,7 +106,6 @@ signingConfigs {
     }
     kotlinOptions {
         jvmTarget = '1.8'
-//        useIR = true
     }
     namespace 'com.stupidtree.hitax'
 

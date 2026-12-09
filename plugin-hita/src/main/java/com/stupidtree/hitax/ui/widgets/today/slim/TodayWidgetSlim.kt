@@ -10,12 +10,10 @@ import com.stupidtree.hitax.plugin.HitaRuntime
 import com.stupidtree.hitax.ui.widgets.WidgetUtils.EVENT_REFRESH
 import com.stupidtree.hitax.ui.widgets.today.TodayUtils
 import com.stupidtree.hitax.ui.widgets.today.TodayUtils.goAsync
-import kotlinx.coroutines.DelicateCoroutinesApi
 
 /**
  * Implementation of App Widget functionality.
  */
-@OptIn(DelicateCoroutinesApi::class)
 class TodayWidgetSlim : AppWidgetProvider() {
     companion object {
         const val EVENT_CLICK2 = "com.stupidtree.hita.WIDGET_EVENT_CLICK2"
@@ -39,7 +37,7 @@ class TodayWidgetSlim : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         super.onReceive(context, intent)
-        when (intent!!.action) {
+        when (intent?.action) {
             EVENT_REFRESH -> {
                 val cn = ComponentName(context, TodayWidgetSlim::class.java)
                 val mgr = AppWidgetManager.getInstance(context)

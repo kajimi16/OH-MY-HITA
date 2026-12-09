@@ -102,22 +102,13 @@ class TimelineListAdapter(
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        when (holder) {
-            is HintHolder -> {
-                bindHintHolder(holder, position - 1)
-            }
-            is timelineHolder -> bindTimelineHolder(
-                    holder,
-                    position - 1
-            )
-            is timelineHeaderHolder -> bindHeaderHolder(
-                    holder
-            )
-        }
+        val itemPosition = position - indexBias
+        bindHolder(holder, mBeans.getOrNull(itemPosition), position)
     }
 
     @SuppressLint("SetTextI18n")
     private fun bindTimelineHolder(timelineHolder: timelineHolder, position: Int) {
+        if (position !in mBeans.indices) return
         try {
             if (timelineHolder.timeline != null) {
                 var firstEventIndex = 0
@@ -138,7 +129,6 @@ class TimelineListAdapter(
                 }
                 // else timelineHolder.timeline.setVisibility(View.VISIBLE);
             }
-            if (position >= mBeans.size || position < 0) return
             timelineHolder.tv_name.text = mBeans[position].name
             if (timelineHolder.tv_time != null) timelineHolder.tv_time.setText(
                     TextTools.getChatTimeText(mContext, mBeans[position].from)
@@ -187,12 +177,16 @@ class TimelineListAdapter(
     }
 
     private fun bindHintHolder(holder: HintHolder, position: Int) {
-        val hint = mBeans[position]
-        holder.hint.setText(hint.name)
+        val hint = mBeans.getOrNull(position) ?: return
+        bindHintItem(holder, hint, position + 1)
+    }
+
+    private fun bindHintItem(holder: HintHolder, hint: EventItem, confirmedPosition: Int) {
+        holder.hint.text = hint.name
         holder.button.setOnClickListener { v ->
-            if (onHintConfirmedListener != null) onHintConfirmedListener!!.onConfirmed(
+            onHintConfirmedListener?.onConfirmed(
                     v,
-                    position + 1,
+                    confirmedPosition,
                     hint
             )
         }
@@ -241,7 +235,7 @@ class TimelineListAdapter(
         var tv_duration: TextView?
         var tv_place: TextView?
         var progressBar: ProgressBar?
-        var itemCard: CardView
+        var itemCard: View
 
         // TimelineView timelineView;
         var timeline: TimelineView?
@@ -519,7 +513,17 @@ class TimelineListAdapter(
     }
 
     override fun bindHolder(holder: RecyclerView.ViewHolder, data: EventItem?, position: Int) {
-        TODO("Not yet implemented")
+        val itemPosition = position - indexBias
+        when (holder) {
+            is HintHolder -> {
+                val hint = mBeans.getOrNull(itemPosition) ?: data ?: return
+                val confirmedPosition = if (itemPosition in mBeans.indices) itemPosition + 1 else position
+                bindHintItem(holder, hint, confirmedPosition)
+            }
+            is timelineHolder -> bindTimelineHolder(holder, itemPosition)
+            is timelineHeaderHolder -> bindHeaderHolder(holder)
+            is emptyHolder -> Unit
+        }
     }
 
 }

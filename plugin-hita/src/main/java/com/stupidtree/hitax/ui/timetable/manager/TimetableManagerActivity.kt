@@ -256,6 +256,7 @@ override fun onDelete(toDelete: Collection<Timetable>?) {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
         } catch (_: SecurityException) {
+            // SAF URI may not support persistable read permission across providers.
         }
 
         try {

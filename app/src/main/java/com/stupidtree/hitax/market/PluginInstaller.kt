@@ -287,7 +287,8 @@ class PluginInstaller(
                         !java.lang.reflect.Modifier.isAbstract(clazz.modifiers)
                 }.getOrDefault(false)
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            log("discoverPluginEntryClasses failed", t)
             emptyList()
         } finally {
             probeDir.deleteRecursively()

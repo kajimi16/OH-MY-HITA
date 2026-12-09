@@ -16,25 +16,30 @@ import com.stupidtree.hitax.ui.widgets.today.normal.TodayWidget
 import com.stupidtree.hitax.ui.widgets.today.slim.TodayWidgetSlim
 import com.stupidtree.hitax.utils.TimeTools
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.*
 
 object TodayUtils {
 
-    @OptIn(DelicateCoroutinesApi::class)
     fun BroadcastReceiver.goAsync(
-        coroutineScope: CoroutineScope = GlobalScope,
+        coroutineScope: CoroutineScope? = null,
         block: suspend () -> Unit
     ) {
         val result = goAsync()
-        coroutineScope.launch {
+        val ownScope = coroutineScope == null
+        val scope = coroutineScope ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope.launch {
             try {
                 block()
             } finally {
                 // Always call finish(), even if the coroutineScope was cancelled
                 result.finish()
+                if (ownScope) {
+                    scope.cancel()
+                }
             }
         }
     }
