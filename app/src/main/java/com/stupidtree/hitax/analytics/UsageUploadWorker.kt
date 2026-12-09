@@ -1,9 +1,11 @@
 package com.stupidtree.hitax.analytics
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.stupidtree.hitax.data.source.preference.UsageStatsStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -56,7 +58,10 @@ class UsageUploadWorker(
             } else {
                 Result.retry()
             }
-        } catch (_: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("UsageUploadWorker", "Failed to upload usage events, retrying", e)
             Result.retry()
         } finally {
             connection.disconnect()

@@ -583,7 +583,8 @@ class HApplication : Application() {
             sc.init(null, trustAllCerts, SecureRandom())
             HttpsURLConnection.setDefaultSSLSocketFactory(sc.socketFactory)
             HttpsURLConnection.setDefaultHostnameVerifier { _, _ -> true }
-        } catch (ignored: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to initialize legacy SSL context", e)
         }
     }
 

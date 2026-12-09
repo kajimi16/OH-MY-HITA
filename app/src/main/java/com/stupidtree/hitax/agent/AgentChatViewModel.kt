@@ -23,6 +23,7 @@ import com.stupidtree.hitax.agent.llm.awaitCancellable
 import com.stupidtree.hitax.agent.model.AgentResourceCard
 import com.stupidtree.hitax.agent.model.ChatMessageRecord
 import com.stupidtree.hitax.agent.model.ChatSession
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -145,7 +146,7 @@ class AgentChatViewModel(application: Application) : AndroidViewModel(applicatio
                 } else {
                     ZhipuContent(type = "image_url", image_url = ZhipuImageUrl("data:${media.mimeType};base64,${media.base64}"))
                 }
-                val response = runCatching {
+                val response = try {
                     ZhipuClient.service.chatCompletion(
                         ZhipuClient.authHeader(getApplication()),
                         ZhipuChatRequest(messages = history + ZhipuMessage("user", listOf(
@@ -153,7 +154,9 @@ class AgentChatViewModel(application: Application) : AndroidViewModel(applicatio
                             mediaContent,
                         ))),
                     ).awaitCancellable()
-                }.getOrElse { error ->
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (error: Throwable) {
                     val message = "出错了：${error.message ?: "多模态请求失败"}"
                     append(sessionId, ChatMessageRecord.Role.ASSISTANT, message)
                     messages += AgentMessage("assistant", message)

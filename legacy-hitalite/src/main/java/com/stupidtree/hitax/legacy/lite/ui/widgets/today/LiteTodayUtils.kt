@@ -19,6 +19,8 @@ import com.stupidtree.hitax.utils.TimeTools
 import com.stupidtree.style.ThemeTools
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -31,11 +33,13 @@ import java.util.Calendar
  */
 internal fun BroadcastReceiver.goAsyncLite(block: suspend () -> Unit) {
     val result = goAsync()
-    CoroutineScope(Dispatchers.IO).launch {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    scope.launch {
         try {
             block()
         } finally {
             result.finish()
+            scope.cancel()
         }
     }
 }

@@ -130,6 +130,7 @@ class ActivityAbout: BaseActivity<AboutViewModel,ActivityAboutBinding>() {
         try {
             startActivityForResult(intent, REQUEST_EXPORT_DIAGNOSTICS)
         } catch (t: Throwable) {
+            android.util.Log.w("ActivityAbout", "Document tree picker unavailable, using app external dir", t)
             writeDiagnosticsToDirectory(getExternalFilesDir(null) ?: filesDir)
         }
     }

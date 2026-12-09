@@ -10,7 +10,6 @@ import com.stupidtree.hitax.plugin.HitaRuntime
 import com.stupidtree.hitax.ui.widgets.WidgetUtils.EVENT_REFRESH
 import com.stupidtree.hitax.ui.widgets.today.TodayUtils.goAsync
 import com.stupidtree.hitax.ui.widgets.today.TodayUtils.setUpOneWidget
-import kotlinx.coroutines.DelicateCoroutinesApi
 
 /**
  * Implementation of App Widget functionality.
@@ -40,7 +39,7 @@ class TodayWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent?) {
         super.onReceive(context, intent)
         //val appWidgetId = intent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID)
-        when (intent!!.action) {
+        when (intent?.action) {
             EVENT_CLICK -> {
 //                Log.e("WI", "click")
 //                val bd = intent.extras

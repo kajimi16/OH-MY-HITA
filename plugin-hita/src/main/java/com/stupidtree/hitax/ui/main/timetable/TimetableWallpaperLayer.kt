@@ -6,12 +6,14 @@ import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
@@ -46,7 +48,14 @@ internal fun attachTimetableWallpaper(root: ViewGroup, owner: LifecycleOwner) {
                 coroutineContext.ensureActive()
                 val decoded = withContext(Dispatchers.IO) {
                     coroutineContext.ensureActive()
-                    runCatching { service.openWallpaper()?.use { BitmapFactory.decodeStream(it) } }.getOrNull()
+                    try {
+                        service.openWallpaper()?.use { BitmapFactory.decodeStream(it) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Log.w("TimetableWallpaper", "Failed to decode wallpaper", t)
+                        null
+                    }
                 }
                 coroutineContext.ensureActive()
                 val bitmap = if (Build.VERSION.SDK_INT < 31 && state.blurRadius > 0 && decoded != null) {
